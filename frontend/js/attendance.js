@@ -200,7 +200,7 @@ const AttendancePage = {
           ${UI.avatar(e.employee_name, e.photo_path)}
           <div class="grow">
             <div class="person-name">${UI.esc(e.employee_name)}</div>
-            <div class="person-meta">${UI.esc(e.department)}</div>
+            <div class="person-meta">${UI.esc(e.department || 'Sin departamento')}</div>
           </div>
           ${e.event_type === 'entry' ? (e.is_late ? '<span class="badge badge-yellow">Entrada tarde</span>' : '<span class="badge badge-green">Entrada</span>') : '<span class="badge badge-gray">Salida</span>'}
           <div class="person-end">${new Date(e.event_time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}<div class="person-meta">${this.timeAgo(e.event_time)}</div></div>

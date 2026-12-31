@@ -788,7 +788,7 @@ def reportes():
     ok("panel de hoy: solo personal actual", stats["total_employees"] == 1, stats)
     ok("panel de un día pasado: quienes trabajaban", api.get(f"/api/dashboard/kpis?date={start}").json()["total_employees"] == 2)
     w = api.get("/api/dashboard/weekly").json()
-    totals = [p + a for p, a in zip(w["present"], w["absent"])]
+    totals = [sum(day) for day in zip(*(w[g] for g in ("ontime", "late", "absent", "pending", "unmarked", "off")))]
     ok("gráfica semanal: cada día con su personal", totals == [2, 2, 2, 1, 1, 1, 1], totals)
     r = api.get(f"/api/dashboard/kpis/details?type=total&date={start}")
     ok("detalle de un día pasado incluye a la retirada", {x["employee_code"] for x in r.json()} == {"700", "701"}, r.text[:200])

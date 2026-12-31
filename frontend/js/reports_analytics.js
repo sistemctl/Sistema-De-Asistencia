@@ -5,29 +5,43 @@ const ReportsAnalytics = {
   trend: null,
 
   // Carga KPIs y Gráficos Sincronizados
+  // Lo elegido en los filtros de «Resumen»
+  query(extra = {}) {
+    const { date_from, date_to } = ReportsPage.getDates('anDateRange');
+    const value = id => document.getElementById(id)?.value || '';
+    const person = value('anFilterEntity') && value('anFilterEntityInput').match(/\(([^)]+)\)/)?.[1];
+    const all = { ...extra, date_from, date_to, search: person, department_id: value('anFilterDepartment'), position_id: value('anFilterPosition'), schedule_id: value('anFilterSchedule') };
+    return new URLSearchParams(Object.entries(all).filter(([, v]) => v));
+  },
+
+  async loadBest() {
+    const card = document.getElementById('anBestCard');
+    card.hidden = !!document.getElementById('anFilterEntity')?.value; // con una sola persona no hay a quién comparar
+    if (card.hidden) return;
+    const request = this._best = {};
+    try {
+      const data = await API.get(`/api/reports/analytics/details?${this.query({ type: 'punctuality' })}`);
+      const body = document.getElementById('anBest');
+      if (!body || request !== this._best) return;
+      body.innerHTML = data?.length ? [...data].sort((a, b) => parseFloat(b.rate) - parseFloat(a.rate)).slice(0, 3).map((emp, i) => `
+        <div class="person-row">
+          <span class="best-rank ${i === 0 ? 'first' : ''}">${i + 1}</span>
+          <div class="grow">
+            <div class="person-name">${UI.esc(emp.full_name)}</div>
+            <div class="person-meta">${UI.esc(emp.department)}</div>
+          </div>
+          <div class="person-end">${UI.esc(emp.rate)}<div class="person-meta">${emp.ontime_entries} de ${emp.total_entries} a tiempo</div></div>
+        </div>`).join('') : UI.empty('Aún no hay datos suficientes');
+    } catch (e) {
+      console.error('Error cargando puntualidad:', e);
+      const body = document.getElementById('anBest');
+      if (body) body.innerHTML = UI.empty('No se pudo cargar la puntualidad');
+    }
+  },
+
   async loadAnalytics() {
     try {
-      const filterVal = document.getElementById('anFilterEntity')?.value || '';
-      const { date_from, date_to } = ReportsPage.getDates('anDateRange');
-      
-      const params = new URLSearchParams();
-      if (date_from) params.set('date_from', date_from);
-      if (date_to) params.set('date_to', date_to);
-
-      if (filterVal) {
-        const text = document.getElementById('anFilterEntityInput')?.value || '';
-        const match = text.match(/\(([^)]+)\)/);
-        if (match && match[1]) {
-          params.set('search', match[1]);
-        }
-      }
-      
-      const deptId = document.getElementById('anFilterDepartment')?.value;
-      const posId = document.getElementById('anFilterPosition')?.value;
-      const schedId = document.getElementById('anFilterSchedule')?.value;
-      if (deptId) params.set('department_id', deptId);
-      if (posId) params.set('position_id', posId);
-      if (schedId) params.set('schedule_id', schedId);
+      const params = this.query();
 
       UI.need('chart').catch(() => {}); // se descarga mientras llegan los datos
       const data = await API.get(`/api/reports/analytics?${params}`);
@@ -59,7 +73,7 @@ const ReportsAnalytics = {
       ]);
 
       this.trend = data.trend;
-      await this.drawTrend();
+      await Promise.all([this.drawTrend(), this.loadBest()]);
     } catch(e) {
       console.error(e);
       Toast.show('No se pudieron cargar las analíticas', 'error');
@@ -211,29 +225,7 @@ const ReportsAnalytics = {
     };
 
     try {
-      const filterVal = document.getElementById('anFilterEntity')?.value || '';
-      const { date_from, date_to } = ReportsPage.getDates('anDateRange');
-      
-      const params = new URLSearchParams({ type });
-      if (date_from) params.set('date_from', date_from);
-      if (date_to) params.set('date_to', date_to);
-
-      if (filterVal) {
-        const text = document.getElementById('anFilterEntityInput')?.value || '';
-        const match = text.match(/\(([^)]+)\)/);
-        if (match && match[1]) {
-          params.set('search', match[1]);
-        }
-      }
-      
-      const deptId = document.getElementById('anFilterDepartment')?.value;
-      const posId = document.getElementById('anFilterPosition')?.value;
-      const schedId = document.getElementById('anFilterSchedule')?.value;
-      if (deptId) params.set('department_id', deptId);
-      if (posId) params.set('position_id', posId);
-      if (schedId) params.set('schedule_id', schedId);
-
-      const data = await API.get(`/api/reports/analytics/details?${params}`);
+      const data = await API.get(`/api/reports/analytics/details?${this.query({ type })}`);
 
       UI.openTable(views[type][0], views[type][1], data);
     } catch(err) {

@@ -129,7 +129,7 @@ print("── Consultas a la base ──")
 queries = [0]
 sqlalchemy.event.listen(D.engine, "before_cursor_execute", lambda *a: queries.__setitem__(0, queries[0] + 1))
 month = f"date_from={TODAY.date() - timedelta(days=9)}&date_to={TODAY.date()}"
-for address, limit in (("/api/dashboard/weekly", 12), ("/api/dashboard/kpis", 16), ("/api/dashboard/recent-events?limit=5", 5), ("/api/dashboard/kpis/details?type=total", 14),
+for address, limit in (("/api/dashboard/weekly", 12), ("/api/dashboard/kpis", 16), ("/api/dashboard/recent-events?limit=5", 5), ("/api/dashboard/kpis/details?type=total", 14), ("/api/dashboard/attention", 4),
                        ("/api/attendance?page_size=200", 5), ("/api/attendance/daily-summary?" + month, 12), ("/api/employees?limit=100", 8),
                        (f"/api/reports/report?{month}", 12), (f"/api/reports/analytics?{month}", 24), (f"/api/reports/analytics/batch?{month}", 14),
                        (f"/api/reports/analytics/details?type=punctuality&{month}", 6), (f"/api/reports/analytics/details?type=absences&{month}", 15)):

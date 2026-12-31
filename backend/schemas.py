@@ -441,22 +441,6 @@ class SyncLogOut(BaseModel):
 
 # ── Dashboard ─────────────────────────────────────────────────────────────────
 
-class DashboardKPIs(BaseModel):
-    today_present: int
-    today_absent: int
-    today_late: int
-    today_leaves: int
-    total_employees: int
-    attendance_rate: float
-    last_sync: Optional[datetime]
-    device_online: bool
-
-class WeeklyData(BaseModel):
-    labels: list[str]
-    present: list[int]
-    absent: list[int]
-    late: list[int]
-
 class RecentEvent(BaseModel):
     employee_name: str
     event_time: datetime

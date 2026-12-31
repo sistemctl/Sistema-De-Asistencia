@@ -257,6 +257,7 @@ button.stat:focus-visible { outline-offset: -3px; }
 .share-row + .share-row { border-top: 1px solid var(--border); border-radius: 0; }
 button.share-row:hover { background: var(--surface-2); }
 .share-label { flex: 1; color: var(--text-2); }
+.share-label small { display: block; font-size: .75rem; color: var(--text-3); }
 .share-row strong { font-weight: 600; }
 .share-pct { width: 56px; text-align: right; color: var(--text-3); }
 

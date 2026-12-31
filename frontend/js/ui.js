@@ -318,7 +318,7 @@ const UI = {
           const tag = s.onclick ? 'button' : 'div';
           return `<${tag} class="share-row" ${s.onclick ? `type="button" onclick="${s.onclick}"` : ''}>
             <span class="key-dot" style="background:var(--chart-${s.color})"></span>
-            <span class="share-label">${s.label}</span>
+            <span class="share-label">${s.label}${s.hint ? `<small>${s.hint}</small>` : ''}</span>
             <strong>${(s.value || 0).toLocaleString('es')}</strong>
             <span class="share-pct">${pct(s.value || 0)}</span>
           </${tag}>`;

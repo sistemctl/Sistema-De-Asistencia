@@ -1,9 +1,20 @@
-/* dashboard.js — Dashboard page */
+/* dashboard.js — Panel de inicio */
 
 const DashboardPage = {
   chart: null,
   weekly: null,
   selectedDate: null,
+  LIVE: 6,
+
+  /* Los mismos grupos que calcula el servidor: [nombre, color, explicación] */
+  groups: {
+    ontime: ['A tiempo', 'ontime'],
+    late: ['Tarde', 'late'],
+    absent: ['Ausentes', 'absent', 'Tenían turno y no han marcado'],
+    unmarked: ['Sin marcar', 'unmarked', 'No tienen hora fija de entrada'],
+    off: ['Descansan o con novedad', 'leave'],
+    pending: ['Por llegar', 'pending', 'Su turno no ha empezado'],
+  },
 
   isToday() { return this.selectedDate === UI.isoDate(); },
 
@@ -24,23 +35,14 @@ const DashboardPage = {
           </div>
         </header>
 
-        <div class="stat-grid" id="kpiGrid">
-          ${Array(5).fill('<div class="stat"><div class="skeleton sk-text w-50"></div><div class="skeleton sk-kpi"></div></div>').join('')}
-        </div>
-
         <section class="dash-row">
           <article class="card">
-            <div class="panel-head"><h3 class="panel-title">Estado del día</h3></div>
-            <div id="statusBody"><div class="skeleton sk-kpi"></div></div>
+            <div class="panel-head"><h3 class="panel-title" id="dayTitle">Cómo va el día</h3></div>
+            <div id="dayBody"><div class="skeleton sk-kpi"></div></div>
           </article>
           <article class="card">
-            <div class="panel-head">
-              <div>
-                <h3 class="panel-title">Asistencia de la semana</h3>
-                <div class="panel-sub">Empleados por día, últimos 7 días</div>
-              </div>
-            </div>
-            <div class="chart-container"><canvas id="weeklyChart" role="img" aria-label="Asistencia de los últimos 7 días"></canvas></div>
+            <div class="panel-head"><h3 class="panel-title">Por atender</h3></div>
+            <div id="attentionBody"><div class="skeleton sk-kpi"></div></div>
           </article>
         </section>
 
@@ -48,22 +50,33 @@ const DashboardPage = {
           <article class="card">
             <div class="panel-head">
               <div>
-                <h3 class="panel-title">Últimas marcaciones</h3>
-                <div class="panel-sub">Se actualiza cuando alguien marca en el lector</div>
+                <h3 class="panel-title">Por departamento</h3>
+                <div class="panel-sub">Primero donde falta más gente</div>
               </div>
             </div>
-            <div class="person-list" id="liveFeedBody"><div class="skeleton sk-kpi"></div></div>
+            <div class="dash-areas" id="areasBody"><div class="skeleton sk-kpi"></div></div>
           </article>
           <article class="card">
             <div class="panel-head">
               <div>
-                <h3 class="panel-title">Mejor puntualidad</h3>
-                <div class="panel-sub">Los tres primeros de los últimos 30 días</div>
+                <h3 class="panel-title">Marcas en vivo</h3>
+                <div class="panel-sub">Se actualiza cuando alguien marca</div>
               </div>
+              <a class="btn btn-secondary btn-sm" href="#attendance/recent">Ver todas</a>
             </div>
-            <div class="person-list" id="leaderboardBody"><div class="skeleton sk-kpi"></div></div>
+            <div class="person-list" id="liveFeedBody"><div class="skeleton sk-kpi"></div></div>
           </article>
         </section>
+
+        <article class="card">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">Asistencia de la semana</h3>
+              <div class="panel-sub">Personas por día, últimos 7 días. No incluye a quien descansaba o tenía novedad</div>
+            </div>
+          </div>
+          <div class="chart-container"><canvas id="weeklyChart" role="img" aria-label="Asistencia de los últimos 7 días"></canvas></div>
+        </article>
       </div>`;
 
     if (window.flatpickr) {
@@ -97,76 +110,114 @@ const DashboardPage = {
   },
 
   async reload() {
-    if (!document.getElementById('kpiGrid')) return; // el usuario ya está en otra pantalla
-    await Promise.all([this.loadDay(), this.loadWeekly(), this.loadLeaderboard(), this.loadLiveFeed()]);
+    if (!document.getElementById('dayBody')) return; // el usuario ya está en otra pantalla
+    await Promise.all([this.loadDay(), this.loadAttention(), this.loadWeekly(), this.loadLiveFeed()]);
   },
 
-  // ── Indicadores y estado del día ─────────────────────────────────────────────
+  // ── Cómo va el día y departamentos ───────────────────────────────────────────
   async loadDay() {
+    const request = this._day = {};
     try {
       const d = await API.get(`/api/dashboard/kpis${this.selectedDate ? `?date=${this.selectedDate}` : ''}`);
-      const grid = document.getElementById('kpiGrid');
-      if (!d || !grid) return;
-
-      const date = d.target_date ? new Date(`${d.target_date}T12:00:00`) : new Date();
-      const day = date.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-      document.getElementById('statusDate').textContent = `${this.isToday() ? 'Resumen de hoy, ' : 'Resumen del '}${day}`;
-
-      grid.innerHTML = `
-        ${this.stat('Total empleados', d.total_employees, 'activos', 'total')}
-        ${this.stat('Presentes', d.today_present, `${Number(d.attendance_rate).toLocaleString('es')} % del personal`, 'present', 'ontime')}
-        ${this.stat('Ausentes', d.today_absent, 'sin marcaciones', 'absent', 'absent')}
-        ${this.stat('Tardanzas', d.today_late, 'llegaron después de la hora', 'late', 'late')}
-        ${this.stat('Vacaciones y permisos', d.today_leaves, 'con novedad registrada', 'leaves', 'leave')}`;
-
-      const pending = d.today_unmarked_count;
-      document.getElementById('statusBody').innerHTML = `
-        <div class="dash-rate"><strong>${Math.round(d.attendance_rate)} %</strong><span>del personal ${this.isToday() ? 'ha marcado hoy' : 'asistió'}</span></div>
-        ${UI.shareBar([
-          { label: 'A tiempo', value: Math.max(d.today_present - d.today_late, 0), color: 'ontime', onclick: "DashboardPage.showKPIDetails('present')" },
-          { label: 'Tarde', value: d.today_late, color: 'late', onclick: "DashboardPage.showKPIDetails('late')" },
-          { label: 'Ausentes', value: d.today_absent, color: 'absent', onclick: "DashboardPage.showKPIDetails('absent')" },
-        ])}
-        ${this.isToday() && pending ? `<p class="dash-note">${pending} ${pending === 1 ? 'persona ya debía haber entrado y no ha marcado' : 'personas ya debían haber entrado y no han marcado'}.</p>` : ''}`;
+      if (!d || request !== this._day || !document.getElementById('dayBody')) return;
+      const today = this.isToday();
+      const day = new Date(`${d.target_date}T12:00:00`).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      document.getElementById('statusDate').textContent = `${today ? 'Hoy, ' : ''}${day}`;
+      document.getElementById('dayTitle').textContent = today ? 'Cómo va el día' : 'Cómo fue el día';
+      document.getElementById('dayBody').innerHTML = `
+        <div class="dash-rate"><strong>${d.today_present.toLocaleString('es')}</strong><span>de ${d.total_employees.toLocaleString('es')} personas ${today ? 'han marcado hoy' : 'marcaron'}</span></div>
+        ${UI.shareBar(Object.entries(this.groups).filter(([id]) => id !== 'pending' || d.groups.pending)
+          .map(([id, [label, color, hint]]) => ({ label, color, hint, value: d.groups[id], onclick: `DashboardPage.showPeople('${id}')` })))}`;
+      this.overdue = today ? d.groups.absent : 0;
+      this.paintAttention();
+      this.paintAreas(d.departments);
     } catch (e) {
-      console.error('Error cargando indicadores:', e);
-      Toast.show('No se pudieron cargar los indicadores del día', 'error');
+      console.error('Error cargando el día:', e);
+      Toast.show('No se pudo cargar cómo va el día', 'error');
     }
   },
 
-  stat(label, value, sub, type, color) {
-    return `<button type="button" class="stat" onclick="DashboardPage.showKPIDetails('${type}')" title="Ver la lista">
-      <span class="stat-label">${color ? `<span class="key-dot" style="background:var(--chart-${color})"></span>` : ''}${label}</span>
-      <span class="stat-value">${value ?? '—'}</span>
-      <span class="stat-sub">${sub}</span>
-    </button>`;
+  paintAreas(areas) {
+    const body = document.getElementById('areasBody');
+    if (!areas.length) {
+      body.innerHTML = UI.empty(this.canSeePeople() ? 'No hay empleados' : 'Tu usuario no tiene permiso para ver esta información');
+      return;
+    }
+    this.areas = new Map(areas.map(a => [String(a.id ?? 'none'), a.name || 'Sin departamento']));
+    const num = (value, cls = '') => `<td class="num ${value ? cls : 'cell-muted'}">${value}</td>`;
+    body.innerHTML = `
+      <table class="table-auto">
+        <thead><tr><th>Departamento</th><th class="num">Han marcado</th><th class="num">Tarde</th><th class="num">Ausentes</th></tr></thead>
+        <tbody>${areas.map(a => `
+          <tr>
+            <td><button type="button" class="link-row" onclick="DashboardPage.showPeople('total', '${a.id ?? 'none'}')">${UI.esc(a.name || 'Sin departamento')}</button></td>
+            <td class="num">${a.ontime + a.late} de ${a.total}</td>${num(a.late, 'dash-late')}${num(a.absent, 'dash-absent')}
+          </tr>`).join('')}</tbody>
+      </table>`;
   },
 
-  async showKPIDetails(type) {
-    const titles = {
-      total: 'Empleados activos',
-      present: 'Empleados presentes',
-      absent: 'Empleados ausentes',
-      late: 'Llegadas tarde',
-      leaves: 'Vacaciones y permisos'
-    };
+  canSeePeople: () => Auth.canViewEmployees() || Auth.canManageAttendance() || Auth.canExportReports(),
+
+  async showPeople(type, area) {
+    const names = { total: 'Todo el personal', silent: 'Sin ninguna marca reciente' };
+    const label = names[type] || this.groups[type][0];
+    const status = ['Estado', r => { const [name, color] = this.groups[r.group]; return `<span class="dash-state"><span class="key-dot" style="background:var(--chart-${color})"></span>${name}</span>`; }];
+    const entry = ['Entrada', r => r.check_in || '—', 'num'], start = ['Debía entrar', r => r.shift_start || '—', 'num'];
     const extra = {
-      present: [['Entrada', 'check_in', 'num']],
-      late: [['Entrada', 'check_in', 'num'], ['Retraso', r => `<span class="cell-note warning">${UI.esc(r.delay)}</span>`, 'num']],
-      leaves: [['Tipo', 'leave_type']],
+      ontime: [entry],
+      late: [start, entry, ['Retraso', r => `<span class="cell-note warning">${UI.esc(r.delay)}</span>`, 'num']],
+      absent: [start], pending: [['Entra a las', 'shift_start', 'num']], off: [['Motivo', 'reason']], total: [status, entry],
+      silent: [['Última marca', r => r.last_mark ? new Date(r.last_mark).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Nunca', 'num']],
     };
     try {
-      const data = await API.get(`/api/dashboard/kpis/details?type=${type}${this.selectedDate ? `&date=${this.selectedDate}` : ''}`);
-      UI.openTable(titles[type], [
+      const params = new URLSearchParams({ type });
+      if (this.selectedDate) params.set('date', this.selectedDate);
+      if (area) params.set('department', area);
+      const data = await API.get(`/api/dashboard/kpis/details?${params}`);
+      UI.openTable(UI.esc(area ? this.areas.get(area) : label), [
         ['Nombre', r => `<span class="cell-strong">${UI.esc(r.full_name)}</span>`],
         ['Código', r => `<code>${UI.esc(r.employee_code)}</code>`],
-        ['Departamento', 'department'],
+        ...(area ? [] : [['Departamento', 'department']]),
         ['Cargo', 'position'],
         ...(extra[type] || []),
       ], data);
     } catch (err) {
-      Toast.show('No se pudo cargar la lista: ' + err.message, 'error');
+      Toast.show('No se pudo cargar la lista: ' + UI.esc(err.message), 'error');
     }
+  },
+
+  // ── Por atender ──────────────────────────────────────────────────────────────
+  async loadAttention() {
+    try {
+      this.attention = this.canSeePeople() ? await API.get('/api/dashboard/attention') : {};
+      this.paintAttention();
+    } catch (e) {
+      console.error('Error cargando lo pendiente:', e);
+      const body = document.getElementById('attentionBody');
+      if (body) body.innerHTML = UI.empty('No se pudo cargar lo que hay por atender');
+    }
+  },
+
+  paintAttention() {
+    const body = document.getElementById('attentionBody'), a = this.attention;
+    if (!body || !a) return;
+    const people = (n = 0) => `${n.toLocaleString('es')} ${n === 1 ? 'persona' : 'personas'}`;
+    const rows = [];
+    const add = (n, text, action, hint) => n && rows.push(`
+      <button type="button" class="attention-row" onclick="${action}"><span>${text}</span><small>${hint}</small></button>`);
+    if (this.canSeePeople()) add(this.overdue, `<strong>${people(this.overdue)}</strong> ya debía${this.overdue === 1 ? '' : 'n'} haber entrado y no ha${this.overdue === 1 ? '' : 'n'} marcado`, "DashboardPage.showPeople('absent')", 'Ver quiénes son');
+    if (a.offline?.length) {
+      const text = `<strong>${UI.esc(a.offline.join(', '))}</strong> sin conexión`;
+      rows.push(Auth.isAdmin() ? `<button type="button" class="attention-row" onclick="location.hash='device'"><span>${text}</span><small>Revisar el biométrico</small></button>`
+        : `<div class="attention-row"><span>${text}</span><small>Avisa a quien administra el sistema</small></div>`);
+    }
+    if (Auth.canManageEmployees() && a.missing) {
+      for (const [key, filter, name] of [['department', 'filterDept', 'departamento'], ['schedule', 'filterSchedule', 'horario'], ['position', 'filterPosition', 'cargo'], ['photo', 'filterPhoto', 'foto']]) {
+        add(a.missing[key], `<strong>${people(a.missing[key])}</strong> sin ${name}`, `EmployeesPage.openFiltered({ ${filter}: 'none', filterStatus: 'true' })`, 'Completar en Empleados');
+      }
+    }
+    add(a.silent, `<strong>${people(a.silent)}</strong> sin ninguna marca en ${a.silent_days} días`, "DashboardPage.showPeople('silent')", 'Revisar si todavía trabajan');
+    body.innerHTML = rows.length ? rows.join('') : UI.empty('Todo al día', 'No hay nada pendiente por resolver.');
   },
 
   // ── Semana ───────────────────────────────────────────────────────────────────
@@ -199,37 +250,12 @@ const DashboardPage = {
       data: {
         labels,
         datasets: [
-          series('A tiempo', d.present.map((p, i) => Math.max(p - d.late[i], 0)), 'ontime'),
-          series('Tarde', d.late, 'late'),
-          series('Ausentes', d.absent, 'absent', true),
+          ...['ontime', 'late', 'absent'].map(id => series(this.groups[id][0], d[id], this.groups[id][1])),
+          series('Sin marcar', d.unmarked, 'unmarked', true),
         ],
       },
       options: UI.chartOptions({ stacked: true }),
     });
-  },
-
-  // ── Puntualidad ──────────────────────────────────────────────────────────────
-  async loadLeaderboard() {
-    const body = document.getElementById('leaderboardBody');
-    try {
-      const data = await API.get('/api/reports/analytics/details?type=punctuality');
-      if (!data?.length) {
-        body.innerHTML = UI.empty('Aún no hay datos suficientes');
-        return;
-      }
-      body.innerHTML = [...data].sort((a, b) => parseFloat(b.rate) - parseFloat(a.rate)).slice(0, 3).map((emp, i) => `
-        <div class="person-row">
-          <span class="dash-rank ${i === 0 ? 'first' : ''}">${i + 1}</span>
-          <div class="grow">
-            <div class="person-name">${UI.esc(emp.full_name)}</div>
-            <div class="person-meta">${UI.esc(emp.department)}</div>
-          </div>
-          <div class="person-end">${UI.esc(emp.rate)}<div class="person-meta">${emp.ontime_entries} de ${emp.total_entries} a tiempo</div></div>
-        </div>`).join('');
-    } catch (e) {
-      console.error('Error cargando puntualidad:', e);
-      if (body) body.innerHTML = UI.empty('No se pudo cargar la puntualidad');
-    }
   },
 
   // ── Marcaciones en vivo ──────────────────────────────────────────────────────
@@ -253,7 +279,7 @@ const DashboardPage = {
 
   async loadLiveFeed() {
     try {
-      const data = await API.get('/api/dashboard/recent-events?limit=5');
+      const data = await API.get(`/api/dashboard/recent-events?limit=${this.LIVE}`);
       const body = document.getElementById('liveFeedBody');
       if (!body) return;
       body.innerHTML = data?.length
@@ -276,7 +302,7 @@ const DashboardPage = {
     body.insertAdjacentHTML('afterbegin', this.liveRowHtml(rec, rec.timestamp));
     body.firstElementChild.id = rowId;
     body.firstElementChild.classList.add('dash-new');
-    [...body.querySelectorAll('.live-feed-row')].slice(5).forEach(row => row.remove());
+    [...body.querySelectorAll('.live-feed-row')].slice(this.LIVE).forEach(row => row.remove());
   },
 
   initWebSocket() {
@@ -287,7 +313,7 @@ const DashboardPage = {
     this.ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (!document.getElementById('kpiGrid') || !this.isToday()) return;
+        if (!document.getElementById('dayBody') || !this.isToday()) return;
         if (data.type === 'NEW_ATTENDANCE') this.reload();
         else if (data.type === 'NEW_ATTENDANCE_RECORD') this.addLiveFeedRecord(data);
       } catch (e) {

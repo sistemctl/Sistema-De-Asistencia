@@ -2,7 +2,7 @@
 
 const EmployeesPage = {
   page: 1, limit: 50, search: '', items: [], depts: [], positions: [], schedules: [],
-  filterDept: '', filterPosition: '', filterStatus: '', filterSchedule: '', filterScheduleType: '',
+  filterDept: '', filterPosition: '', filterStatus: '', filterSchedule: '', filterScheduleType: '', filterPhoto: '',
   visibleColumns: { code: true, position: true, dept: true, schedule: true, device: true, creds: true, status: true, ...JSON.parse(localStorage.getItem('employees_columns') || '{}') },
   // En el celular la tabla no cabe: se empieza con las fichas
   currentView: localStorage.getItem('employees_view') || (window.innerWidth <= 800 ? 'grid' : 'table'),
@@ -27,6 +27,7 @@ const EmployeesPage = {
             ${select('filterPosition', 'Cargo', 'Todos')}
             ${select('filterSchedule', 'Horario', 'Todos')}
             ${select('filterScheduleType', 'Tipo de jornada', 'Todos')}
+            ${select('filterPhoto', 'Foto', 'Todos')}
           </div>
           <button class="btn btn-secondary" id="btnClearFilters" hidden>Limpiar</button>
         </div>
@@ -76,7 +77,7 @@ const EmployeesPage = {
     const status = [{ id: 'true', name: 'Activos' }, { id: 'false', name: 'Inactivos' }];
     const kinds = [{ id: 'continuous', name: 'Continua' }, { id: 'split', name: 'Partida' }, { id: 'flexible', name: 'Flexible' }];
     const none = { id: 'none', name: 'Sin horario' };
-    for (const [id, items] of [['filterDept', [{ id: 'none', name: 'Sin departamento' }, ...this.depts]], ['filterStatus', status], ['filterPosition', this.positions], ['filterSchedule', [none, ...this.schedules]], ['filterScheduleType', kinds]]) {
+    for (const [id, items] of [['filterDept', [{ id: 'none', name: 'Sin departamento' }, ...this.depts]], ['filterStatus', status], ['filterPosition', [{ id: 'none', name: 'Sin cargo' }, ...this.positions]], ['filterPhoto', [{ id: 'none', name: 'Sin foto' }]], ['filterSchedule', [none, ...this.schedules]], ['filterScheduleType', kinds]]) {
       const el = document.getElementById(id);
       el.insertAdjacentHTML('beforeend', UI.options(items, this[id]));
       el.addEventListener('change', () => { this[id] = el.value; this.page = 1; this.loadTable(); });
@@ -101,7 +102,15 @@ const EmployeesPage = {
     await this.loadTable();
   },
 
-  filterIds: ['filterDept', 'filterStatus', 'filterPosition', 'filterSchedule', 'filterScheduleType'],
+  filterIds: ['filterDept', 'filterStatus', 'filterPosition', 'filterSchedule', 'filterScheduleType', 'filterPhoto'],
+
+  /* Desde el panel de inicio: abrir la lista ya filtrada, por ejemplo { filterDept: 'none' } */
+  openFiltered(filters) {
+    this.filterIds.forEach(id => { this[id] = filters[id] || ''; });
+    this.search = '';
+    this.page = 1;
+    window.location.hash = 'employees';
+  },
 
   moreActions(button) {
     UI.menu(button, [
@@ -156,11 +165,11 @@ const EmployeesPage = {
   async loadTable() {
     // Se pide uno más para saber si hay otra página
     const params = new URLSearchParams({ skip: (this.page - 1) * this.limit, limit: this.limit + 1 });
-    const filters = { search: this.search, department_id: this.filterDept, position_id: this.filterPosition, schedule_id: this.filterSchedule, shift_type: this.filterScheduleType, is_active: this.filterStatus };
+    const filters = { search: this.search, department_id: this.filterDept, position_id: this.filterPosition, schedule_id: this.filterSchedule, shift_type: this.filterScheduleType, photo: this.filterPhoto, is_active: this.filterStatus };
     for (const [name, value] of Object.entries(filters)) if (value !== '') params.set(name, value);
 
     this.filtered = Object.values(filters).some(v => v !== '');
-    const extra = [this.filterPosition, this.filterSchedule, this.filterScheduleType].filter(Boolean).length;
+    const extra = [this.filterPosition, this.filterSchedule, this.filterScheduleType, this.filterPhoto].filter(Boolean).length;
     document.getElementById('btnClearFilters').hidden = !this.filtered;
     document.getElementById('btnMoreFilters').innerHTML = `${Icons.filter()} Más filtros${extra ? ` (${extra})` : ''}`;
 

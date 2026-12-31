@@ -37,4 +37,6 @@
   --chart-late:   #c99200;
   --chart-absent: #cf4a5c;
   --chart-leave:  #8c78dc;
+  --chart-unmarked: #a9b4c2;
+  --chart-pending:  #3d4858;
 }

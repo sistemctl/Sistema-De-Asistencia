@@ -16,3 +16,6 @@
 
 @media (max-width: 1200px) { #repAnalyticsDashboard .stat-grid { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 640px) { #repAnalyticsDashboard .stat-grid { grid-template-columns: 1fr 1fr; } }
+
+.best-rank { width: 24px; flex-shrink: 0; font-size: 1.125rem; font-weight: 600; color: var(--text-3); text-align: center; }
+.best-rank.first { color: var(--accent); }

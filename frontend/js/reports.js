@@ -106,6 +106,10 @@ const ReportsPage = {
               <div class="chart-container"><canvas id="anLineChart" role="img" aria-label="Entradas a tiempo y tarde por día"></canvas></div>
             </div>
           </div>
+          <div class="card report-section" id="anBestCard">
+            <div class="panel-head"><div><h3 class="panel-title">Mejor puntualidad</h3><div class="panel-sub">Los tres primeros del período</div></div></div>
+            <div class="person-list" id="anBest"><div class="skeleton sk-kpi"></div></div>
+          </div>
         </div>
         <div id="repAnalyticsTableContainer" style="display:none"></div>
       </div>

@@ -9,6 +9,7 @@ from typing import Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -232,8 +233,9 @@ def _delete(db: Session, emp: Employee) -> str:
 def list_employees(
     search: Optional[str] = Query(None),
     department_id: Optional[str] = Query(None),
-    position_id: Optional[int] = Query(None),
+    position_id: Optional[str] = Query(None),
     schedule_id: Optional[str] = Query(None),
+    photo: Optional[Literal["none"]] = Query(None),
     shift_type: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     skip: int = 0,
@@ -261,8 +263,15 @@ def list_employees(
             q = q.filter(Employee.department_id == int(department_id))
         except ValueError:
             raise HTTPException(status_code=422, detail="El departamento no es válido")
-    if position_id:
-        q = q.filter(Employee.position_id == position_id)
+    if position_id == "none":
+        q = q.filter(Employee.position_id.is_(None))
+    elif position_id:
+        try:
+            q = q.filter(Employee.position_id == int(position_id))
+        except ValueError:
+            raise HTTPException(status_code=422, detail="El cargo no es válido")
+    if photo == "none":
+        q = q.filter(or_(Employee.photo_path.is_(None), Employee.photo_path == ""))
     if schedule_id:
         if schedule_id == "none":
             q = q.filter(Employee.schedule_id == None)

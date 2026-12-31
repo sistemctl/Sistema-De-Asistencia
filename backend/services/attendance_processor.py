@@ -23,6 +23,12 @@ def parse_time(time_str: str) -> Optional[time]:
 def _work_days(text: str) -> frozenset:
     return frozenset(int(w) for w in text.split(",") if w.strip())
 
+def _is_flexible(schedule, config) -> bool:
+    """Sin hora fija: por el tipo de horario, o porque su nombre lo dice."""
+    if schedule.shift_type == "flexible":
+        return True
+    return schedule.shift_type == "continuous" and (config.flexible_shift_enable if config else True) and "flex" in (schedule.name or "").lower()
+
 def _late_minutes(punch_iso: Optional[str], expected: datetime, tolerance: int = 0) -> int:
     """Minutos completos de retraso respecto a la hora programada (07:40 vs 07:30 -> 10).
     Devuelve 0 si el retraso no supera la tolerancia."""
@@ -168,7 +174,6 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
     summary["schedule_type"] = schedule.shift_type
     
     # Load advanced rules from SystemConfig
-    flexible_shift_enable = config.flexible_shift_enable if config else True
     require_checkin = config.require_checkin if config else True
     require_checkout = config.require_checkout if config else True
     mark_late_enable = config.mark_late_enable if config else True
@@ -177,12 +182,7 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
     no_checkin_status = config.no_checkin_status if config else "Absent"
 
     if schedule.shift_type in ("continuous", "flexible"):
-        # Check if the schedule itself is flexible
-        is_flexible_sched = (schedule.shift_type == "flexible")
-        if not is_flexible_sched and flexible_shift_enable:
-            sched_name = (schedule.name or "").lower()
-            if "flexible" in sched_name or "flex" in sched_name:
-                is_flexible_sched = True
+        is_flexible_sched = _is_flexible(schedule, config)
 
         work_start = parse_time(schedule.work_start_time) if (schedule.work_start_time and not is_flexible_sched) else None
         work_end = parse_time(schedule.work_end_time) if (schedule.work_end_time and not is_flexible_sched) else None
@@ -480,7 +480,12 @@ def _day_calculator(db: Session, employees: List[Employee], date_from: date, dat
             active_leave=leaves.get(key),
             justification=justifications.get(key)
         )
-    return calculate
+
+    def shift(emp: Employee, day: date):
+        """Turno de ese día y si se le asignó descanso: manda lo asignado para esa fecha y, si no hay, su horario."""
+        daily = dailies.get((emp.id, day))
+        return (daily.schedule, daily.is_off) if daily else (people[emp.id].schedule, False)
+    return calculate, shift, config
 
 
 # Área y horario de todos en una consulta cada uno, no una por persona
@@ -493,12 +498,47 @@ def process_days_bulk(db: Session, days: List[date]) -> Dict[date, List[Dict]]:
         return {}
     first, last = min(days), max(days)
     employees = db.query(Employee).options(*WITH_DETAILS).filter(worked_since(first)).all()
-    calculate = _day_calculator(db, employees, first, last)
+    calculate, _, _ = _day_calculator(db, employees, first, last)
     return {day: [calculate(emp, day) for emp in employees if worked_on(emp, day)] for day in days}
 
 
 def process_daily_attendance_bulk(db: Session, target_date: date) -> List[Dict]:
     return process_days_bulk(db, [target_date])[target_date]
+
+
+# Cada persona está en uno solo, así que siempre suman el total del personal
+GROUPS = ("ontime", "late", "absent", "pending", "unmarked", "off")
+
+
+def _group(summary: Dict, shift, day_off: bool, start: Optional[time], config, day: date, now: datetime) -> str:
+    if summary["is_present"]:
+        return "late" if summary["is_late"] else "ontime"
+    if day_off or summary["is_holiday"] or summary["leave_type"] or summary["justification"]:
+        return "off"
+    if not shift:
+        return "unmarked"
+    if summary["is_off"]:  # ese día de la semana no trabaja
+        return "off"
+    if _is_flexible(shift, config) or not start:
+        return "unmarked"  # nadie sabe a qué hora debía llegar: no se puede decir que faltó
+    return "pending" if datetime.combine(day, start) > now else "absent"
+
+
+def group_days(db: Session, days: List[date], now: datetime) -> Dict[date, List[Dict]]:
+    """Resumen de cada día con «group» (ver GROUPS) y «shift_start», la hora a la que debía entrar. Lo usa el panel de inicio."""
+    first, last = min(days), max(days)
+    employees = db.query(Employee).options(*WITH_DETAILS).filter(worked_since(first)).all()
+    calculate, shift_of, config = _day_calculator(db, employees, first, last)
+    result = {}
+    for day in days:
+        result[day] = []
+        for emp in employees:
+            if worked_on(emp, day):
+                summary, (shift, day_off) = calculate(emp, day), shift_of(emp, day)
+                start = parse_time(shift.work_start_time) if shift else None
+                result[day].append({**summary, "department_id": emp.department_id, "shift_start": start,
+                                    "group": _group(summary, shift, day_off, start, config, day, now)})
+    return result
 
 
 def process_attendance_report(
@@ -538,7 +578,7 @@ def process_attendance_report(
 
     # 2. Calculate every day of the range
     days = [date_from + timedelta(days=i) for i in range((date_to - date_from).days + 1)]
-    calculate = _day_calculator(db, employees, date_from, date_to)
+    calculate, _, _ = _day_calculator(db, employees, date_from, date_to)
     daily_summaries = [calculate(emp, d) for emp in employees for d in days if worked_on(emp, d)]
 
     if granularity == "daily":

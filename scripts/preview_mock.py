@@ -212,12 +212,15 @@ def get(path, q):
                      status="error" if i == 4 else "success", events_fetched=i % 3, events_new=i % 2,
                      error_message="Tiempo de espera agotado" if i == 4 else None, is_mock=False) for i in range(1, 13)]
     if path == "/api/dashboard/kpis":
-        return dict(target_date=q.get("date", TODAY.isoformat()), today_present=287, today_absent=59, today_late=18, today_leaves=6,
-                    today_unmarked_count=12, total_employees=346, attendance_rate=82.9, last_sync=NOW.isoformat(), device_online=True)
+        areas = [dict(id=d["id"], name=d["name"], total=20, ontime=14, late=2, absent=1, pending=1, unmarked=2, off=0) for d in DEPTS]
+        return dict(target_date=q.get("date", TODAY.isoformat()), total_employees=346, today_present=287, departments=areas,
+                    groups=dict(ontime=269, late=18, absent=12, pending=9, unmarked=32, off=6))
+    if path == "/api/dashboard/attention":
+        return dict(missing=dict(department=4, position=0, schedule=1, photo=3), silent=2, silent_days=30, offline=[])
     if path == "/api/dashboard/weekly":
         days = [TODAY - timedelta(days=i) for i in range(6, -1, -1)]
-        return dict(labels=[d.strftime("%a %d/%m") for d in days], present=[291, 288, 301, 279, 142, 96, 287],
-                    absent=[55, 58, 45, 67, 204, 250, 59], late=[21, 14, 19, 25, 6, 3, 18])
+        return dict(labels=[d.strftime("%a %d/%m") for d in days], ontime=[270, 274, 282, 254, 136, 93, 269], late=[21, 14, 19, 25, 6, 3, 18],
+                    absent=[15, 18, 9, 27, 4, 0, 12], pending=[0] * 6 + [9], unmarked=[36, 34, 30, 35, 60, 70, 32], off=[4, 6, 6, 5, 140, 180, 6])
     if path == "/api/dashboard/recent-events":
         return [dict(employee_name=e["full_name"], employee_code=e["employee_code"], event_time=(NOW - timedelta(minutes=4 * i)).isoformat(),
                      event_type="exit" if i % 3 == 2 else "entry", auth_method=["face", "fingerprint", "card"][i % 3], photo_path=None, is_late=i == 1,
