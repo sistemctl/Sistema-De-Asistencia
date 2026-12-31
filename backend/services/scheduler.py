@@ -872,6 +872,16 @@ def auto_backup_job():
         backup_zip_path = create_backup_zip(backup_dir)
         logger.info(f"✅ Copia de seguridad automática creada: {backup_zip_path}")
         
+        # Copia externa (Google Drive u otro remoto de rclone), si está configurada
+        from backend.config import BACKUP_REMOTE, BACKUP_REMOTE_RETENTION_DAYS
+        if BACKUP_REMOTE:
+            from backend.services.backup_service import upload_backup_to_remote
+            try:
+                upload_backup_to_remote(backup_zip_path, BACKUP_REMOTE, BACKUP_REMOTE_RETENTION_DAYS)
+                logger.info(f"☁️ Copia de seguridad subida a {BACKUP_REMOTE}")
+            except Exception as up_err:
+                logger.error(f"❌ Error subiendo respaldo a {BACKUP_REMOTE}: {up_err}")
+
         # Realizar limpieza rodante
         cleanup_old_backups(backup_dir, retention_days)
     except Exception as e:

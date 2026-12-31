@@ -469,7 +469,24 @@ def _get_employee_flowables(
                         status_text = "Descanso"
                         status_color = "#475569"
 
+            # Horarios con tardanza por entrada: marcar entrada / regreso de almuerzo tardío
+            late_1 = s.get("late_entry_1_minutes", 0) if s.get("mark_late_entries") else 0
+            late_2 = s.get("late_entry_2_minutes", 0) if s.get("mark_late_entries") else 0
+            if (late_1 or late_2) and status_text == "PRESENTE":
+                status_text = "TARDÍA"
+                status_color = "#b45309"
+
             status_paragraph = Paragraph(f"<b><font color='{status_color}'>{status_text}</font></b>", cell_bold_style)
+
+            def punch_cell(time_text, late_min, label, missing=False):
+                if missing:
+                    return Paragraph("-<br/><font size='6.5' color='#b91c1c'><b>Sin marcar<br/>entrada</b></font>", cell_style)
+                if late_min and time_text != "-":
+                    return Paragraph(
+                        f"{time_text}<br/><font size='6.5' color='#b45309'><b>{label}<br/>+{late_min} min</b></font>",
+                        cell_style
+                    )
+                return Paragraph(time_text, cell_style)
 
             try:
                 formatted_date = datetime.strptime(s["date"], "%Y-%m-%d").strftime("%d/%m/%Y")
@@ -479,9 +496,9 @@ def _get_employee_flowables(
             full_row_data = {
                 "period": Paragraph(formatted_date, cell_style),
                 "schedule": Paragraph("Partido" if is_split else ("Continuo" if s.get("schedule_type") == "continuous" else ("Flexible" if s.get("schedule_type") == "flexible" else "Sin Horario")), cell_style),
-                "punches_e1": Paragraph(entry_1, cell_style),
+                "punches_e1": punch_cell(entry_1, late_1, "Entrada tardía", missing=s.get("missing_entry_1", False) and not s.get("justification")),
                 "punches_x1": Paragraph(exit_1, cell_style),
-                "punches_e2": Paragraph(entry_2, cell_style),
+                "punches_e2": punch_cell(entry_2, late_2, "Regreso tardío"),
                 "punches_x2": Paragraph(exit_2, cell_style),
                 "status": status_paragraph
             }

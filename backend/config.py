@@ -71,3 +71,8 @@ TIMEZONE    = os.getenv("TIMEZONE", "America/Bogota")
 # ── Copias de Seguridad Automáticas ───────────────────────────────────────────
 BACKUP_DIR = os.getenv("BACKUP_DIR", "backups")
 BACKUP_RETENTION_DAYS = int(os.getenv("BACKUP_RETENTION_DAYS", "7"))
+
+# Copia externa con rclone (p. ej. Google Drive). Vacío = desactivado.
+# Formato "remoto:carpeta", p. ej. "gdrive:respaldos-asistencia"
+BACKUP_REMOTE = os.getenv("BACKUP_REMOTE", "").strip()
+BACKUP_REMOTE_RETENTION_DAYS = int(os.getenv("BACKUP_REMOTE_RETENTION_DAYS", "30"))

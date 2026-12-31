@@ -260,6 +260,17 @@ const AttendancePage = {
         }
         
         const isSplit = r.schedule_type === 'split';
+        const late1 = r.mark_late_entries ? (r.late_entry_1_minutes || 0) : 0;
+        const late2 = r.mark_late_entries ? (r.late_entry_2_minutes || 0) : 0;
+        const missingE1 = r.missing_entry_1 && !r.justification;
+        if (hasPunch && (late1 || late2) && !r.justification) {
+          statusBadge = '<span class="badge badge-yellow">TARDÍA</span>';
+        }
+        const lateTag = (txt, color) => `<div style="font-size:0.68rem;font-weight:700;color:${color};margin-top:2px;font-family:inherit;white-space:nowrap;">${txt}</div>`;
+        const entry1Html = missingE1
+          ? `-${lateTag('Sin marcar entrada', 'var(--danger)')}`
+          : formatTime(r.punches.entry_1) + (late1 && r.punches.entry_1 ? lateTag(`Entrada tardía +${late1} min`, 'var(--warning)') : '');
+        const entry2Html = formatTime(r.punches.entry_2) + (late2 && r.punches.entry_2 ? lateTag(`Regreso tardío +${late2} min`, 'var(--warning)') : '');
         
         let justificationHtml = '<span style="color:var(--text-3); font-size:0.8rem;">—</span>';
         if (r.justification) {
@@ -296,9 +307,9 @@ const AttendancePage = {
           <td style="color:var(--text-2)">${r.department}</td>
           <td style="color:var(--text-2)">${new Date(r.date + "T00:00:00").toLocaleDateString('es')}</td>
           <td>${isSplit ? '<span class="badge badge-blue">Partida</span>' : (r.schedule_type === 'continuous' ? '<span class="badge badge-green">Continua</span>' : (r.schedule_type === 'flexible' ? '<span class="badge badge-purple">Flexible</span>' : '<span class="badge badge-gray">Sin Horario</span>'))}</td>
-          <td style="font-weight:600;font-family:'JetBrains Mono',monospace;">${formatTime(r.punches.entry_1)}</td>
+          <td style="font-weight:600;font-family:'JetBrains Mono',monospace;">${entry1Html}</td>
           <td style="font-family:'JetBrains Mono',monospace;color:var(--text-2)">${isSplit ? formatTime(r.punches.exit_1) : '—'}</td>
-          <td style="font-family:'JetBrains Mono',monospace;color:var(--text-2)">${isSplit ? formatTime(r.punches.entry_2) : '—'}</td>
+          <td style="font-family:'JetBrains Mono',monospace;color:var(--text-2)">${isSplit ? entry2Html : '—'}</td>
           <td style="font-weight:600;font-family:'JetBrains Mono',monospace;">${isSplit ? formatTime(r.punches.exit_2) : formatTime(r.punches.exit_1)}</td>
           <td>${statusBadge}</td>
           <td>${justificationHtml}</td>

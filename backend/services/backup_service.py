@@ -123,3 +123,30 @@ def cleanup_old_backups(backup_dir: str, keep_count: int):
                 logger.info(f"Respaldo antiguo eliminado por retención rodante: {f}")
             except Exception as e:
                 logger.error(f"No se pudo eliminar el respaldo antiguo {f}: {e}")
+
+def upload_backup_to_remote(backup_zip: str, remote: str, retention_days: int) -> None:
+    """
+    Sube backup_zip a un remoto de rclone (p. ej. "gdrive:respaldos-asistencia")
+    y elimina allí los respaldos más antiguos que retention_days.
+    Lanza excepción si la subida falla; la limpieza remota solo se registra si falla.
+    """
+    rclone = shutil.which("rclone") or os.path.expanduser("~/.local/bin/rclone")
+    if not os.path.exists(rclone):
+        raise Exception("rclone no está instalado")
+
+    result = subprocess.run(
+        [rclone, "copy", backup_zip, remote, "--retries", "3"],
+        capture_output=True, text=True, timeout=1800,
+    )
+    if result.returncode != 0:
+        raise Exception(result.stderr.strip() or "Error al ejecutar rclone copy")
+    logger.info(f"Respaldo subido a {remote}: {os.path.basename(backup_zip)}")
+
+    if retention_days and retention_days > 0:
+        result = subprocess.run(
+            [rclone, "delete", remote, "--min-age", f"{retention_days}d",
+             "--include", "backup_full_*.zip"],
+            capture_output=True, text=True, timeout=600,
+        )
+        if result.returncode != 0:
+            logger.error(f"No se pudieron limpiar respaldos antiguos en {remote}: {result.stderr.strip()}")

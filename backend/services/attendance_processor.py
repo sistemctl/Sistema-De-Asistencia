@@ -11,6 +11,18 @@ def parse_time(time_str: str) -> Optional[datetime.time]:
     except ValueError:
         return None
 
+def _late_minutes(punch_iso: Optional[str], expected: datetime, tolerance: int = 0) -> int:
+    """Minutos completos de retraso respecto a la hora programada (07:40 vs 07:30 -> 10).
+    Devuelve 0 si el retraso no supera la tolerancia."""
+    if not punch_iso:
+        return 0
+    try:
+        diff = (datetime.fromisoformat(punch_iso) - expected).total_seconds()
+    except Exception:
+        return 0
+    minutes = int(diff // 60) if diff > 0 else 0
+    return minutes if minutes > max(tolerance or 0, 0) else 0
+
 def _apply_justification(summary: Dict, justification) -> Dict:
     summary["justification"] = None
     if justification:
@@ -27,6 +39,8 @@ def _apply_justification(summary: Dict, justification) -> Dict:
         elif justification.override_status == "on_time":
             summary["is_present"] = True
             summary["is_late"] = False
+            summary["late_entry_1_minutes"] = 0
+            summary["late_entry_2_minutes"] = 0
     return summary
 
 def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord], target_date: date, config: SystemConfig, daily_schedule = None, is_holiday: bool = False, active_leave = None, justification = None) -> Dict:
@@ -111,7 +125,12 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         "is_holiday": is_holiday,
         "leave_type": active_leave.leave_type if active_leave else None,
         "is_early_exit": False,
-        "is_off": is_off
+        "is_off": is_off,
+        # Horarios con "marcar tardanza en entradas": minutos de retraso en entrada y regreso de almuerzo
+        "mark_late_entries": False,
+        "missing_entry_1": False,
+        "late_entry_1_minutes": 0,
+        "late_entry_2_minutes": 0
     }
 
 
@@ -286,6 +305,13 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         t_end = datetime.combine(target_date, s_end)
 
         mid_morning = t_start + (t_lunch_s - t_start) / 2
+        # Hora límite de entrada configurable por horario (ej. 10:00): lo marcado antes
+        # cuenta como entrada; después se toma como salida a almuerzo.
+        s_cutoff = parse_time(getattr(schedule, "entry_cutoff_time", None) or "")
+        if s_cutoff:
+            t_cutoff = datetime.combine(target_date, s_cutoff)
+            if t_start < t_cutoff < t_lunch_s:
+                mid_morning = t_cutoff
         mid_lunch = t_lunch_s + (t_lunch_e - t_lunch_s) / 2
         mid_afternoon = t_lunch_e + (t_end - t_lunch_e) / 2
 
@@ -305,13 +331,10 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
             if mark_late_enable and diff_minutes > mark_late_limit_minutes:
                 summary["is_late"] = True
         elif day_records:
-            best = day_records[0]
-            summary["punches"]["entry_1"] = best.event_time.isoformat()
-            summary["auth_methods"]["entry_1"] = best.auth_method
+            # Marcó en el día pero no en la mañana: no se inventa la entrada copiando
+            # otra marcación (antes la salida a almuerzo aparecía duplicada como entrada).
             summary["is_present"] = True
-            diff_minutes = (best.event_time - t_start).total_seconds() / 60.0
-            if diff_minutes > mark_late_limit_minutes:
-                summary["is_late"] = True
+            summary["missing_entry_1"] = True
         else:
             if require_checkin:
                 if no_checkin_enable:
@@ -349,6 +372,17 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         if not punches["entry_1"] or not punches["exit_1"] or not punches["entry_2"] or not punches["exit_2"]:
             if punches["entry_1"] or punches["exit_1"] or punches["entry_2"] or punches["exit_2"]:
                 summary["missing_punches"] = True
+
+        # Tardanza por horario (configurable desde la web): entrada vs inicio y
+        # regreso de almuerzo vs fin de almuerzo, con la tolerancia propia del horario.
+        if getattr(schedule, "mark_late_entries", False):
+            tol = getattr(schedule, "late_tolerance_minutes", 0) or 0
+            summary["mark_late_entries"] = True
+            late_1 = _late_minutes(summary["punches"]["entry_1"], t_start, tol)
+            late_2 = _late_minutes(summary["punches"]["entry_2"], t_lunch_e, tol)
+            summary["late_entry_1_minutes"] = late_1
+            summary["late_entry_2_minutes"] = late_2
+            summary["is_late"] = late_1 > 0 or late_2 > 0
 
         # Calculate hours_worked for split shift (session 1 + session 2)
         e1 = summary["punches"]["entry_1"]

@@ -134,6 +134,17 @@ const ReportsTable = {
           const formattedDate = new Date(r.date + "T00:00:00").toLocaleDateString('es', {day:'2-digit', month:'short', year:'numeric'});
 
           const methods = r.auth_methods || {};
+          const late1 = r.mark_late_entries ? (r.late_entry_1_minutes || 0) : 0;
+          const late2 = r.mark_late_entries ? (r.late_entry_2_minutes || 0) : 0;
+          const missingE1 = r.missing_entry_1 && !r.justification;
+          if (hasPunch && (late1 || late2) && !r.justification) {
+            statusBadge = '<span class="corp-badge corp-badge-late">TARDÍA</span>';
+          }
+          const lateTag = (txt, color) => `<div style="font-size:0.65rem;font-weight:700;color:${color};margin-top:2px;white-space:nowrap;">${txt}</div>`;
+          const entry1Html = missingE1
+            ? `<span style="color:var(--text-3)">-</span>${lateTag('Sin marcar entrada', 'var(--danger)')}`
+            : formatTime(r.punches.entry_1, methods.entry_1) + (late1 && r.punches.entry_1 ? lateTag(`Entrada tardía +${late1} min`, 'var(--warning)') : '');
+          const entry2Html = formatTime(r.punches.entry_2, methods.entry_2) + (late2 && r.punches.entry_2 ? lateTag(`Regreso tardío +${late2} min`, 'var(--warning)') : '');
 
           return `
             <tr>
@@ -147,9 +158,9 @@ const ReportsTable = {
               <td style="color:var(--text-2)">${deptVal}</td>
               <td style="color:var(--text-2); font-family:'JetBrains Mono',monospace;">${formattedDate}</td>
               <td>${typeBadge}</td>
-              <td style="font-family:'JetBrains Mono',monospace; text-align:center; vertical-align:middle;">${formatTime(r.punches.entry_1, methods.entry_1)}</td>
+              <td style="font-family:'JetBrains Mono',monospace; text-align:center; vertical-align:middle;">${entry1Html}</td>
               <td style="font-family:'JetBrains Mono',monospace; text-align:center; vertical-align:middle;">${isSplit ? formatTime(r.punches.exit_1, methods.exit_1) : '<span style="color:var(--text-3)">—</span>'}</td>
-              <td style="font-family:'JetBrains Mono',monospace; text-align:center; vertical-align:middle;">${isSplit ? formatTime(r.punches.entry_2, methods.entry_2) : '<span style="color:var(--text-3)">—</span>'}</td>
+              <td style="font-family:'JetBrains Mono',monospace; text-align:center; vertical-align:middle;">${isSplit ? entry2Html : '<span style="color:var(--text-3)">—</span>'}</td>
               <td style="font-family:'JetBrains Mono',monospace; text-align:center; vertical-align:middle;">${isSplit ? formatTime(r.punches.exit_2, methods.exit_2) : formatTime(r.punches.exit_1, methods.exit_1)}</td>
               <td style="text-align:center; vertical-align:middle;">${statusBadge}</td>
             </tr>

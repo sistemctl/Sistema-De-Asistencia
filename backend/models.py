@@ -77,6 +77,10 @@ class Schedule(Base):
     lunch_start_time = Column(String(5), nullable=True)   # HH:MM
     lunch_end_time = Column(String(5), nullable=True)     # HH:MM
     work_days = Column(String(100), default="1,2,3,4,5", nullable=False) # Lunes a Viernes (1=Lunes, 7=Domingo)
+    # Marcar tardanza en entrada y regreso de almuerzo (jornada partida), con tolerancia propia
+    mark_late_entries = Column(Boolean, default=False, nullable=False)
+    late_tolerance_minutes = Column(Integer, default=0, nullable=False)
+    entry_cutoff_time = Column(String(5), nullable=True)  # HH:MM; sin marcar antes de esta hora = "Sin marcar entrada"
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 

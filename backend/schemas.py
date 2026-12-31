@@ -3,7 +3,7 @@ Pydantic schemas para validación de requests y serialización de responses.
 """
 from datetime import datetime, date
 from typing import Optional, List
-from pydantic import BaseModel, EmailStr, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
@@ -110,6 +110,9 @@ class ScheduleCreate(BaseModel):
     lunch_start_time: Optional[str] = None
     lunch_end_time: Optional[str] = None
     work_days: str = "1,2,3,4,5"
+    mark_late_entries: bool = False
+    late_tolerance_minutes: int = Field(0, ge=0, le=240)
+    entry_cutoff_time: Optional[str] = None
 
 class ScheduleUpdate(BaseModel):
     name: Optional[str] = None
@@ -119,6 +122,9 @@ class ScheduleUpdate(BaseModel):
     lunch_start_time: Optional[str] = None
     lunch_end_time: Optional[str] = None
     work_days: Optional[str] = None
+    mark_late_entries: Optional[bool] = None
+    late_tolerance_minutes: Optional[int] = Field(None, ge=0, le=240)
+    entry_cutoff_time: Optional[str] = None
 
 class ReportPunches(BaseModel):
     entry_1: Optional[datetime] = None
@@ -169,6 +175,9 @@ class ScheduleOut(BaseModel):
     lunch_start_time: Optional[str] = None
     lunch_end_time: Optional[str] = None
     work_days: str
+    mark_late_entries: bool = False
+    late_tolerance_minutes: int = 0
+    entry_cutoff_time: Optional[str] = None
     created_at: datetime
 
     class Config:

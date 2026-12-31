@@ -150,6 +150,8 @@ const SchedulesPage = {
               <div>🌅 <strong>Entrada:</strong> <code style="background:var(--surface-3);padding:1px 6px;border-radius:4px;">${s.work_start_time}</code></div>
               <div>🥪 <strong>Almuerzo:</strong> <code style="background:var(--surface-3);padding:1px 6px;border-radius:4px;">${s.lunch_start_time}</code> a <code style="background:var(--surface-3);padding:1px 6px;border-radius:4px;">${s.lunch_end_time}</code></div>
               <div>🌇 <strong>Salida:</strong> <code style="background:var(--surface-3);padding:1px 6px;border-radius:4px;">${s.work_end_time}</code></div>
+              ${s.mark_late_entries ? `<div style="margin-top:3px;color:#d97706;font-weight:600;">⏱️ Marca tardanza (tolerancia ${s.late_tolerance_minutes || 0} min)</div>` : ''}
+              ${s.entry_cutoff_time ? `<div style="color:var(--text-3);">🚪 Límite de entrada: <code style="background:var(--surface-3);padding:1px 6px;border-radius:4px;">${s.entry_cutoff_time}</code></div>` : ''}
             </div>`;
         } else if (isFlexible) {
           timesHtml = `<span style="font-size:0.82rem;color:var(--text-3);font-style:italic;">Por Marcación (Flexible)</span>`;
@@ -1180,6 +1182,28 @@ const SchedulesPage = {
         <div id="splitShiftFields" style="${s?.shift_type === 'split' ? 'display:flex; gap:12px; width:100%; flex-direction:row;' : 'display:none; gap:12px; width:100%; flex-direction:row;'}">
           <div class="field"><label>Salida Almuerzo</label><input id="fSchedLunchStart" type="time" value="${s?.lunch_start_time||'12:00'}" /></div>
           <div class="field"><label>Regreso Almuerzo</label><input id="fSchedLunchEnd" type="time" value="${s?.lunch_end_time||'14:00'}" /></div>
+        </div>
+        <div id="lateEntriesFields" style="${s?.shift_type === 'split' ? 'display:block;' : 'display:none;'} margin-top:12px; padding:12px; border:1px solid var(--border, #2a2e3d); border-radius:8px;">
+          <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-weight:600;">
+            <input id="fSchedMarkLate" type="checkbox" ${s?.mark_late_entries ? 'checked' : ''}
+                   onchange="document.getElementById('fSchedLateTolWrap').style.display = this.checked ? 'block' : 'none'" />
+            Marcar tardanza en entrada y regreso de almuerzo
+          </label>
+          <div style="font-size:.78rem; color:var(--text-3); margin:4px 0 0 26px;">
+            En el reporte PDF se mostrará "Entrada tardía" / "Regreso tardío" con los minutos de retraso, conservando la hora real de la marcación.
+          </div>
+          <div id="fSchedLateTolWrap" class="field" style="${s?.mark_late_entries ? 'display:block;' : 'display:none;'} margin:10px 0 0 26px; max-width:220px;">
+            <label>Tolerancia (minutos)</label>
+            <input id="fSchedLateTol" type="number" min="0" max="240" step="1" value="${s?.late_tolerance_minutes ?? 0}" />
+            <div style="font-size:.72rem; color:var(--text-3); margin-top:4px;">0 = sin tolerancia (1 minuto tarde ya cuenta)</div>
+          </div>
+          <div class="field" style="margin:12px 0 0 0; max-width:260px;">
+            <label>Hora límite de entrada</label>
+            <input id="fSchedEntryCutoff" type="time" value="${s?.entry_cutoff_time||''}" />
+            <div style="font-size:.72rem; color:var(--text-3); margin-top:4px;">
+              Lo marcado antes de esta hora cuenta como entrada. Si no marca antes, el reporte dice "Sin marcar entrada" y lo siguiente se toma como salida a almuerzo. Vacío = automático (mitad de la mañana).
+            </div>
+          </div>
         </div>`,
         `<button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
          <button class="btn btn-primary" onclick="SchedulesPage.saveSchedule(${id||'null'})">Guardar</button>`);
@@ -1189,6 +1213,8 @@ const SchedulesPage = {
   },
 
   onShiftTypeChange(selectEl) {
+    const lateFields = document.getElementById('lateEntriesFields');
+    if (lateFields) lateFields.style.display = selectEl.value === 'split' ? 'block' : 'none';
     const splitFields = document.getElementById('splitShiftFields');
     const continuousFields = document.getElementById('continuousShiftFields');
     if (selectEl.value === 'split') {
@@ -1218,11 +1244,18 @@ const SchedulesPage = {
       work_end_time: shiftType === 'flexible' ? '00:00' : document.getElementById('fSchedEnd').value,
       lunch_start_time: shiftType === 'split' ? document.getElementById('fSchedLunchStart').value : null,
       lunch_end_time: shiftType === 'split' ? document.getElementById('fSchedLunchEnd').value : null,
-      work_days: workDaysStr
+      work_days: workDaysStr,
+      mark_late_entries: shiftType === 'split' && document.getElementById('fSchedMarkLate').checked,
+      late_tolerance_minutes: parseInt(document.getElementById('fSchedLateTol').value, 10) || 0,
+      entry_cutoff_time: shiftType === 'split' ? (document.getElementById('fSchedEntryCutoff').value || '') : ''
     };
     
     if (!body.name) { Toast.show('Por favor, ingresa el nombre del horario', 'warning'); return; }
     if (!body.work_days) { Toast.show('Por favor, selecciona al menos un día laboral', 'warning'); return; }
+    if (body.late_tolerance_minutes < 0 || body.late_tolerance_minutes > 240) {
+      Toast.show('La tolerancia debe estar entre 0 y 240 minutos', 'warning');
+      return;
+    }
 
     if (shiftType !== 'flexible' && body.work_start_time >= body.work_end_time) {
       Toast.show('La hora de inicio de jornada debe ser anterior a la hora de fin de jornada', 'warning');
@@ -1230,6 +1263,10 @@ const SchedulesPage = {
     }
 
     if (shiftType === 'split') {
+      if (body.entry_cutoff_time && (body.entry_cutoff_time <= body.work_start_time || body.entry_cutoff_time >= body.lunch_start_time)) {
+        Toast.show('La hora límite de entrada debe estar entre la hora de entrada y la salida a almuerzo', 'warning');
+        return;
+      }
       if (!body.lunch_start_time || !body.lunch_end_time) {
         Toast.show('Debe definir las horas de inicio y fin de almuerzo', 'warning');
         return;

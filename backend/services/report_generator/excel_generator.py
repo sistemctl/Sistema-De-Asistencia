@@ -349,6 +349,19 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
                 else:
                     status = "Ausente"
 
+            # Horarios con tardanza por entrada: etiquetas iguales al PDF
+            late_1 = s.get("late_entry_1_minutes", 0) if s.get("mark_late_entries") else 0
+            late_2 = s.get("late_entry_2_minutes", 0) if s.get("mark_late_entries") else 0
+            missing_e1 = s.get("missing_entry_1", False) and not s.get("justification")
+            if (late_1 or late_2) and status == "PRESENTE":
+                status = "TARDÍA"
+            if missing_e1:
+                entry_1 = "-\nSin marcar entrada"
+            elif late_1 and entry_1 != "-":
+                entry_1 = f"{entry_1}\nEntrada tardía +{late_1} min"
+            if late_2 and entry_2 != "-":
+                entry_2 = f"{entry_2}\nRegreso tardío +{late_2} min"
+
             try:
                 formatted_date = datetime.strptime(s["date"], "%Y-%m-%d").strftime("%d/%m/%Y")
             except:
@@ -416,9 +429,15 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
             cell.alignment = center
             cell.border = border
             header_name = headers[col_idx - 1]
+            if granularity == "daily" and header_name in ("Entrada", "Retorno Almuerzo") and "\n" in str(cell.value or ""):
+                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                is_missing = "Sin marcar" in str(cell.value)
+                cell.font = Font(color="B91C1C" if is_missing else "B45309", bold=True)
             if granularity == "daily" and header_name == "Estado":
                 if status == "Ausente":
                     cell.font = Font(color="FF3D00", bold=True)
+                elif status == "TARDÍA":
+                    cell.font = Font(color="B45309", bold=True)
                 elif status == "Tardanza":
                     cell.font = Font(color="FFB300", bold=True)
                 elif status == "Incompleto":
@@ -434,7 +453,7 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
         row_num += 1
 
     for col in ws.columns:
-        max_len = max(len(str(cell.value or '')) for cell in col)
+        max_len = max(max((len(line) for line in str(cell.value or '').split("\n")), default=0) for cell in col)
         col_letter = get_column_letter(col[0].column)
         ws.column_dimensions[col_letter].width = max(max_len + 3, 10)
 
