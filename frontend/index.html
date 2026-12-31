@@ -21,12 +21,12 @@
     .login-logo img { width: 100%; height: 100%; object-fit: cover; }
     .login h1 { font-size: 1.625rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.25; margin-bottom: 6px; text-wrap: balance; }
     .login-intro { color: var(--text-3); font-size: .9375rem; margin-bottom: 28px; }
-    .login .field input { min-height: 44px; font-size: 1rem; }
-    .login .btn-primary { width: 100%; min-height: 44px; font-size: .9375rem; font-weight: 600; margin-top: 6px; }
+    .login .field input { min-height: 48px; font-size: 1rem; }
+    .login .btn-primary { width: 100%; min-height: 48px; font-size: .9375rem; font-weight: 600; margin-top: 6px; }
 
     .password-wrap { position: relative; }
     .login .password-wrap input { padding-right: 48px; }
-    .password-wrap .icon-btn { position: absolute; right: 4px; top: 4px; width: 36px; height: 36px; }
+    .password-wrap .icon-btn { position: absolute; right: 2px; top: 2px; width: 40px; height: 40px; }
 
     .login-error { display: none; margin-top: 14px; padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(var(--danger-rgb), .09); color: var(--danger); font-size: .875rem; font-weight: 500; }
     .login-error.show { display: block; }
@@ -42,10 +42,10 @@
 
     @media (max-width: 860px) {
       .login { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-      .login-clock { order: -1; padding: 28px 24px 24px; }
-      .login-clock time { font-size: 3.5rem; }
-      .login-clock p { font-size: 1rem; margin-top: 6px; }
-      .login-panel { justify-content: flex-start; padding: 32px 24px; }
+      .login-clock { order: -1; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 16px; padding: calc(16px + env(safe-area-inset-top)) 24px 16px; }
+      .login-clock time { font-size: 2.25rem; }
+      .login-clock p { font-size: .875rem; margin: 0; text-align: right; }
+      .login-panel { justify-content: flex-start; padding: 36px 24px calc(24px + env(safe-area-inset-bottom)); }
       .login-form { margin: 0 auto; }
       .login-brand { margin-bottom: 28px; }
     }

@@ -35,28 +35,13 @@ const DashboardPage = {
           </div>
         </header>
 
-        <section class="dash-row">
-          <article class="card">
+        <section class="dash-cols">
+          <div class="dash-col">
+          <article class="card" style="order:1">
             <div class="panel-head"><h3 class="panel-title" id="dayTitle">Cómo va el día</h3></div>
             <div id="dayBody"><div class="skeleton sk-kpi"></div></div>
           </article>
-          <article class="card">
-            <div class="panel-head"><h3 class="panel-title">Por atender</h3></div>
-            <div id="attentionBody"><div class="skeleton sk-kpi"></div></div>
-          </article>
-        </section>
-
-        <section class="dash-row reverse">
-          <article class="card">
-            <div class="panel-head">
-              <div>
-                <h3 class="panel-title">Por departamento</h3>
-                <div class="panel-sub">Primero donde falta más gente</div>
-              </div>
-            </div>
-            <div class="dash-areas" id="areasBody"><div class="skeleton sk-kpi"></div></div>
-          </article>
-          <article class="card">
+          <article class="card" style="order:4">
             <div class="panel-head">
               <div>
                 <h3 class="panel-title">Marcas en vivo</h3>
@@ -66,6 +51,22 @@ const DashboardPage = {
             </div>
             <div class="person-list" id="liveFeedBody"><div class="skeleton sk-kpi"></div></div>
           </article>
+          </div>
+          <div class="dash-col">
+          <article class="card" style="order:2">
+            <div class="panel-head"><h3 class="panel-title">Por atender</h3></div>
+            <div id="attentionBody"><div class="skeleton sk-kpi"></div></div>
+          </article>
+          <article class="card" style="order:3">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">Por departamento</h3>
+                <div class="panel-sub">Primero donde falta más gente</div>
+              </div>
+            </div>
+            <div class="dash-areas" id="areasBody"><div class="skeleton sk-kpi"></div></div>
+          </article>
+          </div>
         </section>
 
         <article class="card">
@@ -175,7 +176,7 @@ const DashboardPage = {
       if (area) params.set('department', area);
       const data = await API.get(`/api/dashboard/kpis/details?${params}`);
       UI.openTable(UI.esc(area ? this.areas.get(area) : label), [
-        ['Nombre', r => `<span class="cell-strong">${UI.esc(r.full_name)}</span>`],
+        ['Nombre', r => `<span class="cell-strong">${UI.esc(UI.name(r.full_name))}</span>`],
         ['Código', r => `<code>${UI.esc(r.employee_code)}</code>`],
         ...(area ? [] : [['Departamento', 'department']]),
         ['Cargo', 'position'],
@@ -260,7 +261,7 @@ const DashboardPage = {
 
   // ── Marcaciones en vivo ──────────────────────────────────────────────────────
   liveRowHtml(rec, time) {
-    const name = rec.employee_name || rec.full_name;
+    const name = UI.name(rec.employee_name || rec.full_name);
     const exit = rec.event_type === 'exit';
     const label = exit ? '<span class="badge badge-gray">Salida</span>'
       : rec.is_late ? '<span class="badge badge-yellow">Entrada tarde</span>'

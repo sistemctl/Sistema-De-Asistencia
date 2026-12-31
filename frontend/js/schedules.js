@@ -31,7 +31,7 @@ const SchedulesPage = {
     container.innerHTML = `
       <div class="list-head">
         <p>Horarios que se pueden asignar a los empleados.</p>
-        ${canEdit ? `<button class="btn btn-primary" id="btnNewSchedule">${Icons.plus()} Nuevo horario</button>` : ''}
+        ${canEdit ? `<button class="btn btn-primary" id="btnNewSchedule" data-main>${Icons.plus()} Nuevo horario</button>` : ''}
       </div>
       <div class="table-card">
         <div class="table-wrap">
@@ -108,7 +108,7 @@ const SchedulesPage = {
           ${UI.iconButton(chevron('9 18 15 12 9 6'), 'Semana siguiente', 'SchedulesPage.moveWeek(7)')}
           <button class="btn btn-secondary btn-sm" id="btnThisWeek" onclick="SchedulesPage.moveWeek(0)">Esta semana</button>
         </div>
-        ${canEdit ? '<button class="btn btn-primary" onclick="SchedulesPage.openRotationalGeneratorModal()">Generar turnos rotativos</button>' : ''}
+        ${canEdit ? '<button class="btn btn-primary" data-main onclick="SchedulesPage.openRotationalGeneratorModal()">Generar turnos rotativos</button>' : ''}
       </div>
       <div class="filter-bar">
         <div class="field wide"><label for="matrixSearchInput">Empleado</label>
@@ -232,21 +232,22 @@ const SchedulesPage = {
     if (this.employees) this.displayMatrixRows();
   },
 
-  /* Turno de un empleado en una fecha: { cls, text, title } */
-  dayShift(e, date, index) {
+  /* Turno de un empleado en una fecha: { cls, text, title } y además kind 'leave' o el horario que cumple.
+     data: horarios, turnos por día y novedades; la semana abierta si no se indica */
+  dayShift(e, date, index, data = this) {
     const hours = s => s.shift_type === 'flexible' ? 'Flexible' : `${s.work_start_time}<br><i class="shift-to"> a </i>${s.work_end_time}`;
-    const leave = this.leaves.find(l => l.employee_id === e.id && l.start_date <= date && l.end_date >= date);
+    const leave = data.leaves.find(l => l.employee_id === e.id && l.start_date <= date && l.end_date >= date);
     if (leave) {
       const name = LeavesPage.types[leave.leave_type]?.[0] || leave.leave_type;
-      return { cls: 'leave', text: name, title: `${name} (se administra en Novedades)` };
+      return { cls: 'leave', kind: 'leave', text: UI.esc(name), title: `${name} (se administra en Novedades)` };
     }
-    const own = this.daily[`${e.id}_${date}`];
+    const own = data.daily[`${e.id}_${date}`];
     if (own?.is_off) return { cls: 'off changed', text: 'Libre', title: 'Descanso asignado solo para este día' };
-    if (own?.schedule) return { cls: 'changed', text: hours(own.schedule), title: `Turno solo de este día: ${own.schedule.name}` };
-    const base = this.schedules.find(s => s.id === e.schedule_id);
+    if (own?.schedule) return { cls: 'changed', schedule: own.schedule, text: hours(own.schedule), title: `Turno solo de este día: ${own.schedule.name}` };
+    const base = data.schedules.find(s => s.id === e.schedule_id);
     if (!base) return { cls: 'off', text: 'Sin turno', title: 'No tiene horario habitual' };
     return base.work_days.split(',').includes(String(index + 1))
-      ? { cls: '', text: hours(base), title: `Horario habitual: ${base.name}` }
+      ? { cls: '', schedule: base, text: hours(base), title: `Horario habitual: ${base.name}` }
       : { cls: 'off', text: 'Libre', title: 'Descanso de su horario habitual' };
   },
 
@@ -260,7 +261,7 @@ const SchedulesPage = {
       && words.every(w => UI.plain(`${e.full_name} ${e.employee_code} ${e.position?.name || ''}`).includes(w)));
 
     if (!found.length) {
-      tbody.innerHTML = `<tr><td colspan="8">${UI.empty('Ningún empleado coincide con los filtros')}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8">${UI.empty('Ningún empleado coincide con los filtros', '', '<button class="btn btn-secondary" onclick="SchedulesPage.clearMatrixFilters()">Quitar los filtros</button>')}</td></tr>`;
       return;
     }
     const canEdit = Auth.canManageEmployees();
@@ -272,7 +273,7 @@ const SchedulesPage = {
         <td>
           <${tag} class="cell-person" ${canEdit ? `onclick="SchedulesPage.changeEmployeeSchedule(${e.id})" title="Cambiar su horario habitual"` : ''}>
             ${UI.avatar(e.full_name, e.photo_path)}
-            <span>${UI.esc(e.full_name)}<span class="cell-note">${UI.esc(e.position?.name || 'Sin cargo')}</span></span>
+            <span>${UI.esc(UI.name(e.full_name))}<span class="cell-note">${UI.esc(e.position?.name || 'Sin cargo')}</span></span>
           </${end}>
         </td>
         ${this.week.map((date, i) => {
@@ -298,7 +299,7 @@ const SchedulesPage = {
         <span>${title}${hint ? `<small>${UI.esc(hint)}</small>` : ''}</span></label>`;
 
     Modal.open('Turno del día', `
-      <p class="form-intro"><strong>${UI.esc(e.full_name)}</strong><br>${new Date(date + 'T00:00:00').toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+      <p class="form-intro"><strong>${UI.esc(UI.name(e.full_name))}</strong><br>${new Date(date + 'T00:00:00').toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
       ${leave ? '<p class="notice">Ese día tiene una novedad registrada, que cuenta por encima del turno.</p>' : ''}
       <div class="choices">
         ${option('default', 'Su horario habitual', usual)}
@@ -333,7 +334,7 @@ const SchedulesPage = {
   changeEmployeeSchedule(employeeId) {
     const e = this.employees.find(x => x.id === employeeId);
     Modal.open('Horario habitual', `
-      <p class="form-intro"><strong>${UI.esc(e.full_name)}</strong></p>
+      <p class="form-intro"><strong>${UI.esc(UI.name(e.full_name))}</strong></p>
       <div class="field">
         <label for="fQuickAssignScheduleId">Horario</label>
         <select id="fQuickAssignScheduleId"><option value="">Sin horario</option>${UI.options(this.schedules, e.schedule_id, UI.scheduleLabel)}</select>
@@ -374,7 +375,7 @@ const SchedulesPage = {
         <label for="fGenSearchEmp">Empleados</label>
         <input type="text" id="fGenSearchEmp" placeholder="Buscar por nombre o código" oninput="SchedulesPage.filterGenEmployees(this.value)" autocomplete="off">
         <div class="pick-list">
-          ${employees.map(e => `<label class="gen-emp-label"><input type="checkbox" class="gen-emp-checkbox" value="${e.id}" onchange="SchedulesPage.countGen()"> <span>${UI.esc(e.full_name)}</span> <small>${UI.esc(e.employee_code)}</small></label>`).join('')}
+          ${employees.map(e => `<label class="gen-emp-label"><input type="checkbox" class="gen-emp-checkbox" value="${e.id}" onchange="SchedulesPage.countGen()"> <span>${UI.esc(UI.name(e.full_name))}</span> <small>${UI.esc(e.employee_code)}</small></label>`).join('')}
         </div>
         <div class="pick-foot"><label><input type="checkbox" onchange="SchedulesPage.pickAllGen(this.checked)"> Elegir todos los que se ven</label><span id="genCount" aria-live="polite">0 elegidos</span></div>
       </div>
@@ -485,160 +486,120 @@ const SchedulesPage = {
   },
 
   // ── Calendario ─────────────────────────────────────────────────────────────
-  async renderFullCalendar(container) {
+  async renderCalendar(container) {
+    const now = new Date();
+    this.calMonth ??= new Date(now.getFullYear(), now.getMonth(), 1);
+    const chevron = d => UI.icon(`<polyline points="${d}"/>`);
     container.innerHTML = `
-      <div class="filter-bar">
-        <div class="field wide"><label for="calDeptFilter">Departamento</label>
-          <select id="calDeptFilter" onchange="SchedulesPage.reloadCalendarEvents()"><option value="">Todos</option></select></div>
-        <button class="btn btn-secondary filter-end" onclick="SchedulesPage.exportCalendarPDF()">${Icons.download()} Exportar PDF</button>
+      <div class="week-bar cal-bar">
+        <div class="week-nav">
+          ${UI.iconButton(chevron('15 18 9 12 15 6'), 'Mes anterior', 'SchedulesPage.moveMonth(-1)')}
+          <strong id="calTitle" aria-live="polite"></strong>
+          ${UI.iconButton(chevron('9 18 15 12 9 6'), 'Mes siguiente', 'SchedulesPage.moveMonth(1)')}
+          <button class="btn btn-secondary btn-sm" onclick="SchedulesPage.moveMonth(0)">Este mes</button>
+        </div>
+        <select id="calDeptFilter" class="form-control" aria-label="Departamento" onchange="SchedulesPage.loadCalendar()"><option value="">Todos los departamentos</option></select>
+        <button class="btn btn-secondary" data-main onclick="SchedulesPage.exportCalendarPDF(this)">${Icons.download()} Exportar PDF</button>
       </div>
-      <div class="calendar-sheet"><div id="fullCalendarDiv"></div></div>
+      <div class="calendar" id="calendarGrid"><div class="loading-overlay"><div class="spinner"></div></div></div>
       <div class="matrix-legend">
-        <span><i class="key-dot" style="background:#1a5cff"></i> Jornada continua</span>
-        <span><i class="key-dot" style="background:#f59e0b"></i> Jornada partida</span>
-        <span><i class="key-dot" style="background:#10b981"></i> Flexible</span>
-        <span class="hint">Muestra el horario habitual, sin turnos rotativos ni novedades.</span>
+        <span class="cal-chip continuous"><i></i>Jornada continua</span>
+        <span class="cal-chip split"><i></i>Jornada partida</span>
+        <span class="cal-chip flexible"><i></i>Flexible</span>
+        <span class="cal-chip leave"><i></i>Con novedad</span>
+        <span class="hint">Cuántas personas trabajan cada día en cada horario, con sus turnos y novedades. Toca una línea para ver quiénes son.</span>
       </div>`;
-    try {
-      const depts = await API.get('/api/employees/departments', true) || [];
-      document.getElementById('calDeptFilter').insertAdjacentHTML('beforeend', UI.options(depts));
-      this.currentCalendarInstance = null;
-      await this.reloadCalendarEvents();
-    } catch (e) {
-      container.innerHTML = UI.empty('No se pudo abrir el calendario', UI.esc(e.message));
-    }
+    API.get('/api/employees/departments', true).then(items => document.getElementById('calDeptFilter')?.insertAdjacentHTML('beforeend', UI.options(items || []))).catch(console.warn);
+    await this.loadCalendar();
   },
 
-  async reloadCalendarEvents() {
-    const calEl = document.getElementById('fullCalendarDiv');
-    if (!calEl) return;
-    
-    const deptId = document.getElementById('calDeptFilter')?.value;
-    
-    try {
-      if (this.currentCalendarInstance) {
-        this.currentCalendarInstance.destroy();
-      }
-      calEl.innerHTML = '<div class="loading-overlay"><div class="spinner"></div></div>';
+  moveMonth(n) {
+    const now = new Date(), m = this.calMonth;
+    this.calMonth = n ? new Date(m.getFullYear(), m.getMonth() + n, 1) : new Date(now.getFullYear(), now.getMonth(), 1);
+    this.loadCalendar();
+  },
 
-      const query = `&is_active=true${deptId ? `&department_id=${deptId}` : ''}`;
-      
-      const [employees, schedules] = await Promise.all([
-        UI.allEmployees(query),
-        API.get('/api/schedules', true),
-        UI.need('calendar'),
+  async loadCalendar() {
+    const month = this.calMonth, start = this.getMonday(month), title = month.toLocaleDateString('es', { month: 'long', year: 'numeric' });
+    const lastDay = new Date(month.getFullYear(), month.getMonth() + 1, 0);
+    const days = [];
+    for (const d = new Date(start); d <= lastDay || days.length % 7; d.setDate(d.getDate() + 1)) days.push(new Date(d));
+    document.getElementById('calTitle').textContent = title.charAt(0).toUpperCase() + title.slice(1);
+    const dept = document.getElementById('calDeptFilter').value, from = UI.isoDate(days[0]), to = UI.isoDate(days.at(-1));
+    const request = this._calRequest = {};
+    try {
+      const years = [...new Set([days[0].getFullYear(), days.at(-1).getFullYear()])];
+      const [employees, schedules, daily, leaves, ...holidays] = await Promise.all([
+        UI.allEmployees(`&is_active=true${dept ? `&department_id=${dept}` : ''}`), API.get('/api/schedules', true),
+        API.get(`/api/employees/daily-schedules?start_date=${from}&end_date=${to}`), API.get(`/api/leaves?date_from=${from}&date_to=${to}`),
+        ...years.map(y => API.get(`/api/holidays?year=${y}`)),
       ]);
+      const grid = document.getElementById('calendarGrid');
+      if (!grid || request !== this._calRequest) return; // ya se pidió otro mes
+      const own = Object.fromEntries((daily || []).map(d => [`${d.employee_id}_${d.date}`, d])), leavesOf = {};
+      for (const l of leaves || []) (leavesOf[l.employee_id] ??= []).push(l);
+      const feasts = Object.fromEntries(holidays.flat().filter(h => h?.is_active).map(h => [h.date, h.name]));
 
-      calEl.innerHTML = ''; // clear loading
-      const events = [];
-      const dayMap = { 1:1, 2:2, 3:3, 4:4, 5:5, 6:6, 7:0 };
-      
-      employees.forEach(emp => {
-        if (!emp.schedule_id) return;
-        const sched = schedules.find(s => s.id === emp.schedule_id);
-        if (!sched) return;
-
-        const workDays = sched.work_days.split(',').map(d => dayMap[parseInt(d)]);
-        const color = sched.shift_type === 'split' ? '#f59e0b' : (sched.shift_type === 'flexible' ? '#10b981' : '#1a5cff');
-
-        events.push({
-          title: emp.full_name,
-          startTime: sched.shift_type === 'flexible' ? '00:00' : sched.work_start_time,
-          endTime: sched.shift_type === 'flexible' ? '23:59' : sched.work_end_time,
-          daysOfWeek: workDays,
-          color: color,
-          textColor: '#ffffff',
-          extendedProps: {
-            employee: emp.full_name,
-            schedule: sched.name,
-            shift_type: sched.shift_type,
-            time_range: sched.shift_type === 'flexible' ? 'Flexible' : sched.work_start_time.substring(0,5) + ' - ' + sched.work_end_time.substring(0,5)
-          }
-        });
-      });
-
-      this.currentCalendarInstance = new FullCalendar.Calendar(calEl, {
-        initialView: 'dayGridMonth',
-        locale: 'es',
-        buttonText: {
-          today: 'Hoy',
-          month: 'Mes',
-          week: 'Semana',
-          day: 'Día'
-        },
-        headerToolbar: {
-          left: 'prev,next today',
-          center: 'title',
-          right: 'dayGridMonth,timeGridWeek,timeGridDay'
-        },
-        slotMinTime: '05:00:00',
-        slotMaxTime: '23:00:00',
-        events: events,
-        allDaySlot: false,
-        height: 'auto',
-        displayEventTime: false,
-        eventDisplay: 'block',
-        dayMaxEvents: 3,
-        moreLinkText: 'más',
-        moreLinkHint: 'Mostrar más',
-        buttonHints: {
-          prev: 'Anterior',
-          next: 'Siguiente',
-          today: 'Hoy'
-        },
-        eventContent: function(arg) {
-          const shortName = arg.event.title.split(' ').slice(0, 2).join(' ');
-          return {
-            html: `<div style="padding: 2px 4px; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px;">
-              <span style="opacity:0.9; font-weight:700; background:rgba(0,0,0,0.15); padding:1px 4px; border-radius:3px; margin-right:4px;">${arg.event.extendedProps.time_range}</span>
-              <span style="font-weight: 600;">${UI.esc(shortName)}</span>
-            </div>`
-          };
-        },
-        eventClick: function(info) {
-          Toast.show(info.event.extendedProps.employee + ' - ' + info.event.extendedProps.schedule, 'info');
+      this.calDays = Object.fromEntries(days.map((d, n) => {
+        const date = UI.isoDate(d), groups = {};
+        for (const e of employees) {
+          const s = this.dayShift(e, date, n % 7, { schedules: schedules || [], daily: own, leaves: leavesOf[e.id] || [] });
+          const [key, name, kind] = s.kind === 'leave' ? ['leave', 'Con novedad', 'leave'] : s.schedule ? [s.schedule.id, s.schedule.name, s.schedule.shift_type] : [];
+          if (key) (groups[key] ??= { key, name, kind, people: [] }).people.push([e, s]);
         }
-      });
-      this.currentCalendarInstance.render();
-
-    } catch(e) {
-      console.error(e);
-      Toast.show('Error al recargar calendario', 'error');
+        return [date, Object.values(groups).sort((a, b) => (a.key === 'leave') - (b.key === 'leave') || b.people.length - a.people.length)];
+      }));
+      const today = UI.isoDate();
+      grid.innerHTML = this.dayNames.map(n => `<div class="cal-head" aria-hidden="true">${n}</div>`).join('') + days.map(d => {
+        const date = UI.isoDate(d), groups = this.calDays[date], long = d.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
+        return `
+          <section class="cal-day ${d.getMonth() === month.getMonth() ? '' : 'outside'} ${date === today ? 'today' : ''} ${feasts[date] ? 'holiday' : ''}" data-date="${date}" aria-label="${long}">
+            <header><strong>${d.getDate()}</strong><span class="cal-week">${this.dayNames[(d.getDay() + 6) % 7]}</span>${feasts[date] ? `<small title="Festivo: ${UI.esc(feasts[date])}">${UI.esc(feasts[date])}</small>` : ''}</header>
+            <div class="cal-chips">${groups.map(g => `<button type="button" class="cal-chip ${g.kind}" title="${UI.esc(g.name)}: ${g.people.length}" onclick="SchedulesPage.openDay('${date}', '${g.key}')"><i></i><span>${UI.esc(g.name)}</span><b>${g.people.length}</b></button>`).join('')
+              || '<span class="cell-note">Nadie trabaja</span>'}</div>
+          </section>`;
+      }).join('');
+      if (Sidebar.mobile.matches) grid.querySelector('.today:not(.outside)')?.scrollIntoView({ block: 'start' });
+    } catch (e) {
+      const grid = document.getElementById('calendarGrid');
+      if (grid) grid.innerHTML = UI.empty('No se pudo cargar el calendario', UI.esc(e.message), '<button class="btn btn-secondary" onclick="SchedulesPage.loadCalendar()">Intentar de nuevo</button>');
     }
   },
 
-  async exportCalendarPDF() {
+  openDay(date, key) {
+    const group = this.calDays[date].find(g => String(g.key) === key);
+    const day = new Date(date + 'T00:00:00').toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
+    UI.openTable(`${group.name}, ${day}`, [
+      ['Empleado', ([e]) => `<span class="cell-strong">${UI.esc(UI.name(e.full_name))}</span><div class="cell-note">${UI.esc(e.employee_code)}</div>`],
+      ['Departamento', ([e]) => UI.esc(e.department?.name || '—')],
+      [key === 'leave' ? 'Novedad' : 'Horas', ([, s]) => s.text.replace('<br>', ' ')],
+    ], group.people);
+  },
+
+  async exportCalendarPDF(button) {
+    button.classList.add('btn-loading');
     try {
-      const calEl = document.getElementById('fullCalendarDiv');
-      if (!calEl) return;
-      Toast.show('Preparando calendario para exportar...', 'info');
-      
       await UI.need('pdf');
-      const canvas = await html2canvas(calEl, { 
-        scale: 2, 
-        useCORS: true, 
-        backgroundColor: '#ffffff' 
+      // La copia que se dibuja usa siempre colores claros y el tamaño de computador
+      const canvas = await html2canvas(document.getElementById('calendarGrid'), {
+        scale: 2, backgroundColor: '#ffffff', windowWidth: 1400,
+        onclone: (_, grid) => grid.classList.add('printing'),
       });
-      const imgData = canvas.toDataURL('image/png');
-      
-      const { jsPDF } = window.jspdf;
-      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-      
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      // leave some margin
-      const imgWidth = pdfWidth - 20;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-      
+      const pdf = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const dept = document.getElementById('calDeptFilter');
       pdf.setFontSize(14);
-      pdf.text("Calendario Visual de Turnos", 10, 12);
-      pdf.addImage(imgData, 'PNG', 10, 16, imgWidth, imgHeight);
-      pdf.save('Calendario_Turnos.pdf');
-      
-      Toast.show('Calendario exportado exitosamente', 'success');
-    } catch(e) {
+      pdf.text(`Calendario de turnos, ${document.getElementById('calTitle').textContent.toLowerCase()}`, 10, 12);
+      pdf.setFontSize(10);
+      pdf.text(dept.selectedOptions[0].text, 10, 18);
+      const scale = Math.min(277 / canvas.width, 180 / canvas.height);
+      pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 10, 22, canvas.width * scale, canvas.height * scale);
+      pdf.save(`calendario_turnos_${UI.isoDate(this.calMonth).slice(0, 7)}.pdf`);
+      Toast.show('Calendario exportado', 'success');
+    } catch (e) {
       console.error(e);
-      Toast.show('Error al generar el PDF del calendario', 'error');
+      Toast.show('No se pudo generar el PDF del calendario', 'error');
     }
+    button.classList.remove('btn-loading');
   },
 
   // ── Formulario de horario ──────────────────────────────────────────────────

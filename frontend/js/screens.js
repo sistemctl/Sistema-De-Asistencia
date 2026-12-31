@@ -8,7 +8,7 @@ function tabbedPage(base, tabs, { action } = {}) {
 
     async render(tab) {
       document.getElementById('pageContent').innerHTML = `
-        <div class="tabs-container">${UI.tabs(base, this.list())}${action?.() || ''}</div>
+        <div class="tabs-container">${UI.tabs(base, this.list())}<div class="tabs-action" id="tabAction"></div></div>
         <div id="tabHost"></div>`;
       await this.openTab(tab);
     },
@@ -23,27 +23,39 @@ function tabbedPage(base, tabs, { action } = {}) {
       const content = document.createElement('div');
       content.id = 'tabContent';
       document.getElementById('tabHost').replaceChildren(content);
-      await draw(content);
+      // Vaciar antes de dibujar: al recargar, el botón anterior tiene el mismo id que el nuevo
+      document.getElementById('tabAction').innerHTML = action?.() || '';
+      const drawing = draw(content);
+      placeMainActions();
+      await drawing;
     },
 
     reload() { return this.openTab(this.current); },
   };
 }
 
+/* En computador el botón principal de cada pestaña va arriba a la derecha; en celular, en su sitio dentro del contenido */
+function placeMainActions() {
+  const slot = document.getElementById('tabAction');
+  if (!slot) return;
+  for (const button of document.querySelectorAll('#tabHost [data-main], #tabAction [data-main]')) {
+    if (!button.home) button.before(button.home = document.createComment('acción'));
+    if (Sidebar.mobile.matches) button.home.after(button);
+    else slot.append(button);
+  }
+}
+
 const AttendanceScreen = tabbedPage('attendance', () => [
   ['records', 'Registros diarios', c => AttendancePage.renderRecords(c)],
   ['recent', 'Últimos movimientos', c => AttendancePage.renderRecent(c)],
 ], {
-  action: () => Auth.canManageEmployees() && `
-    <div class="tabs-action">
-      <button class="btn btn-primary" onclick="AttendancePage.openManualPunchModal()">${Icons.plus()} Registrar marcación</button>
-    </div>`,
+  action: () => Auth.canManageEmployees() && `<button class="btn btn-primary" onclick="AttendancePage.openManualPunchModal()">${Icons.plus()} Registrar marcación</button>`,
 });
 
 const SchedulesScreen = tabbedPage('schedules', () => [
   ['catalog', 'Horarios', c => SchedulesPage.renderCatalog(c)],
   ['matrix', 'Turnos por semana', c => SchedulesPage.renderWeeklyMatrix(c)],
-  ['calendar', 'Calendario', c => SchedulesPage.renderFullCalendar(c)],
+  ['calendar', 'Calendario', c => SchedulesPage.renderCalendar(c)],
   ['holidays', 'Festivos', () => HolidaysPage.render()],
 ]);
 

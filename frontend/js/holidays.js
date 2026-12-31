@@ -16,7 +16,7 @@ const HolidaysPage = {
           <select id="hYearSelect" class="form-control" aria-label="Año">
             ${[2025, 2026, 2027, 2028].map(y => `<option value="${y}" ${y === this.currentYear ? 'selected' : ''}>${y}</option>`).join('')}
           </select>
-          ${canEdit ? `<button class="btn btn-primary" id="btnNewHoliday">${Icons.plus()} Nuevo festivo</button>` : ''}
+          ${canEdit ? `<button class="btn btn-primary" id="btnNewHoliday" data-main>${Icons.plus()} Nuevo festivo</button>` : ''}
         </div>
       </div>
       <div class="table-card">

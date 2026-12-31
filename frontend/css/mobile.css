@@ -51,7 +51,7 @@
   .tabbar > :focus-visible { outline-offset: -4px; }
 
   /* Arriba: abajo taparían la barra y los botones de guardar */
-  .toast-container { inset: calc(var(--topbar-h) + 8px) 12px auto; max-width: none; }
+  .toast-container { translate: none; inset: calc(var(--topbar-h) + 8px) 12px auto; max-width: none; }
 
   /* ── Tamaños para el dedo ── */
   /* 16 px: con letra más chica el iPhone acerca la pantalla al escribir */
@@ -138,15 +138,16 @@
   .day-list .cell-person > span { overflow: hidden; text-overflow: ellipsis; }
   .day-list td:first-child:not([colspan]) { grid-column: 1 / 5; }
   .day-list .day-status { grid-column: 5; grid-row: 1; justify-self: end; align-self: center; text-align: right; }
-  .day-list .day-date { grid-column: 2 / -1; margin: -9px 0 6px; font-size: .8125rem; color: var(--text-3); white-space: normal; }
   .day-list .day-time { grid-column: auto; text-align: left; }
-  .day-list .day-time.wide { grid-column: span 2; }
+  .day-list :is(.day-time.wide, .day-lunch) { grid-column: span 2; }
   /* La primera hora empieza debajo del nombre; las demás la siguen */
   .day-list .day-in { grid-column-start: 2; }
+  .day-list .cell-person .cell-note { font-size: .8125rem; }
+  .day-list .day-time { margin-top: 6px; }
   .day-time::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--text-3); }
   .day-time .cell-note { white-space: normal; }
   .day-list .day-extra { grid-column: 4 / -1; align-self: end; justify-self: end; }
-  .day-list .day-time:not(.hide-mobile) ~ .day-time:not(.hide-mobile) ~ .day-time:not(.hide-mobile) ~ .day-extra { grid-column: 2 / -1; margin-top: 8px; }
+  .day-list .day-lunch:not(.hide-mobile) ~ .day-extra { grid-column: 2 / -1; margin-top: 8px; }
   .day-extra .badge { white-space: normal; text-align: left; min-height: 44px; }
   .day-extra:has(> .cell-muted) { display: none !important; }
 
@@ -205,6 +206,20 @@
   .matrix-table .shift br { display: none; }
   .shift-to { display: inline; font-style: normal; }
   button.shift { min-height: 44px; }
+
+  /* ── Calendario: lista por día ── */
+  .cal-bar .week-nav { flex-wrap: nowrap; }
+  .cal-bar .week-nav > .btn-icon { min-width: 44px; }
+  .cal-bar > .form-control { flex: 1 1 0; width: auto; min-width: 0; }
+  .calendar { display: block; }
+  .cal-head, .cal-day.outside { display: none; }
+  .cal-day { display: grid; grid-template-columns: 58px minmax(0, 1fr); min-height: 0; padding: 6px 12px; border-left: none !important; scroll-margin-top: 8px; }
+  .cal-day header { flex-direction: column; align-items: flex-start; gap: 0; padding: 10px 0 0; }
+  .cal-day header strong { font-size: 1.0625rem; }
+  .cal-day.today header strong { margin-left: -5px; min-width: 32px; height: 32px; }
+  .cal-day header small { width: 100%; }
+  .cal-week { display: block; font-size: .75rem; color: var(--text-3); }
+  button.cal-chip { min-height: 44px; font-size: .875rem; }
 
   /* ── Ventanas a pantalla completa; las preguntas de confirmar siguen centradas ── */
   .modal-overlay:not(:has(.modal-sm)) { padding: 0; }

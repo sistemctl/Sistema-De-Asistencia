@@ -62,6 +62,7 @@ function navigate(page) {
   const contentEl = document.getElementById('pageContent');
   if (basePage !== previousBasePage) {
     contentEl.classList.remove('page-fade-in');
+    contentEl.scrollTop = 0; // cada pantalla empieza arriba
     PAGES[basePage].module.render(tab);
     void contentEl.offsetWidth; // Force reflow
     contentEl.classList.add('page-fade-in');
@@ -291,7 +292,7 @@ const Sidebar = {
     this.el = document.getElementById('sidebar');
     this.btn = document.getElementById('sidebarToggle');
     this.shell = document.querySelector('.app-shell');
-    this.shell.classList.toggle('sidebar-collapsed', localStorage.getItem('sidebar_collapsed') === '1');
+    this.shell.classList.toggle('sidebar-collapsed', (localStorage.getItem('sidebar_collapsed') ?? (innerWidth < 1200 ? '1' : '0')) === '1');
 
     this.btn.addEventListener('click', () => {
       if (this.mobile.matches) return this.setOpen(!this.el.classList.contains('open'));
@@ -303,7 +304,11 @@ const Sidebar = {
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && this.el.classList.contains('open')) this.setOpen(false);
     });
-    this.mobile.addEventListener('change', () => { this.el.classList.remove('open'); this.sync(); });
+    this.mobile.addEventListener('change', () => {
+      this.el.classList.remove('open');
+      this.sync();
+      placeMainActions(); // sin redibujar: se perdería lo que esté sin guardar
+    });
     this.initTooltips();
     this.sync();
   },
@@ -391,7 +396,7 @@ function initWebSocket() {
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === 'new_attendance') {
-          const emp = msg.data.employee_name || 'Empleado';
+          const emp = UI.esc(UI.name(msg.data.employee_name) || 'Empleado');
           const time = msg.data.event_time ? new Date(msg.data.event_time).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : '';
           Toast.show(`⚡ Marcación Registrada: ${emp} (${time})`, 'success');
           if (window.location.hash === '#dashboard' || !window.location.hash) {

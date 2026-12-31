@@ -26,10 +26,10 @@ const AuditPage = {
           <select id="filterAuditAction"><option value="">Todas</option>${options(Object.entries(this.actions).map(([k, v]) => [k, v[0]]))}</select></div>
         <div class="field"><label for="filterAuditEntity">Módulo</label>
           <select id="filterAuditEntity"><option value="">Todos</option>${options(Object.entries(this.entities))}</select></div>
-        <div class="field"><label for="filterAuditFrom">Desde</label><input type="date" id="filterAuditFrom"></div>
-        <div class="field"><label for="filterAuditTo">Hasta</label><input type="date" id="filterAuditTo"></div>`, 'AuditPage.clearFilters()')}
+        ${UI.rangeField('filterAuditDates')}`, 'AuditPage.clearFilters()')}
         <div class="filter-end">
-          <button class="btn btn-secondary hide-mobile" id="btnRefreshAudit">Actualizar</button>
+          <button class="btn btn-secondary hide-mobile" data-clear hidden onclick="AuditPage.clearFilters()">Limpiar</button>
+          <button class="btn-icon tall hide-mobile" id="btnRefreshAudit" title="Actualizar" aria-label="Actualizar">${Icons.refresh()}</button>
           <button class="btn btn-secondary" id="btnExportAudit">${Icons.download()} Exportar CSV</button>
         </div>
       </div>
@@ -43,7 +43,8 @@ const AuditPage = {
         <div class="pagination" id="auditPagination"></div>
       </div>`;
 
-    ['filterAuditAction', 'filterAuditEntity', 'filterAuditFrom', 'filterAuditTo']
+    UI.initRange('filterAuditDates', '', () => this.load(1), { maxDate: 'today' });
+    ['filterAuditAction', 'filterAuditEntity']
       .forEach(id => document.getElementById(id).addEventListener('change', () => this.load(1)));
     document.getElementById('btnRefreshAudit').addEventListener('click', () => this.load(this.page));
     document.getElementById('btnExportAudit').addEventListener('click', e => this.exportCsv(e.currentTarget));
@@ -55,10 +56,11 @@ const AuditPage = {
     const q = new URLSearchParams();
     if (value('filterAuditAction')) q.set('action', value('filterAuditAction'));
     if (value('filterAuditEntity')) q.set('entity', value('filterAuditEntity'));
-    if (value('filterAuditFrom')) q.set('date_from', value('filterAuditFrom'));
-    if (value('filterAuditTo')) {
+    const { from, to } = UI.range('filterAuditDates');
+    if (from) {
+      q.set('date_from', from);
       // El servidor compara con las 00:00 de la fecha: se pide el día siguiente para incluir el elegido
-      const end = new Date(value('filterAuditTo') + 'T00:00:00');
+      const end = new Date(to + 'T00:00:00');
       end.setDate(end.getDate() + 1);
       q.set('date_to', UI.isoDate(end));
     }
@@ -66,7 +68,8 @@ const AuditPage = {
   },
 
   clearFilters() {
-    ['filterAuditAction', 'filterAuditEntity', 'filterAuditFrom', 'filterAuditTo'].forEach(id => { document.getElementById(id).value = ''; });
+    ['filterAuditAction', 'filterAuditEntity'].forEach(id => { document.getElementById(id).value = ''; });
+    UI.setRange('filterAuditDates', '');
     this.load(1);
   },
 

@@ -1,10 +1,5 @@
 /* reports_table.js — Records Table sub-module (Detailed Table, Pagination, Row Statuses) */
 
-const titleCase = (str) => {
-  if (!str) return '';
-  return str.toLowerCase().split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
-};
-
 const ReportsTable = {
   reportPage: 1,
 
@@ -59,7 +54,7 @@ const ReportsTable = {
       tbody.innerHTML = data.items.map(r => {
         const dept = r.department && !['', '-'].includes(r.department.trim()) ? UI.esc(r.department) : '<span class="cell-muted">Sin departamento</span>';
         const person = `
-          <td><div class="cell-person">${UI.avatar(r.employee_name, r.photo_path)}<span>${UI.esc(titleCase(r.employee_name))}</span></div></td>
+          <td><div class="cell-person">${UI.avatar(r.employee_name, r.photo_path)}<span>${UI.esc(UI.name(r.employee_name))}${repGranularity === 'daily' ? UI.dayMeta(r) : ''}</span></div></td>
           <td class="hide-mobile"><code>${UI.esc(r.employee_code)}</code></td>
           <td class="hide-mobile">${dept}</td>`;
         const day = (value, options) => new Date(value + 'T00:00:00').toLocaleDateString('es', options);

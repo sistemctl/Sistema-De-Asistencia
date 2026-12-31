@@ -40,7 +40,7 @@ const ReportsPage = {
         <div class="field">
           <label for="${prefix}DatePresets">Período</label>
           <select id="${prefix}DatePresets" data-preset onchange="ReportsPage.applyDatePreset('${prefix}', this.value)">
-            <option value="">Personalizado</option>
+            <option value="" hidden>Personalizado</option>
             <option value="today">Hoy</option>
             <option value="yesterday">Ayer</option>
             <option value="last7">Últimos 7 días</option>
@@ -58,7 +58,7 @@ const ReportsPage = {
           </div>
         </div>`, `ReportsPage.clearAllFilters('${prefix}')`)}
         <div class="filter-actions">
-          <button class="btn btn-secondary hide-mobile" onclick="ReportsPage.clearAllFilters('${prefix}')">Limpiar</button>
+          <button class="btn btn-secondary hide-mobile" data-clear hidden onclick="ReportsPage.clearAllFilters('${prefix}')">Limpiar</button>
           ${extra}
         </div>
       </div>`;
@@ -290,7 +290,7 @@ const ReportsPage = {
     return this._people ??= API.get('/api/employees?limit=5000', true).then(list => {
       this.filterOptionsData = (list || []).map(e => ({
         id: e.id,
-        text: `${e.first_name} ${e.last_name} (${e.employee_code})`,
+        text: `${UI.name(`${e.first_name} ${e.last_name}`)} (${e.employee_code})`,
         searchable: this.searchable(`${e.first_name} ${e.last_name} ${e.employee_code}`),
         department_id: e.department_id,
         position_id: e.position_id,

@@ -128,7 +128,7 @@ const EmployeesPage = {
       e.is_active && { label: 'Registrar huella', run: () => this.enrollFingerprint(id) },
       e.qr_enabled && { label: 'Imprimir carné', run: () => this.showBadge(id) },
       e.is_active && { label: 'Enviar al biométrico', run: () => this.syncEmployeeToDevice(id) },
-      e.is_active && { label: 'Desactivar', hint: 'Deja de marcar y conserva su historial', run: () => this.deactivate(id, e.full_name) },
+      e.is_active && { label: 'Desactivar', hint: 'Deja de marcar y conserva su historial', run: () => this.deactivate(id, UI.name(e.full_name)) },
       { label: 'Eliminar', danger: true, run: () => this.deleteEmployee(id) },
     ]);
   },
@@ -194,8 +194,8 @@ const EmployeesPage = {
     const container = document.getElementById('employeesViewContainer');
     if (!this.items.length) {
       container.innerHTML = this.filtered
-        ? UI.empty('Ningún empleado coincide con los filtros')
-        : UI.empty('Aún no hay empleados', 'Crea el primero o tráelos del biométrico.');
+        ? UI.empty('Ningún empleado coincide con los filtros', '', '<button class="btn btn-secondary" onclick="document.getElementById(\'btnClearFilters\').click()">Quitar los filtros</button>')
+        : UI.empty('Aún no hay empleados', 'Crea el primero o tráelos del biométrico.', Auth.canManageEmployees() ? '<button class="btn btn-primary" onclick="EmployeesPage.openForm()">Nuevo empleado</button>' : '');
     } else {
       container.innerHTML = this.view() === 'table' ? this.tableHtml() : `<div class="employee-grid">${this.items.map(e => this.cardHtml(e)).join('')}</div>`;
     }
@@ -206,7 +206,7 @@ const EmployeesPage = {
   // ── Partes comunes de la tabla y las fichas ────────────────────────────────
   photo: e => UI.avatar(e.full_name, e.photo_path),
 
-  checkbox: e => `<label class="check-hit"><input type="checkbox" class="emp-checkbox" value="${e.id}" aria-label="Elegir a ${UI.esc(e.full_name)}" onchange="EmployeesPage.onRowCheckboxChange()"></label>`,
+  checkbox: e => `<label class="check-hit"><input type="checkbox" class="emp-checkbox" value="${e.id}" aria-label="Elegir a ${UI.esc(UI.name(e.full_name))}" onchange="EmployeesPage.onRowCheckboxChange()"></label>`,
 
   scheduleText(e) {
     if (!e.schedule) return '<span class="cell-muted">Sin horario</span>';
@@ -235,7 +235,7 @@ const EmployeesPage = {
   actions(e) {
     return `<div class="row-actions">
       ${UI.iconButton(Icons.edit(), 'Editar', `EmployeesPage.openForm(${e.id})`)}
-      <button type="button" class="btn-icon" aria-haspopup="menu" aria-expanded="false" title="Más acciones" aria-label="Más acciones de ${UI.esc(e.full_name)}" onclick="EmployeesPage.rowMenu(this, ${e.id})">${UI.icon(UI.dots)}</button>
+      <button type="button" class="btn-icon" aria-haspopup="menu" aria-expanded="false" title="Más acciones" aria-label="Más acciones de ${UI.esc(UI.name(e.full_name))}" onclick="EmployeesPage.rowMenu(this, ${e.id})">${UI.icon(UI.dots)}</button>
     </div>`;
   },
 
@@ -256,7 +256,7 @@ const EmployeesPage = {
                 ${isAdmin ? `<td class="cell-check">${this.checkbox(e)}</td>` : ''}
                 <td>
                   <button type="button" class="cell-person" onclick="EmployeesPage.showProfile(${e.id})" title="Ver ficha">
-                    ${this.photo(e)}<span>${UI.esc(e.full_name)}${e.email ? `<span class="cell-note">${UI.esc(e.email)}</span>` : ''}</span>
+                    ${this.photo(e)}<span>${UI.esc(UI.name(e.full_name))}${e.email ? `<span class="cell-note">${UI.esc(e.email)}</span>` : ''}</span>
                   </button>
                 </td>
                 <td class="col-code"><code class="copyable" title="Copiar código">${UI.esc(e.employee_code)}</code></td>
@@ -280,7 +280,7 @@ const EmployeesPage = {
         <header>
           ${isAdmin ? this.checkbox(e) : ''}
           <button type="button" class="cell-person" onclick="EmployeesPage.showProfile(${e.id})" title="Ver ficha">
-            ${this.photo(e)}<span>${UI.esc(e.full_name)}<span class="cell-note">${UI.esc(e.position?.name || 'Sin cargo')}</span></span>
+            ${this.photo(e)}<span>${UI.esc(UI.name(e.full_name))}<span class="cell-note">${UI.esc(e.position?.name || 'Sin cargo')}</span></span>
           </button>
           ${isAdmin ? this.actions(e) : ''}
         </header>
@@ -383,13 +383,13 @@ const EmployeesPage = {
 
   deleteEmployee(id) {
     const e = this.items.find(x => x.id === id);
-    Modal.confirm('¿Eliminar empleado?', `Se borrará a <strong>${UI.esc(e?.full_name)}</strong> del sistema y de los biométricos. No se puede deshacer. Elimina solo a quien se creó por error: si dejó de trabajar, desactívalo.`, async () => {
+    Modal.confirm('¿Eliminar empleado?', `Se borrará a <strong>${UI.esc(UI.name(e?.full_name))}</strong> del sistema y de los biométricos. No se puede deshacer. Elimina solo a quien se creó por error: si dejó de trabajar, desactívalo.`, async () => {
       try {
         await API.delete(`/api/employees/${id}`);
         Toast.show('Empleado eliminado', 'success');
         this.loadTable();
       } catch (err) {
-        if (err.status === 409 && e?.is_active) this.deactivate(id, e.full_name, UI.esc(err.message));
+        if (err.status === 409 && e?.is_active) this.deactivate(id, UI.name(e.full_name), UI.esc(err.message));
         else Toast.show(UI.esc(err.message), 'error');
       }
     });
@@ -430,7 +430,7 @@ const EmployeesPage = {
         <div class="sheet-head">
           ${this.photo(emp)}
           <div>
-            <h3>${UI.esc(emp.full_name)}</h3>
+            <h3>${UI.esc(UI.name(emp.full_name))}</h3>
             <div class="cell-muted">${UI.esc(emp.position)} · ${UI.esc(emp.department)}</div>
             <div class="sheet-tags">${this.status(emp)}<span class="cell-muted">Código <code>${UI.esc(emp.employee_code)}</code></span><span class="cell-muted">Horario: ${UI.esc(emp.schedule)}</span></div>
           </div>
@@ -990,7 +990,7 @@ const EmployeesPage = {
 
     Modal.open('Registrar huella', `
       <div id="fpEnrollSetup">
-        <p class="form-intro">Huella de <strong>${UI.esc(emp?.full_name || 'este empleado')}</strong>. Elige el dedo, inicia la captura y pide que lo ponga en el lector del biométrico.</p>
+        <p class="form-intro">Huella de <strong>${UI.esc(UI.name(emp?.full_name) || 'este empleado')}</strong>. Elige el dedo, inicia la captura y pide que lo ponga en el lector del biométrico.</p>
         <div class="field"><label for="fpFingerSelect">Dedo</label>
           <select id="fpFingerSelect">${hand('Mano derecha', 1)}${hand('Mano izquierda', 6)}</select></div>
         ${readers.length > 1 ? `<div class="field"><label for="fpDevice">Dónde está la persona</label><select id="fpDevice">${UI.options(readers)}</select><div class="field-hint">La huella se copia después a los demás equipos donde marca o entra.</div></div>` : ''}

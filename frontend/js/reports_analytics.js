@@ -27,7 +27,7 @@ const ReportsAnalytics = {
         <div class="person-row">
           <span class="best-rank ${i === 0 ? 'first' : ''}">${i + 1}</span>
           <div class="grow">
-            <div class="person-name">${UI.esc(emp.full_name)}</div>
+            <div class="person-name">${UI.esc(UI.name(emp.full_name))}</div>
             <div class="person-meta">${UI.esc(emp.department)}</div>
           </div>
           <div class="person-end">${UI.esc(emp.rate)}<div class="person-meta">${emp.ontime_entries} de ${emp.total_entries} a tiempo</div></div>
@@ -185,7 +185,7 @@ const ReportsAnalytics = {
         const rate = parseFloat(r.punctuality);
         return `
           <tr>
-            <td><span class="cell-strong">${UI.esc(r.name)}</span> ${r.code ? `<code class="cell-muted">${UI.esc(r.code)}</code>` : ''}</td>
+            <td><span class="cell-strong">${UI.esc(r.code ? UI.name(r.name) : r.name)}</span> ${r.code ? `<code class="cell-muted">${UI.esc(r.code)}</code>` : ''}</td>
             <td class="num day-status"><span class="badge badge-${isNaN(rate) ? 'gray' : rate >= 90 ? 'green' : rate >= 70 ? 'yellow' : 'red'}">${r.punctuality}</span></td>
             <td class="num day-time day-in" data-label="Tardanzas">${r.lates}</td>
             <td class="num day-time" data-label="Entrada">${r.avg_entry === '--:--' ? '<span class="cell-muted">—</span>' : r.avg_entry}</td>
@@ -201,7 +201,7 @@ const ReportsAnalytics = {
   // Columnas de las ventanas de detalle
   columns: {
     person: [
-      ['Nombre', r => `<span class="cell-strong">${UI.esc(r.full_name)}</span>`],
+      ['Nombre', r => `<span class="cell-strong">${UI.esc(UI.name(r.full_name))}</span>`],
       ['Código', r => `<code>${UI.esc(r.employee_code)}</code>`],
       ['Departamento', 'department'],
     ],

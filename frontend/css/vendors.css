@@ -160,5 +160,5 @@ body .section-actions input.flatpickr-input {
 
 body .flatpickr-current-month .flatpickr-monthDropdown-months { background: var(--surface-1); color: var(--text-1); }
 
-/* El calendario de turnos es una hoja blanca (así se exporta a PDF), también en modo oscuro */
-#fullCalendarDiv { --text-1: #17212f; --text-2: #3f4c5e; --text-3: #5b687a; --accent: #1d4ed8; --surface-1: #fff; --surface-2: #f4f6f9; --surface-3: #e8ecf1; --border: #e2e7ed; color: #17212f; }
+/* Al exportar el calendario a PDF: hoja blanca aunque la pantalla esté en modo oscuro */
+.calendar.printing { width: 1300px; --text-1: #17212f; --text-2: #3f4c5e; --text-3: #5b687a; --accent: #1e3a5f; --on-accent: #fff; --warning: #8a5300; --surface-1: #fff; --surface-2: #f4f6f9; --surface-3: #e8ecf1; --border: #d5dbe3; --chart-late: #d99a00; --chart-ontime: #12966a; --chart-leave: #7a5bd0; color: #17212f; }

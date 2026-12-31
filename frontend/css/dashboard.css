@@ -6,9 +6,13 @@
 .dash-date { display: flex; align-items: center; gap: 8px; }
 .dash-date .form-control { width: 170px; cursor: pointer; }
 
-.dash-row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; }
-.dash-row.reverse { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
-@media (max-width: 1000px) { .dash-row, .dash-row.reverse { grid-template-columns: minmax(0, 1fr); } }
+/* Dos columnas independientes: cada tarjeta mide lo que su contenido */
+.dash-cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
+.dash-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (max-width: 1000px) {
+  .dash-cols { grid-template-columns: minmax(0, 1fr); }
+  .dash-col { display: contents; }
+}
 
 .dash-rate { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
 .dash-rate strong { white-space: nowrap; font-size: 3rem; font-weight: 600; line-height: 1; letter-spacing: -.035em; }

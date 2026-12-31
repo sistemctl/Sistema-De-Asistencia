@@ -10,7 +10,7 @@ function catalogPage(cfg) {
       document.getElementById('tabContent').innerHTML = `
         <div class="list-head">
           <p>${cfg.intro}</p>
-          ${canEdit ? `<button class="btn btn-primary" onclick="${cfg.page}.openForm()">${Icons.plus()} Nuevo ${cfg.one}</button>` : ''}
+          ${canEdit ? `<button class="btn btn-primary" data-main onclick="${cfg.page}.openForm()">${Icons.plus()} Nuevo ${cfg.one}</button>` : ''}
         </div>
         <div class="table-card">
           <div class="table-wrap">

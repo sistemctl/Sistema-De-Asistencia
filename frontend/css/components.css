@@ -17,7 +17,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
-table { width: 100%; min-width: 1000px; border-collapse: collapse; font-size: .875rem; }
+table { width: 100%; min-width: 860px; border-collapse: collapse; font-size: .875rem; }
 thead th {
   position: sticky;
   top: 0;
@@ -41,6 +41,20 @@ tbody td { padding: 10px 14px; vertical-align: middle; font-variant-numeric: tab
 .table-card .table-wrap { border: none; border-radius: 0; }
 .table-card .pagination { margin: 0; padding: 12px 16px; border-top: 1px solid var(--border); }
 .table-card .pagination:empty { display: none; }
+/* Con la tabla completa a la vista, el encabezado acompaña al bajar por la página */
+@media (min-width: 1280px) {
+  .table-card { overflow: clip; }
+  .table-card > .table-wrap:not(.table-scroll, .matrix-scroll) { overflow: visible; }
+  /* -24px: el espacio que deja .content arriba */
+  .table-card > .table-wrap:not(.table-scroll, .matrix-scroll) thead th { top: -24px; }
+  .day-lunch { white-space: nowrap; }
+  /* Empleados tiene más columnas: por debajo de 1440 px puede necesitar desplazarse de lado */
+  #employeesViewContainer > .table-wrap { overflow-x: auto; }
+}
+@media (min-width: 1440px) {
+  #employeesViewContainer > .table-wrap { overflow: visible; }
+  #employeesViewContainer thead th { top: -24px; }
+}
 .table-scroll { max-height: min(60vh, 560px); overflow: auto; }
 .table-auto { min-width: 0; }
 th.num, td.num { text-align: right; }
@@ -158,8 +172,8 @@ input[type="color"] {
 
 /* Filtros: una fila que se reparte según el ancho */
 .filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
-.filter-bar .field { margin: 0; flex: 1 1 170px; max-width: 260px; }
-.filter-bar .field.wide { flex-basis: 240px; max-width: 340px; }
+.filter-bar .field { margin: 0; flex: 1 1 150px; max-width: 260px; }
+.filter-bar .field.wide { flex-basis: 205px; max-width: 340px; }
 .filter-actions { position: relative; display: flex; gap: 8px; }
 .filter-fields { display: contents; }
 .btn.filter-open, .filter-scrim, .filter-head, .filter-foot, .filter-applied { display: none; }
@@ -265,6 +279,11 @@ button.share-row:hover { background: var(--surface-2); }
 .chart-container { position: relative; height: 260px; }
 
 /* Lista de personas: marcas en vivo, movimientos, podio */
+@media (min-width: 1100px) {
+  .person-list.wide { display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; }
+  .person-list.wide > .empty-state { grid-column: 1 / -1; }
+  .person-list.wide > :nth-child(2) { border-top: none; }
+}
 .person-list > * + * { border-top: 1px solid var(--border); }
 .person-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
 .person-row .grow { flex: 1; min-width: 0; }
@@ -302,7 +321,8 @@ button.share-row:hover { background: var(--surface-2); }
 .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
 .tab-btn:focus-visible { outline-offset: -3px; }
 /* Acción principal junto a las pestañas */
-.tabs-action { margin-left: auto; padding-bottom: 8px; flex-shrink: 0; }
+.tabs-action { display: flex; gap: 8px; margin-left: auto; padding-bottom: 8px; flex-shrink: 0; }
+.tabs-action:empty { display: none; }
 .only-mobile { display: none; }
 @media (max-width: 800px) { .tabs-action { display: none; } .only-mobile { display: inline-flex; } }
 
@@ -389,7 +409,8 @@ button.share-row:hover { background: var(--surface-2); }
 .confirm-text { font-size: .875rem; color: var(--text-2); text-align: center; }
 
 /* ── Avisos ───────────────────────────────────────────────────── */
-.toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 200; display: flex; flex-direction: column; gap: 8px; max-width: min(400px, calc(100vw - 32px)); }
+/* Al centro: a la derecha tapaba el botón de guardar */
+.toast-container { position: fixed; bottom: 24px; left: 50%; translate: -50%; z-index: 200; display: flex; flex-direction: column; gap: 8px; max-width: min(400px, calc(100vw - 32px)); }
 .toast {
   display: flex;
   align-items: flex-start;
@@ -424,6 +445,7 @@ button.share-row:hover { background: var(--surface-2); }
 .empty-state { text-align: center; padding: 48px 24px; color: var(--text-3); }
 .empty-state h3 { font-size: 1rem; color: var(--text-1); margin-bottom: 4px; font-weight: 600; }
 .empty-state p { font-size: .875rem; }
+.empty-state .btn { margin-top: 14px; }
 
 .pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
 .pagination-info { font-size: .8125rem; color: var(--text-3); }

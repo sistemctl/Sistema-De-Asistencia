@@ -68,7 +68,7 @@ fonts = re.findall(r"url\('?(/static/fonts/[^')]+)", styles)
 ok("las letras existen y se guardan un año", len(fonts) == 3 and all(web.get(f).status_code == 200 and "immutable" in web.get(f).headers["cache-control"] for f in fonts), fonts)
 ok("un archivo de otra versión no se entrega ni se guarda", web.get("/assets/app.000000000000.js").status_code == 404 and web.get("/assets/app.000000000000.js").headers["cache-control"] == "no-store")
 wanted = set(re.findall(r"'([\w.-]+\.js)'", (frontend / "js/ui.js").read_text().split("_libs:")[1].split("_loading")[0]))
-ok("las librerías que se cargan al usarlas están en el servidor, comprimidas y por un año", len(wanted) == 5 and all(
+ok("las librerías que se cargan al usarlas están en el servidor, comprimidas y por un año", len(wanted) == 4 and all(
     web.get(f"/js/vendor/{f}").headers.get("content-encoding") == "gzip" and "immutable" in web.get(f"/js/vendor/{f}").headers["cache-control"] for f in wanted), wanted)
 ok("los archivos sueltos se revisan siempre", web.get("/js/app.js").headers["cache-control"] == "no-cache")
 worker = web.get("/sw.js").text

@@ -54,16 +54,9 @@ const LeavesPage = {
           <label for="filterType">Tipo</label>
           <select id="filterType"><option value="">Todos</option>${this.typeOptions()}</select>
         </div>
-        <div class="field">
-          <label for="filterFrom">Desde</label>
-          <input type="date" id="filterFrom" />
-        </div>
-        <div class="field">
-          <label for="filterTo">Hasta</label>
-          <input type="date" id="filterTo" />
-        </div>`, "document.getElementById('btnResetFilters').click()")}
+        ${UI.rangeField('filterDates')}`, "document.getElementById('btnResetFilters').click()")}
         <div class="filter-actions hide-mobile">
-          <button class="btn btn-secondary" id="btnResetFilters">Limpiar</button>
+          <button class="btn btn-secondary" id="btnResetFilters" data-clear hidden>Limpiar</button>
         </div>
         ${canEdit ? `<button class="btn btn-primary filter-end" id="btnNewLeave">${Icons.plus()} Registrar novedad</button>` : ''}
       </div>
@@ -81,12 +74,13 @@ const LeavesPage = {
         <div class="pagination" id="leavesPagination"></div>
       </div>`;
 
-    const filters = ['filterSearch', 'filterType', 'filterFrom', 'filterTo'].map(id => document.getElementById(id));
+    const filters = ['filterSearch', 'filterType'].map(id => document.getElementById(id));
     const apply = () => { this.page = 1; this.loadTable(); };
     let timer = null;
     filters[0].addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(apply, 300); });
-    filters.slice(1).forEach(f => f.addEventListener('change', apply));
-    document.getElementById('btnResetFilters').addEventListener('click', () => { filters.forEach(f => { f.value = ''; }); apply(); });
+    filters[1].addEventListener('change', apply);
+    UI.initRange('filterDates', '', apply);
+    document.getElementById('btnResetFilters').addEventListener('click', () => { filters.forEach(f => { f.value = ''; }); UI.setRange('filterDates', ''); apply(); });
     document.getElementById('btnNewLeave')?.addEventListener('click', () => this.openForm());
 
     await this.loadTable();
@@ -99,8 +93,8 @@ const LeavesPage = {
       const search = value('filterSearch');
       const params = new URLSearchParams();
       if (value('filterType')) params.set('leave_type', value('filterType'));
-      if (value('filterFrom')) params.set('date_from', value('filterFrom'));
-      if (value('filterTo')) params.set('date_to', value('filterTo'));
+      const { from, to } = UI.range('filterDates');
+      if (from) { params.set('date_from', from); params.set('date_to', to); }
 
       this.leaves = await API.get(`/api/leaves${params.size ? `?${params}` : ''}`) || [];
       const tbody = document.getElementById('leavesTableBody');
@@ -116,13 +110,14 @@ const LeavesPage = {
       if (!found.length) {
         const filtered = search || params.size;
         tbody.innerHTML = `<tr><td colspan="6">${UI.empty(filtered ? 'Ninguna novedad coincide con los filtros' : 'No hay novedades registradas',
-          filtered ? '' : 'Registra aquí vacaciones, incapacidades, licencias y suspensiones.')}</td></tr>`;
+          filtered ? '' : 'Registra aquí vacaciones, incapacidades, licencias y suspensiones.',
+          filtered || !canEdit ? '' : '<button class="btn btn-primary" onclick="LeavesPage.openForm()">Registrar novedad</button>')}</td></tr>`;
         return;
       }
 
       const today = UI.isoDate();
       tbody.innerHTML = found.slice((this.page - 1) * this.limit, this.page * this.limit).map(l => {
-        const name = l.employee?.full_name || `Empleado ${l.employee_id}`;
+        const name = UI.name(l.employee?.full_name) || `Empleado ${l.employee_id}`;
         return `
           <tr>
             <td>
@@ -173,7 +168,7 @@ const LeavesPage = {
       <input type="hidden" id="leaveId" value="${leaveId || ''}">
       <div class="field">
         ${leave
-          ? `<span class="field-label">Empleado</span><strong>${UI.esc(leave.employee?.full_name || leave.employee_id)}</strong>`
+          ? `<span class="field-label">Empleado</span><strong>${UI.esc(UI.name(leave.employee?.full_name) || leave.employee_id)}</strong>`
           : `<label for="leaveEmpSearch">Empleado</label>${UI.picker('leaveEmpSearch', 'leaveEmpId', employees)}`}
       </div>
       <div class="field">
@@ -236,7 +231,7 @@ const LeavesPage = {
   deleteLeave(id) {
     const l = this.leaves.find(x => x.id === id);
     const type = this.types[l.leave_type]?.[0] || l.leave_type;
-    Modal.confirm('¿Eliminar novedad?', `<strong>${UI.esc(type)}</strong> de <strong>${UI.esc(l.employee?.full_name || l.employee_id)}</strong> (${this.period(l)}). Esos días volverán a contar como días normales.`, async () => {
+    Modal.confirm('¿Eliminar novedad?', `<strong>${UI.esc(type)}</strong> de <strong>${UI.esc(UI.name(l.employee?.full_name) || l.employee_id)}</strong> (${this.period(l)}). Esos días volverán a contar como días normales.`, async () => {
       try {
         await API.delete(`/api/leaves/${id}`);
         Toast.show('Novedad eliminada', 'success');

@@ -26,7 +26,7 @@ const UsersPage = {
     container.innerHTML = `
       <div class="list-head">
         <p>Personas que pueden entrar al sistema. No son los empleados que marcan asistencia.</p>
-        <button class="btn btn-primary" id="btnNewUser">${Icons.plus()} Nuevo usuario</button>
+        <button class="btn btn-primary" id="btnNewUser" data-main>${Icons.plus()} Nuevo usuario</button>
       </div>
       <div class="table-card"><div class="table-wrap">
         <table class="table-auto">

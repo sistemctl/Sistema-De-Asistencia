@@ -76,7 +76,7 @@ const DoorRules = {
     document.getElementById('doorExceptions').innerHTML = Object.entries(names).map(([kind, [title, color]]) => !this.rules[kind].length ? '' : `
       <h4 class="sheet-title">${title}</h4>
       <div class="door-chips">${this.rules[kind].map(id => {
-        const name = this.byId.get(id)?.full_name || 'Empleado inactivo';
+        const name = UI.name(this.byId.get(id)?.full_name) || 'Empleado inactivo';
         return `<span class="badge badge-${color}">${UI.esc(name)}<button type="button" onclick="DoorRules.drop('${kind}', ${id})" aria-label="Quitar a ${UI.esc(name)}">×</button></span>`;
       }).join('')}</div>`).join('');
   },
@@ -155,11 +155,11 @@ const AccessPage = {
       <div class="filter-bar">
         <div class="field wide"><label for="acSearch">Persona</label><input type="text" id="acSearch" placeholder="Nombre o código"></div>
         ${UI.filterSheet(`
-        <div class="field"><label for="acFrom">Desde</label><input type="date" id="acFrom" value="${UI.daysAgo(6)}" max="${UI.isoDate()}"></div>
-        <div class="field"><label for="acTo">Hasta</label><input type="date" id="acTo" value="${UI.isoDate()}" max="${UI.isoDate()}"></div>
+        ${UI.rangeField('acDates', 'last7')}
         <div class="field"><label for="acDoor">Puerta</label><select id="acDoor"><option value="">Todas</option></select></div>
         <div class="field"><label for="acDept">Departamento</label><select id="acDept"><option value="">Todos</option></select></div>`, 'AccessPage.clearFilters()')}
-        <div class="filter-actions"><button class="btn btn-secondary" id="acExport">Descargar Excel</button></div>
+        <div class="filter-actions hide-mobile"><button class="btn btn-secondary" data-clear hidden onclick="AccessPage.clearFilters()">Limpiar</button></div>
+        <div class="filter-end"><button class="btn btn-primary" id="acExport">${Icons.download()} Descargar Excel</button></div>
       </div>
       <div class="table-card">
         <div class="table-wrap"><table class="table-auto line-list">
@@ -172,7 +172,8 @@ const AccessPage = {
     let timer;
     const reload = () => { this.page = 1; this.load(); };
     document.getElementById('acSearch').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(reload, 300); });
-    ['acFrom', 'acTo', 'acDoor', 'acDept'].forEach(id => document.getElementById(id).addEventListener('change', reload));
+    UI.initRange('acDates', 'last7', reload, { maxDate: 'today' });
+    ['acDoor', 'acDept'].forEach(id => document.getElementById(id).addEventListener('change', reload));
     document.getElementById('acExport').onclick = e => this.export(e.currentTarget);
     this.load();
     for (const [id, path] of [['acDoor', '/api/access/doors'], ['acDept', '/api/employees/departments']]) {
@@ -181,13 +182,14 @@ const AccessPage = {
   },
 
   clearFilters() {
-    for (const [id, value] of Object.entries({ acSearch: '', acFrom: UI.daysAgo(6), acTo: UI.isoDate(), acDoor: '', acDept: '' })) document.getElementById(id).value = value;
+    for (const [id, value] of Object.entries({ acSearch: '', acDoor: '', acDept: '' })) document.getElementById(id).value = value;
+    UI.setRange('acDates', 'last7');
     this.go(1);
   },
 
   params() {
     const value = id => document.getElementById(id).value.trim();
-    const all = { search: value('acSearch'), date_from: value('acFrom'), date_to: value('acTo'), device_id: value('acDoor'), department_id: value('acDept') };
+    const all = { search: value('acSearch'), date_from: UI.range('acDates').from, date_to: UI.range('acDates').to, device_id: value('acDoor'), department_id: value('acDept') };
     return new URLSearchParams(Object.entries(all).filter(([, v]) => v));
   },
 
@@ -202,7 +204,7 @@ const AccessPage = {
       if (!body || !data || request !== this.request) return;
       body.innerHTML = data.items.map(r => `
         <tr>
-          <td><strong>${UI.esc(r.name || 'No está en el sistema')}</strong><div class="cell-note">${UI.esc(r.code)}</div></td>
+          <td><strong>${UI.esc(UI.name(r.name) || 'No está en el sistema')}</strong><div class="cell-note">${UI.esc(r.code)}</div></td>
           <td class="hide-mobile">${UI.esc(r.department || '—')}</td>
           <td>${UI.esc(r.door || 'Equipo quitado')}</td>
           <td class="cell-date">${UI.dateTime(r.event_time)}</td>

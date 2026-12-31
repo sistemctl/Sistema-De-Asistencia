@@ -17,6 +17,10 @@ const UI = {
     return UI.isoDate(d);
   },
 
+  // Los nombres llegan de los equipos y de planillas en MAYÚSCULAS; se muestran siempre igual
+  name: v => String(v ?? '').toLocaleLowerCase('es').trim().split(/\s+/)
+    .map((w, i) => i && ['de', 'del', 'la', 'las', 'los', 'y'].includes(w) ? w : w.charAt(0).toLocaleUpperCase('es') + w.slice(1)).join(' '),
+
   icon(paths, size = 16) {
     return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   },
@@ -24,7 +28,6 @@ const UI = {
   // Librerías pesadas: se descargan la primera vez que una pantalla las usa
   _libs: {
     chart: ['chart-4.4.0.js'],
-    calendar: ['fullcalendar-6.1.11.js'],
     pdf: ['html2canvas-1.4.1.js', 'jspdf-2.5.1.js'],
     qr: ['qrcode-1.0.0.js'],
   },
@@ -50,8 +53,8 @@ const UI = {
       : avatarHtml(UI.esc(name));
   },
 
-  empty(title, text = '') {
-    return `<div class="empty-state"><h3>${title}</h3>${text ? `<p>${text}</p>` : ''}</div>`;
+  empty(title, text = '', action = '') {
+    return `<div class="empty-state"><h3>${title}</h3>${text ? `<p>${text}</p>` : ''}${action}</div>`;
   },
 
   skeletonRows(rows, cols) {
@@ -81,6 +84,52 @@ const UI = {
   },
 
   // ── Filtros ────────────────────────────────────────────────────────────────
+  presets: { today: 'Hoy', yesterday: 'Ayer', last7: 'Últimos 7 días', last30: 'Últimos 30 días', thisMonth: 'Este mes', lastMonth: 'Mes pasado' },
+
+  presetDates(preset) {
+    const t = new Date(), y = t.getFullYear(), m = t.getMonth(), d = t.getDate(), now = new Date(y, m, d); // sin hora: con ella «hoy» pasaba del máximo permitido
+    return {
+      today: [now, now], yesterday: [new Date(y, m, d - 1), new Date(y, m, d - 1)],
+      last7: [new Date(y, m, d - 6), now], last30: [new Date(y, m, d - 29), now],
+      thisMonth: [new Date(y, m, 1), now], lastMonth: [new Date(y, m - 1, 1), new Date(y, m, 0)],
+    }[preset] || [];
+  },
+
+  /* Fechas y período, iguales en todas las pantallas. preset vacío: se puede ver todo, sin límite de fechas */
+  rangeField: (id, preset = '') => `
+    <div class="field wide"><label for="${id}">Fechas</label><input type="text" id="${id}" placeholder="Todas las fechas"></div>
+    <div class="field"><label for="${id}Preset">Período</label><select id="${id}Preset" data-preset>
+      ${preset ? '' : '<option value="">Todas las fechas</option>'}
+      ${Object.entries(UI.presets).map(([value, name]) => `<option value="${value}" ${value === preset ? 'selected' : ''}>${name}</option>`).join('')}
+      <option value="custom" hidden>Personalizado</option>
+    </select></div>`,
+
+  initRange(id, preset, onChange, options = {}) {
+    const select = document.getElementById(`${id}Preset`);
+    let last;
+    const picker = flatpickr(`#${id}`, {
+      mode: 'range', locale: 'es', showMonths: innerWidth > 800 ? 2 : 1, dateFormat: 'Y-m-d', altInput: true, altFormat: 'd M Y',
+      defaultDate: UI.presetDates(preset), ...options,
+      onClose: () => {
+        if (picker.input.value === last) return; // se abrió y se cerró sin elegir
+        last = picker.input.value;
+        select.value = last ? 'custom' : '';
+        onChange();
+      },
+    });
+    picker.altInput.setAttribute('aria-label', 'Fechas');
+    last = picker.input.value;
+    picker.usePreset = value => { select.value = value; picker.setDate(UI.presetDates(value)); last = picker.input.value; };
+    select.addEventListener('change', () => { picker.usePreset(select.value); onChange(); });
+  },
+
+  range(id) {
+    const [from, to] = document.getElementById(id)._flatpickr.selectedDates;
+    return { from: from ? UI.isoDate(from) : '', to: from ? UI.isoDate(to || from) : '' };
+  },
+
+  setRange: (id, preset) => document.getElementById(id)._flatpickr.usePreset(preset),
+
   /* En computador los campos siguen en la misma fila. En celular se abren desde abajo con «Filtros».
      fields: HTML de los campos; clear: llamada que los borra */
   filterSheet(fields, clear) {
@@ -114,12 +163,14 @@ const UI = {
     document.querySelectorAll('.filter-bar:has(.filter-fields)').forEach(bar => {
       const fields = [...bar.querySelectorAll('.filter-fields :is(select, input:not([type="hidden"], [type="checkbox"])):not([data-preset])')];
       bar._start ??= new Map(fields.map(f => [f, f.tagName === 'SELECT' ? '' : f.value]));
-      const day = v => new Date(`${v}T00:00:00`).toLocaleDateString('es', { day: 'numeric', month: 'short' });
       const text = f => f.tagName === 'SELECT' ? f.selectedOptions[0]?.text
-        : f.type === 'date' ? `${f.labels[0]?.textContent.toLowerCase()} ${day(f.value)}`
         : f.value.replace(/^(\d+ \S+) (\d{4}) a (.+ \2)$/, '$1 a $3');
       const n = fields.filter(f => f.value !== (bar._start.get(f) ?? '')).length;
-      const list = fields.filter(f => f.value).map(text).join(' · ');
+      // Si se eligió un período, se lee «Hoy» y no la fecha
+      const period = bar.querySelector('[data-preset]'), named = period?.value && period.value !== 'custom' && period.selectedOptions[0].text;
+      const list = fields.filter(f => f.value).map(f => named && f.tagName !== 'SELECT' ? named : text(f)).join(' · ');
+      const search = bar.querySelector(':scope > .field :is(input, select)')?.value;
+      bar.querySelectorAll('[data-clear]').forEach(b => { b.hidden = !n && !search; });
       bar.querySelector('.filter-open span').textContent = n ? `Filtros (${n})` : 'Filtros';
       bar.querySelector('.filter-open').classList.toggle('on', n > 0);
       bar.querySelector('.filter-applied').textContent = list.charAt(0).toUpperCase() + list.slice(1);
@@ -237,7 +288,7 @@ const UI = {
       <select id="${selectId}" size="5" aria-label="Resultados">${UI.pickerOptions(employees)}</select>`;
   },
 
-  pickerOptions: employees => UI.options(employees, null, e => `${e.first_name} ${e.last_name} (${e.employee_code})`),
+  pickerOptions: employees => UI.options(employees, null, e => `${UI.name(`${e.first_name} ${e.last_name}`)} (${e.employee_code})`),
 
   filterPicker(selectId, query) {
     const select = document.getElementById(selectId);
@@ -338,17 +389,21 @@ const UI = {
     };
   },
 
+  shortDate: iso => new Date(iso + 'T00:00:00').toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' }),
+
+  /* En celular, fecha y departamento van debajo del nombre */
+  dayMeta: r => `<span class="cell-note only-mobile-block">${UI.shortDate(r.date)}${r.department && r.department.trim() && r.department !== '-' ? ` · ${UI.esc(r.department)}` : ''}</span>`,
+
   /* Celdas comunes de un registro diario. En celular la fila se convierte en un bloque: data-label nombra cada hora */
-  dayCells(r, d) {
-    const date = new Date(r.date + 'T00:00:00').toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' });
-    const dept = r.department && !['', '-'].includes(r.department.trim()) ? `&nbsp;· ${UI.esc(r.department)}` : '';
+  dayCells(r, d, joinLunch = false) {
     const lunch = r.schedule_type === 'split' ? '' : 'hide-mobile';
     return `
-      <td class="cell-date day-date">${date}<span class="only-mobile">${dept}</span></td>
+      <td class="cell-date hide-mobile">${UI.shortDate(r.date)}</td>
       <td class="hide-mobile">${UI.scheduleBadge(r.schedule_type)}</td>
       <td class="day-time day-in" data-label="Entrada">${d.entry}</td>
-      <td class="day-time ${lunch}" data-label="Almuerzo">${d.lunchOut}</td>
-      <td class="day-time ${lunch}" data-label="Regreso">${d.lunchIn}</td>
+      ${joinLunch
+        ? `<td class="day-time day-lunch ${lunch}" data-label="Almuerzo">${lunch || (!r.punches?.exit_1 && !r.punches?.entry_2) ? '<span class="cell-muted">—</span>' : `${d.lunchOut} a ${d.lunchIn}`}</td>`
+        : `<td class="day-time ${lunch}" data-label="Almuerzo">${d.lunchOut}</td><td class="day-time ${lunch}" data-label="Regreso">${d.lunchIn}</td>`}
       <td class="day-time" data-label="Salida">${d.exit}</td>
       <td class="day-status">${d.status}</td>`;
   },
