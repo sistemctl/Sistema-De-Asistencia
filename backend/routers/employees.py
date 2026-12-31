@@ -19,6 +19,7 @@ from backend.config import UPLOADS_DIR
 
 from backend.database import get_db
 from backend.models import Department, Position, Employee
+from backend.services import devices
 from backend.schemas import (
     EmployeeCreate, EmployeeOut, EmployeeUpdate,
     DepartmentCreate, DepartmentOut,
@@ -191,14 +192,13 @@ def list_employees(
 
 
 @router.get("/device-capture")
-def capture_photo_from_device(db: Session = Depends(get_db), _=Depends(require_admin)):
+def capture_photo_from_device(device_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(require_admin)):
     """Captura una foto de rostro en tiempo real usando la cámara del biométrico Hikvision."""
-    from backend.models import DeviceConfig
     import requests
     from requests.auth import HTTPDigestAuth
     from fastapi import Response
 
-    cfg = db.query(DeviceConfig).first()
+    cfg = devices.get_device(db, device_id)
     if not cfg:
         raise HTTPException(status_code=400, detail="Configuración del dispositivo no encontrada")
 
@@ -242,23 +242,9 @@ def create_employee(data: EmployeeCreate, db: Session = Depends(get_db), current
     from backend.services.audit import log_action
     log_action(db, current_user.id, "CREATE", "Employee", str(emp.id), f"Creado empleado {emp.employee_code} ({emp.full_name})")
 
-    # Sincronizar automáticamente con el dispositivo si está online
-    try:
-        from backend.models import DeviceConfig
-        from backend.services.hikvision import HikvisionClient
-        
-        cfg = db.query(DeviceConfig).first()
-        if cfg:
-            client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-            if client.check_online():
-                device_uid = emp.employee_code
-                client.create_user(device_uid, emp.full_name, emp.card_number, long_term=emp.is_active)
-                emp.device_user_id = device_uid
-                emp.synced_to_device = True
-                db.commit()
-                db.refresh(emp)
-    except Exception as e:
-        logger.error(f"Error en auto-sincronizacion de nuevo empleado al dispositivo: {e}")
+    # Enviar a los biométricos activos; si alguno no responde, queda pendiente
+    devices.push_to_active(db, [emp])
+    db.refresh(emp)
 
     return emp
 
@@ -297,20 +283,8 @@ def regenerate_qr(emp_id: int, db: Session = Depends(get_db), current_user=Depen
     from backend.services.audit import log_action
     log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"QR regenerado. Anterior: {old_card}, Nuevo: {emp.card_number}")
     
-    # Sincronizar automáticamente con el dispositivo si está online
-    try:
-        from backend.models import DeviceConfig
-        from backend.services.hikvision import HikvisionClient
-        cfg = db.query(DeviceConfig).first()
-        if cfg:
-            client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-            if client.check_online() and emp.device_user_id:
-                client.create_user(emp.device_user_id, emp.full_name, emp.card_number, long_term=emp.is_active)
-                emp.synced_to_device = True
-                db.commit()
-    except Exception as e:
-        logger.error(f"Error en sincronizacion de regeneración de QR: {e}")
-        
+    devices.push_to_active(db, [emp])
+
     return {"status": "success", "message": "Código QR regenerado exitosamente", "new_card_number": emp.card_number}
 
 from pydantic import BaseModel
@@ -350,19 +324,6 @@ def bulk_update_employees(
     if not employees:
         raise HTTPException(status_code=404, detail="Ninguno de los empleados seleccionados fue encontrado")
 
-    device_online = False
-    client = None
-    try:
-        from backend.models import DeviceConfig
-        from backend.services.hikvision import HikvisionClient
-        
-        cfg = db.query(DeviceConfig).first()
-        if cfg:
-            client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-            device_online = client.check_online()
-    except Exception:
-        pass
-
     if "schedule_id" in fields:
         from datetime import date
         from backend.models import EmployeeDailySchedule
@@ -377,19 +338,9 @@ def bulk_update_employees(
             emp.department_id = fields["department_id"]
         if "schedule_id" in fields:
             emp.schedule_id = fields["schedule_id"]
-            
-        if device_online and client:
-            try:
-                device_uid = emp.device_user_id or emp.employee_code
-                client.create_user(device_uid, emp.full_name, emp.card_number, long_term=emp.is_active)
-                emp.device_user_id = device_uid
-                emp.synced_to_device = True
-            except Exception:
-                emp.synced_to_device = False
-        else:
-            emp.synced_to_device = False
 
     db.commit()
+    devices.push_to_active(db, employees)
 
     from backend.services.audit import log_action
     emp_codes_names = [f"{emp.employee_code} ({emp.full_name})" for emp in employees]
@@ -430,23 +381,8 @@ def update_employee(emp_id: int, data: EmployeeUpdate, db: Session = Depends(get
     from backend.services.audit import log_action
     log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"Actualizado empleado {emp.employee_code}")
 
-    # Sincronizar automáticamente la actualización con el dispositivo
-    try:
-        from backend.models import DeviceConfig
-        from backend.services.hikvision import HikvisionClient
-        
-        cfg = db.query(DeviceConfig).first()
-        if cfg:
-            client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-            if client.check_online():
-                device_uid = emp.device_user_id or emp.employee_code
-                client.create_user(device_uid, emp.full_name, emp.card_number, long_term=emp.is_active)
-                emp.device_user_id = device_uid
-                emp.synced_to_device = True
-                db.commit()
-                db.refresh(emp)
-    except Exception as e:
-        logger.error(f"Error en auto-sincronizacion al actualizar empleado: {e}")
+    devices.push_to_active(db, [emp])
+    db.refresh(emp)
 
     return emp
 
@@ -467,21 +403,8 @@ def delete_employee(emp_id: int, db: Session = Depends(get_db), current_user=Dep
         except Exception as e:
             logger.error(f"Error al eliminar la foto de perfil del empleado {emp.employee_code}: {e}")
 
-    # 2. Sincronizar la eliminación con el dispositivo biométrico si está online
-    try:
-        from backend.models import DeviceConfig
-        from backend.services.hikvision import HikvisionClient
-        
-        cfg = db.query(DeviceConfig).first()
-        if cfg:
-            client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-            if client.check_online():
-                device_uid = emp.device_user_id or emp.employee_code
-                if device_uid:
-                    client.delete_user(device_uid)
-                    logger.info(f"Empleado {emp.first_name} {emp.last_name} ({device_uid}) eliminado del dispositivo biométrico.")
-    except Exception as e:
-        logger.error(f"Error en la eliminación automática del empleado {emp.employee_code} del dispositivo: {e}")
+    # 2. Borrarlo de los biométricos; si uno no responde, se borra cuando vuelva
+    devices.remove_from_devices(db, [emp])
 
     # 3. Eliminar de la base de datos
     emp_code = emp.employee_code
@@ -535,36 +458,11 @@ async def upload_photo(
     emp.photo_path = f"faces/{filename}"
     db.commit()
 
-    # Sincronizar automáticamente la foto de perfil con el biométrico
-    try:
-        from backend.models import DeviceConfig
-        from backend.services.hikvision import HikvisionClient
-        
-        cfg = db.query(DeviceConfig).first()
-        if cfg:
-            client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-            if client.check_online():
-                device_uid = emp.device_user_id or emp.employee_code
-                
-                # Si el empleado no está sincronizado al biométrico, registrar sus datos primero
-                if not emp.synced_to_device:
-                    try:
-                        client.create_user(device_uid, emp.full_name, emp.card_number, long_term=emp.is_active)
-                        emp.device_user_id = device_uid
-                        emp.synced_to_device = True
-                        db.commit()
-                        logger.info(f"Empleado {emp.employee_code} pre-registrado en el biométrico para subir foto.")
-                    except Exception as create_err:
-                        logger.error(f"Error al registrar empleado en biométrico durante subida de foto: {create_err}")
-                
-                with open(dest, "rb") as image_file:
-                    photo_bytes = image_file.read()
-                client.upload_face_photo(device_uid, photo_bytes)
-                logger.info(f"Foto de {emp.employee_code} auto-sincronizada con éxito al biométrico.")
-    except Exception as e:
-        error_msg = f"Fallo al sincronizar con el biométrico: {str(e)}"
-        logger.error(error_msg)
-        raise HTTPException(status_code=400, detail=error_msg)
+    # Enviar la foto a los biométricos activos; si alguno la rechaza, avisar
+    results = devices.push_to_active(db, [emp], photo=True)
+    problems = [f"{r['device']}: {r['photo_error'] or r['error']}" for r in results if r["photo_error"] or (r["online"] and r["error"])]
+    if problems:
+        raise HTTPException(status_code=400, detail=f"Fallo al sincronizar con el biométrico: {' | '.join(problems)}")
 
     return {"photo_path": emp.photo_path}
 
@@ -584,36 +482,42 @@ def get_photo(emp_id: int, db: Session = Depends(get_db), _=Depends(require_view
 
 @router.post("/{emp_id}/sync-to-device")
 def sync_employee_to_device(emp_id: int, db: Session = Depends(get_db), _=Depends(require_admin)):
-    from backend.models import DeviceConfig
-    from backend.services.hikvision import HikvisionClient
-
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
 
-    cfg = db.query(DeviceConfig).first()
-    if not cfg:
-        raise HTTPException(status_code=503, detail="No hay configuración de dispositivo")
-
-    client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-    if not client.check_online():
-        raise HTTPException(status_code=503, detail="Dispositivo fuera de línea")
-
-    device_uid = emp.device_user_id or emp.employee_code
-    try:
-        client.create_user(device_uid, emp.full_name, emp.card_number, long_term=emp.is_active)
-        emp.device_user_id = device_uid
-        emp.synced_to_device = True
-        db.commit()
-        return {"ok": True, "device_user_id": device_uid}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error al sincronizar: {str(e)}")
+    results = devices.push_to_active(db, [emp])
+    if not results:
+        raise HTTPException(status_code=503, detail="No hay biométricos activos")
+    if not any(r["ok"] for r in results):
+        raise HTTPException(status_code=503, detail=" | ".join(f"{r['device']}: {r['error']}" for r in results))
+    return {"ok": True, "device_user_id": emp.device_user_id,
+            "pending": [r["device"] for r in results if not r["ok"]]}
 
 
 # ── Enrolamiento de huella dactilar ──────────────────────────────────────────
 
 class FingerprintEnrollBody(BaseModel):
     finger_id: int = 1
+    device_id: Optional[int] = None
+
+
+def _on_other_devices(db: Session, main_id: int, action) -> tuple[list, list]:
+    """Repite una acción en los demás equipos activos. Devuelve (hechos, no hechos)."""
+    done, failed = [], []
+    for cfg in devices.active_devices(db):
+        if cfg.id == main_id:
+            continue
+        try:
+            with devices.connect(cfg) as client:
+                if not client.check_online():
+                    raise devices.DeviceError("sin conexión")
+                action(client, cfg)
+            done.append(devices.device_name(cfg))
+        except Exception as e:
+            logger.error(f"Huella no aplicada en {devices.device_name(cfg)}: {e}")
+            failed.append(devices.device_name(cfg))
+    return done, failed
 
 
 @router.post("/{emp_id}/fingerprint/enroll")
@@ -623,57 +527,43 @@ def enroll_fingerprint(
     db: Session = Depends(get_db),
     current_user=Depends(require_admin),
 ):
-    """Enrola la huella de un empleado disparando la captura en el terminal.
+    """Captura la huella en el equipo elegido y la copia a los demás.
 
-    El empleado debe colocar el dedo en el lector del equipo; la captura es
-    bloqueante (el equipo controla los reintentos de lectura). La plantilla
-    resultante se guarda asociada a su usuario en el dispositivo."""
-    from backend.models import DeviceConfig
-    from backend.services.hikvision import HikvisionClient
+    El empleado debe colocar el dedo en el lector; la captura es bloqueante
+    (el equipo controla los reintentos de lectura)."""
     from backend.services.audit import log_action
 
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
-
     if body.finger_id < 1 or body.finger_id > 10:
         raise HTTPException(status_code=400, detail="El número de dedo debe estar entre 1 y 10")
-
-    cfg = db.query(DeviceConfig).first()
+    cfg = devices.get_device(db, body.device_id)
     if not cfg:
         raise HTTPException(status_code=503, detail="No hay configuración de dispositivo")
 
-    client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-    if not client.check_online():
-        raise HTTPException(status_code=503, detail="Dispositivo fuera de línea")
+    with devices.connect(cfg) as client:
+        if not client.check_online():
+            raise HTTPException(status_code=503, detail=f"{devices.device_name(cfg)} está fuera de línea")
+        try:
+            # El usuario debe existir en el equipo antes de registrar su huella
+            devices.push_employee(db, client, cfg, emp)
+            capture = client.capture_fingerprint(finger_no=body.finger_id)
+            client.set_fingerprint(devices.device_code(emp), body.finger_id, capture["fingerData"])
+        except Exception as e:
+            db.rollback()
+            raise HTTPException(status_code=502, detail=f"Error al enrolar huella: {str(e)}")
 
-    device_uid = emp.device_user_id or emp.employee_code
-    try:
-        # 1. Asegurar que el usuario exista en el equipo antes de enrolar.
-        client.create_user(device_uid, emp.full_name, emp.card_number, long_term=emp.is_active)
-        emp.device_user_id = device_uid
-        emp.synced_to_device = True
-        db.commit()
+    def copy(client, other):
+        devices.push_employee(db, client, other, emp)
+        client.set_fingerprint(devices.device_code(emp), body.finger_id, capture["fingerData"])
 
-        # 2. Capturar la huella (bloqueante: el empleado coloca el dedo).
-        capture = client.capture_fingerprint(finger_no=body.finger_id)
-
-        # 3. Guardar la plantilla asociada al empleado.
-        client.set_fingerprint(device_uid, body.finger_id, capture["fingerData"])
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Error al enrolar huella: {str(e)}")
-
+    copied, not_copied = _on_other_devices(db, cfg.id, copy)
     log_action(
-        db,
-        current_user.id,
-        "UPDATE",
-        "Employee",
-        str(emp.id),
-        f"Huella enrolada (dedo {body.finger_id}) para {emp.employee_code} ({emp.full_name})",
+        db, current_user.id, "UPDATE", "Employee", str(emp.id),
+        f"Huella enrolada (dedo {body.finger_id}) para {emp.employee_code} ({emp.full_name}) en {', '.join([devices.device_name(cfg)] + copied)}",
     )
-    return {"ok": True, "finger_id": body.finger_id, "quality": capture.get("quality")}
+    return {"ok": True, "finger_id": body.finger_id, "quality": capture.get("quality"), "copied": copied, "not_copied": not_copied}
 
 
 @router.delete("/{emp_id}/fingerprint/{finger_id}")
@@ -683,48 +573,31 @@ def delete_fingerprint(
     db: Session = Depends(get_db),
     current_user=Depends(require_admin),
 ):
-    """Elimina una huella específica de un empleado en el terminal."""
-    from backend.models import DeviceConfig
-    from backend.services.hikvision import HikvisionClient
+    """Elimina una huella específica de un empleado en todos los equipos activos."""
     from backend.services.audit import log_action
 
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
 
-    cfg = db.query(DeviceConfig).first()
-    if not cfg:
-        raise HTTPException(status_code=503, detail="No hay configuración de dispositivo")
-
-    client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-    if not client.check_online():
-        raise HTTPException(status_code=503, detail="Dispositivo fuera de línea")
-
-    device_uid = emp.device_user_id or emp.employee_code
-    try:
-        client.delete_fingerprint(device_uid, finger_id)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Error al eliminar huella: {str(e)}")
+    done, failed = _on_other_devices(db, None, lambda client, _cfg: client.delete_fingerprint(devices.device_code(emp), finger_id))
+    if not done:
+        raise HTTPException(status_code=502, detail="No se pudo eliminar la huella en ningún biométrico")
 
     log_action(
-        db,
-        current_user.id,
-        "DELETE",
-        "Employee",
-        str(emp.id),
-        f"Huella eliminada (dedo {finger_id}) para {emp.employee_code} ({emp.full_name})",
+        db, current_user.id, "DELETE", "Employee", str(emp.id),
+        f"Huella eliminada (dedo {finger_id}) para {emp.employee_code} ({emp.full_name}) en {', '.join(done)}",
     )
-    return {"ok": True, "finger_id": finger_id}
+    return {"ok": True, "finger_id": finger_id, "not_deleted": failed}
 
 
 @router.post("/import-from-device")
 def import_employees_from_device(db: Session = Depends(get_db), _=Depends(require_admin)):
-    from backend.models import DeviceConfig
     from backend.services.hikvision import HikvisionClient
     import requests
     from requests.auth import HTTPDigestAuth
 
-    cfg = db.query(DeviceConfig).first()
+    cfg = devices.get_device(db)
     if not cfg:
         raise HTTPException(status_code=503, detail="No hay configuración de dispositivo")
 
@@ -799,7 +672,6 @@ def import_employees_from_device(db: Session = Depends(get_db), _=Depends(requir
                 emp.last_name = last_name
                 if card_number:
                     emp.card_number = card_number
-                emp.synced_to_device = True
                 updated_count += 1
             else:
                 # Crear nuevo empleado con el horario de 7:00 AM a 6:00 PM por defecto
@@ -816,6 +688,8 @@ def import_employees_from_device(db: Session = Depends(get_db), _=Depends(requir
                 )
                 db.add(emp)
                 imported_count += 1
+            db.flush()
+            devices.mark(db, emp, cfg, True)
             
             # Descargar foto de rostro del dispositivo si existe
             if face_url:
@@ -848,6 +722,12 @@ def import_employees_from_device(db: Session = Depends(get_db), _=Depends(requir
         raise HTTPException(status_code=500, detail=f"Error al importar desde el dispositivo: {str(e)}")
 
 
+def _send_summary(results: list[dict], total: int) -> dict:
+    """Un empleado cuenta como enviado si llegó a todos los equipos activos, sin errores de foto."""
+    failed = {r["employee_id"] for r in results if not r["ok"] or r["photo_error"]}
+    return dict(synced=total - len(failed), failed=len(failed))
+
+
 @router.post("/bulk-sync")
 def bulk_sync_employees(
     data: BulkActionInput,
@@ -857,50 +737,17 @@ def bulk_sync_employees(
     if not data.employee_ids:
         raise HTTPException(status_code=400, detail="Debe seleccionar al menos un empleado")
 
-    from backend.models import DeviceConfig
-    from backend.services.hikvision import HikvisionClient
-
-    cfg = db.query(DeviceConfig).first()
-    if not cfg:
-        raise HTTPException(status_code=503, detail="No hay configuración de dispositivo")
-
-    client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-    if not client.check_online():
-        raise HTTPException(status_code=503, detail="El dispositivo biométrico está fuera de línea")
-
     employees = db.query(Employee).filter(Employee.id.in_(data.employee_ids)).all()
-    synced = 0
-    failed = 0
-    emp_details = []
-
-    for emp in employees:
-        try:
-            device_uid = emp.device_user_id or emp.employee_code
-            
-            client.create_user(device_uid, emp.full_name, emp.card_number, long_term=emp.is_active)
-            emp.device_user_id = device_uid
-            emp.synced_to_device = True
-            db.commit()
-
-            if emp.photo_path:
-                dest = UPLOADS_DIR / f"{emp.employee_code}.jpg"
-                if dest.exists():
-                    with open(dest, "rb") as image_file:
-                        photo_bytes = image_file.read()
-                    client.upload_face_photo(device_uid, photo_bytes)
-            
-            synced += 1
-            emp_details.append(f"{emp.employee_code} ({emp.full_name})")
-        except Exception as e:
-            failed += 1
-            logger.error(f"Error al sincronizar empleado {emp.employee_code} en lote: {e}")
-
-    db.commit()
+    results = devices.push_to_active(db, employees, photo=True, pause=0.2)
+    if not any(r["online"] for r in results):
+        raise HTTPException(status_code=503, detail="Ningún biométrico responde. Los cambios se enviarán cuando vuelva la conexión.")
+    summary = _send_summary(results, len(employees))
 
     from backend.services.audit import log_action
-    log_action(db, current_user.id, "SYNC", "Employee", None, f"Sincronizados en lote {synced} empleados con el biométrico (Fallidos: {failed}): {', '.join(emp_details)}")
+    names = ', '.join(f"{e.employee_code} ({e.full_name})" for e in employees)
+    log_action(db, current_user.id, "SYNC", "Employee", None, f"Sincronizados en lote {summary['synced']} empleados con los biométricos (Fallidos: {summary['failed']}): {names}")
 
-    return {"status": "success", "synced": synced, "failed": failed}
+    return {"status": "success", **summary}
 
 
 @router.post("/export-all-to-device")
@@ -908,65 +755,21 @@ def export_all_to_device(
     db: Session = Depends(get_db),
     current_user=Depends(require_admin)
 ):
-    """Exporta TODOS los empleados del software al biométrico (info + foto)."""
-    from backend.models import DeviceConfig
-    from backend.services.hikvision import HikvisionClient
-
-    cfg = db.query(DeviceConfig).first()
-    if not cfg:
-        raise HTTPException(status_code=503, detail="No hay configuración de dispositivo")
-
-    client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-    if not client.check_online():
-        raise HTTPException(status_code=503, detail="El dispositivo biométrico está fuera de línea")
-
-    import time
-
+    """Exporta TODOS los empleados del software a los biométricos activos (info + foto)."""
     employees = db.query(Employee).all()
-    total = len(employees)
-    synced = 0
-    failed = 0
-    photos = 0
-    failures = []
-
-    for emp in employees:
-        try:
-            device_uid = emp.device_user_id or emp.employee_code
-
-            client.create_user(device_uid, emp.full_name, emp.card_number, long_term=emp.is_active)
-            emp.device_user_id = device_uid
-            emp.synced_to_device = True
-            db.commit()
-
-            if emp.photo_path:
-                dest = UPLOADS_DIR / f"{emp.employee_code}.jpg"
-                if dest.exists():
-                    with open(dest, "rb") as image_file:
-                        photo_bytes = image_file.read()
-                    try:
-                        client.upload_face_photo(device_uid, photo_bytes)
-                        photos += 1
-                    except Exception as photo_err:
-                        logger.error(f"Error al subir foto de {emp.employee_code}: {photo_err}")
-
-            synced += 1
-        except Exception as e:
-            failed += 1
-            failures.append(f"{emp.employee_code} ({emp.full_name})")
-            logger.error(f"Error al exportar empleado {emp.employee_code} al biométrico: {e}")
-
-        # Espaciar las peticiones para no disparar la protección anti-avalancha del equipo
-        time.sleep(0.2)
-
-    db.commit()
+    results = devices.push_to_active(db, employees, photo=True, pause=0.2)
+    if not any(r["online"] for r in results):
+        raise HTTPException(status_code=503, detail="Ningún biométrico responde")
+    summary = _send_summary(results, len(employees))
+    photos = len({e.id for e in employees if e.photo_path} - {r["employee_id"] for r in results if r["photo_error"] or not r["ok"]})
 
     from backend.services.audit import log_action
     log_action(
         db, current_user.id, "SYNC", "Employee", None,
-        f"Exportación masiva al biométrico: {synced}/{total} empleados, {photos} fotos (Fallidos: {failed})"
+        f"Exportación masiva a los biométricos: {summary['synced']}/{len(employees)} empleados, {photos} fotos (Fallidos: {summary['failed']})"
     )
 
-    return {"status": "success", "total": total, "synced": synced, "failed": failed, "photos": photos}
+    return {"status": "success", "total": len(employees), "photos": photos, **summary}
 
 
 @router.post("/bulk-delete")
@@ -982,19 +785,7 @@ def bulk_delete_employees(
     if not employees:
         raise HTTPException(status_code=404, detail="Ninguno de los empleados seleccionados fue encontrado")
 
-    device_online = False
-    client = None
-    try:
-        from backend.models import DeviceConfig
-        from backend.services.hikvision import HikvisionClient
-        
-        cfg = db.query(DeviceConfig).first()
-        if cfg:
-            client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-            device_online = client.check_online()
-    except Exception:
-        pass
-
+    devices.remove_from_devices(db, employees)
     emp_details = [f"{emp.employee_code} ({emp.full_name})" for emp in employees]
     deleted_count = 0
     for emp in employees:
@@ -1005,14 +796,6 @@ def bulk_delete_employees(
                     path.unlink()
             except Exception as e:
                 logger.error(f"Error al eliminar foto local en lote para {emp.employee_code}: {e}")
-
-        if device_online and client:
-            try:
-                device_uid = emp.device_user_id or emp.employee_code
-                if device_uid:
-                    client.delete_user(device_uid)
-            except Exception as e:
-                logger.error(f"Error al eliminar de biométrico en lote para {emp.employee_code}: {e}")
 
         db.delete(emp)
         deleted_count += 1
@@ -1094,6 +877,7 @@ def get_employee_attendance_summary(
             "photo_path": emp.photo_path,
             "is_active": emp.is_active,
         },
+        "devices": devices.employee_devices(db, emp.id),
         "period": {
             "date_from": date_from.isoformat(),
             "date_to": today.isoformat(),

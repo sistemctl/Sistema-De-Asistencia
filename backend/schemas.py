@@ -317,6 +317,7 @@ class AttendanceFilter(BaseModel):
 # ── Device Config ─────────────────────────────────────────────────────────────
 
 class DeviceConfigUpdate(BaseModel):
+    name: Optional[str] = None
     ip_address: Optional[str] = None
     port: Optional[int] = None
     username: Optional[str] = None
@@ -328,6 +329,9 @@ class DeviceConfigUpdate(BaseModel):
 
 class DeviceConfigOut(BaseModel):
     id: int
+    name: Optional[str] = None
+    is_active: Optional[bool] = True
+    sync_from: Optional[datetime] = None
     ip_address: str
     port: int
     username: str
@@ -351,12 +355,17 @@ class DeviceStatusOut(BaseModel):
     total_events_synced: int
     is_mock_mode: bool
     device_info: Optional[dict] = None
+    id: Optional[int] = None
+    name: Optional[str] = None
+    is_active: bool = True
+    devices: List[dict] = []
 
 
 # ── Sync Log ──────────────────────────────────────────────────────────────────
 
 class SyncLogOut(BaseModel):
     id: int
+    device_id: Optional[int] = None
     started_at: datetime
     finished_at: Optional[datetime]
     status: str

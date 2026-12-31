@@ -38,6 +38,8 @@ def init_db():
     from backend import models  # noqa: F401 — importar para registrar los modelos
     Base.metadata.create_all(bind=engine)
     _apply_database_migrations()
+    from migrations.migration_multi_device import run_migration
+    run_migration(engine)
     _seed_initial_data()
 
 
@@ -89,9 +91,10 @@ def _seed_initial_data():
             logger.info(f"Admin creado: {DEFAULT_ADMIN_USERNAME} / {DEFAULT_ADMIN_PASSWORD}")
 
         # Configuración del dispositivo
-        device_cfg = db.query(DeviceConfig).first()
+        device_cfg = db.query(DeviceConfig).order_by(DeviceConfig.id).first()
         if not device_cfg:
             db.add(DeviceConfig(
+                name="Biométrico 1",
                 ip_address=DEVICE_IP,
                 port=DEVICE_PORT,
                 username=DEVICE_USERNAME,

@@ -135,10 +135,12 @@ class AttendanceRecord(Base):
     temperature = Column(Float, nullable=True)                  # Si el dispositivo lo provee
     mask_detected = Column(Boolean, nullable=True)
     is_late = Column(Boolean, default=False)
+    device_id = Column(Integer, ForeignKey("device_config.id", ondelete="SET NULL"), nullable=True)  # Equipo donde se marcó
     raw_data = Column(Text, nullable=True)                      # JSON crudo del evento
     created_at = Column(DateTime, default=datetime.now)
 
     employee = relationship("Employee", back_populates="attendance_records")
+    device = relationship("DeviceConfig")
 
     __table_args__ = (
         UniqueConstraint("device_event_id", name="uq_device_event_id"),
@@ -150,6 +152,9 @@ class DeviceConfig(Base):
     __tablename__ = "device_config"
 
     id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(80), nullable=True)
+    is_active = Column(Boolean, default=True)             # En pausa: no descarga marcas ni recibe cambios
+    sync_from = Column(DateTime, nullable=True)           # No traer marcas anteriores a esta fecha
     ip_address = Column(String(50), default="192.168.4.137")
     port = Column(Integer, default=80)
     username = Column(String(100), default="admin")
@@ -165,11 +170,36 @@ class DeviceConfig(Base):
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
 
+class EmployeeDeviceSync(Base):
+    """Estado de cada empleado en cada biométrico. Sin fila: nunca se ha enviado a ese equipo."""
+    __tablename__ = "employee_device_sync"
+
+    id = Column(Integer, primary_key=True)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
+    device_id = Column(Integer, ForeignKey("device_config.id", ondelete="CASCADE"), nullable=False, index=True)
+    synced = Column(Boolean, default=False, nullable=False)
+    last_error = Column(Text, nullable=True)
+    updated_at = Column(DateTime, default=datetime.now)
+
+    __table_args__ = (UniqueConstraint("employee_id", "device_id", name="uq_employee_device"),)
+
+
+class DevicePendingDeletion(Base):
+    """Usuarios por borrar de un biométrico que no respondió cuando se eliminó al empleado."""
+    __tablename__ = "device_pending_deletions"
+
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("device_config.id", ondelete="CASCADE"), nullable=False, index=True)
+    device_user_id = Column(String(50), nullable=False)
+    created_at = Column(DateTime, default=datetime.now)
+
+
 class SyncLog(Base):
     """Historial de sincronizaciones con el dispositivo."""
     __tablename__ = "sync_logs"
 
     id = Column(Integer, primary_key=True, index=True)
+    device_id = Column(Integer, ForeignKey("device_config.id", ondelete="SET NULL"), nullable=True)
     started_at = Column(DateTime, default=datetime.now)
     finished_at = Column(DateTime, nullable=True)
     status = Column(String(20), default="running")   # running | success | error | offline

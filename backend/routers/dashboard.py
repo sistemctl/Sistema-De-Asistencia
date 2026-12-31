@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from backend.auth import get_current_user
 from backend.database import get_db
-from backend.models import AttendanceRecord, DeviceConfig, Employee
+from backend.models import AttendanceRecord, Employee
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -39,7 +39,9 @@ def get_kpis(date: str = None, db: Session = Depends(get_db), _=Depends(get_curr
         EmployeeLeave.end_date >= target_date
     ).count()
 
-    cfg = db.query(DeviceConfig).first()
+    from backend.services.devices import active_devices
+    devices = active_devices(db)
+    syncs = [d.last_successful_sync for d in devices if d.last_successful_sync]
 
     # Calcular cuántos empleados activos ya debieron haber entrado hoy y no lo han hecho
     today_unmarked_count = 0
@@ -79,8 +81,8 @@ def get_kpis(date: str = None, db: Session = Depends(get_db), _=Depends(get_curr
         "today_unmarked_count": today_unmarked_count,
         "total_employees": total_employees,
         "attendance_rate": attendance_rate,
-        "last_sync": cfg.last_successful_sync.isoformat() if cfg and cfg.last_successful_sync else None,
-        "device_online": cfg.is_online if cfg else False,
+        "last_sync": max(syncs).isoformat() if syncs else None,
+        "device_online": bool(devices) and all(d.is_online for d in devices),
     }
 
 
@@ -128,6 +130,7 @@ def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(g
             "auth_method": r.auth_method,
             "photo_path": emp.photo_path if emp else None,
             "is_late": r.is_late,
+            "device_name": r.device.name if r.device else None,
             "department": emp.department.name if (emp and emp.department) else "N/A"
         })
     return result

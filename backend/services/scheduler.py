@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import SessionLocal
 from backend.models import AttendanceRecord, DeviceConfig, Employee, SyncLog
+from backend.services import devices
 from backend.services.hikvision import HikvisionClient
 from backend.services.email import notify_attendance_alert, notify_employee_lateness, notify_daily_report
 from backend.services.attendance_processor import process_daily_attendance_bulk
@@ -189,7 +190,7 @@ def configure_scheduler_jobs(db: Session):
                 logger.debug(f"Error al pausar check_daily_absences: {e}")
 
     # 2. Configuración de Sincronización Automática
-    dev_cfg = db.query(DeviceConfig).first()
+    dev_cfg = devices.get_device(db)
     if dev_cfg:
         if getattr(dev_cfg, "automatic_sync_enabled", True):
             try:
@@ -290,121 +291,150 @@ def update_sync_interval(minutes: int):
     logger.info(f"🔄 Intervalo de sync actualizado a {minutes} minutos")
 
 
-def _sync_pending_employees_to_device(db: Session, client: HikvisionClient):
-    """Busca empleados creados/actualizados sin sincronización y los sube al biométrico."""
+def _sync_pending_employees_to_device(db: Session, client: HikvisionClient, cfg: DeviceConfig):
+    """Envía a un equipo los empleados con cambios que no le llegaron."""
+    from backend.models import EmployeeDeviceSync
+    retry_before = datetime.now() - timedelta(minutes=30)  # Lo que falló no se repite cada minuto
+    pending = (
+        db.query(Employee)
+        .join(EmployeeDeviceSync, EmployeeDeviceSync.employee_id == Employee.id)
+        .filter(
+            EmployeeDeviceSync.device_id == cfg.id,
+            EmployeeDeviceSync.synced == False,
+            Employee.is_active == True,
+            (EmployeeDeviceSync.last_error.is_(None)) | (EmployeeDeviceSync.updated_at < retry_before),
+        )
+        .all()
+    )
+    if not pending:
+        return
+
+    name = devices.device_name(cfg)
+    logger.info(f"🔄 {len(pending)} empleados pendientes de enviar a {name}.")
+    for emp in pending:
+        code = emp.employee_code
+        try:
+            devices.push_employee(db, client, cfg, emp, photo=True)
+            logger.info(f"✅ Empleado {code} enviado a {name}.")
+        except Exception as e:
+            logger.error(f"❌ Fallo al enviar el empleado {code} a {name}: {e}")
+            db.rollback()
+            devices.mark(db, emp, cfg, False, str(e))
+            db.commit()
+
+
+def _notify_new_marks(count: int):
+    if count <= 0:
+        return
+    from backend.routers import ws
+    import asyncio
+    if ws.main_loop:
+        asyncio.run_coroutine_threadsafe(ws.manager.broadcast({"type": "NEW_ATTENDANCE", "count": count}), ws.main_loop)
+
+
+def _active_device_ids(device_id: int = None) -> list[int]:
+    db = SessionLocal()
     try:
-        pending_emps = db.query(Employee).filter(
-            Employee.synced_to_device == False, 
-            Employee.is_active == True
-        ).all()
-        
-        if not pending_emps:
-            return
-
-        logger.info(f"🔄 Se encontraron {len(pending_emps)} empleados pendientes de sincronización al dispositivo.")
-        
-        from backend.config import UPLOADS_DIR
-        
-        for emp in pending_emps:
-            try:
-                device_uid = emp.employee_code
-                # 1. Registrar usuario en el terminal
-                client.create_user(device_uid, emp.full_name, emp.card_number, long_term=emp.is_active)
-                emp.device_user_id = device_uid
-                emp.synced_to_device = True
-                
-                # 2. Si tiene foto de perfil cargada, sincronizarla
-                if emp.photo_path:
-                    photo_file = UPLOADS_DIR.parent / emp.photo_path
-                    if photo_file.exists():
-                        try:
-                            with open(photo_file, "rb") as img:
-                                client.upload_face_photo(device_uid, img.read())
-                            logger.info(f"📸 Foto de perfil de {emp.employee_code} sincronizada al dispositivo.")
-                        except Exception as img_err:
-                            logger.error(f"⚠️ Error al subir foto para {emp.employee_code}: {img_err}")
-                
-                db.commit()
-                logger.info(f"✅ Empleado {emp.employee_code} sincronizado con éxito al dispositivo en segundo plano.")
-            except Exception as emp_err:
-                logger.error(f"❌ Fallo al sincronizar empleado {emp.employee_code}: {emp_err}")
-                db.rollback()
-    except Exception as e:
-        logger.error(f"❌ Error en el proceso de sincronización en segundo plano de empleados: {e}")
+        return [d.id for d in devices.active_devices(db) if device_id in (None, d.id)]
+    finally:
+        db.close()
 
 
-def sync_job():
-    """Tarea principal de sincronización. Se ejecuta periódicamente."""
+def sync_job(device_id: int = None):
+    """Tarea principal: descarga las marcas de cada equipo activo. Si uno falla, los demás siguen."""
     if not _sync_lock.acquire(blocking=False):
         logger.info("Sincronización ya en curso. Omitiendo ejecución periódica.")
         return
+    try:
+        for current_id in _active_device_ids(device_id):
+            _sync_device(current_id)
+    finally:
+        _sync_lock.release()
 
+
+def _event_local_time(event: dict) -> datetime | None:
+    try:
+        return to_local_datetime(datetime.fromisoformat(event["time"].replace("Z", "+00:00"))).replace(tzinfo=None)
+    except Exception:
+        return None
+
+
+def _check_clock(client: HikvisionClient, name: str):
+    """Corrige la hora del equipo si está mal. Con la hora equivocada no se descargan marcas."""
+    try:
+        drift = client.clock_drift()
+    except Exception as e:
+        logger.debug(f"No se pudo leer la hora de {name}: {e}")
+        return
+    if abs(drift) <= devices.MAX_CLOCK_DRIFT:
+        return
+    logger.warning(f"⏰ {name} tiene la hora corrida {int(drift)} segundos. Corrigiendo…")
+    try:
+        client.sync_time()
+    except Exception as e:
+        logger.error(f"❌ No se pudo corregir la hora de {name}: {e}")
+        if abs(drift) > 15 * 60:
+            raise Exception("La hora del equipo está mal y no se pudo corregir. No se descargan sus marcas para no guardarlas con fecha equivocada.")
+
+
+def _sync_device(device_id: int):
     db = SessionLocal()
     client = None
-    log = SyncLog(started_at=get_local_now().replace(tzinfo=None), status="running")
+    log = SyncLog(started_at=get_local_now().replace(tzinfo=None), status="running", device_id=device_id)
     db.add(log)
     db.commit()
     db.refresh(log)
 
     try:
-        cfg = db.query(DeviceConfig).first()
-        if not cfg:
-            _finish_log(db, log, "error", error="No hay configuración de dispositivo")
-            return
-
+        cfg = devices.get_device(db, device_id)
+        name = devices.device_name(cfg)
         client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-        was_online_previously = cfg.is_online
-        is_online = client.check_online()
-
-        if was_online_previously and not is_online:
-            # Transición de online a offline
-            notify_attendance_alert(
-                db, 
-                "SISTEMA", 
-                str(get_local_now().replace(tzinfo=None)), 
-                "DISPOSITIVO FUERA DE LÍNEA", 
-                f"El biométrico en la IP {cfg.ip_address} ha dejado de responder a la sincronización en red local."
-            )
-            logger.warning("⚠️ El dispositivo pasó a estado OFFLINE. Alerta enviada.")
-
-        # Actualizar estado online en BD
-        cfg.is_online = is_online
+        was_online = cfg.is_online
+        cfg.is_online = client.check_online()
         cfg.last_check = get_local_now().replace(tzinfo=None)
         db.commit()
 
-        # Determinar desde cuándo traer eventos (Si es la primera vez, trae de hace 90 días)
-        since = cfg.last_successful_sync or (get_local_now().replace(tzinfo=None) - timedelta(days=90))
-        until = get_local_now().replace(tzinfo=None) + timedelta(hours=1)
-
-        if is_online:
-            # Sincronizar empleados pendientes primero
-            _sync_pending_employees_to_device(db, client)
-            
-            raw_events = client.get_events(since, until, SYNC_MAX_EVENTS)
-            is_mock = False
-            logger.info(f"📡 Dispositivo online — {len(raw_events)} eventos obtenidos")
-        else:
-            # Modo offline: Ya no generamos eventos simulados
-            raw_events = []
-            is_mock = False
-            logger.info(f"📴 Dispositivo offline — Sincronización omitida (MOCK desactivado)")
-
-        new_count = _process_events(db, raw_events, cfg)
-
-        cfg.last_successful_sync = get_local_now().replace(tzinfo=None)
-        cfg.total_events_synced += new_count
-        _finish_log(db, log, "success", fetched=len(raw_events), new=new_count, is_mock=is_mock)
-        logger.info(f"✅ Sync completado — {new_count} registros nuevos")
-
-        if new_count > 0:
-            from backend.routers import ws
-            import asyncio
-            if ws.main_loop:
-                asyncio.run_coroutine_threadsafe(
-                    ws.manager.broadcast({"type": "NEW_ATTENDANCE", "count": new_count}), 
-                    ws.main_loop
+        if not cfg.is_online:
+            # La última descarga no avanza: cuando el equipo vuelva se piden las marcas de estas horas
+            _finish_log(db, log, "offline", error="El equipo no responde")
+            logger.info(f"📴 {name} sin conexión — sincronización omitida")
+            if was_online:
+                notify_attendance_alert(
+                    db, "SISTEMA", str(cfg.last_check), "DISPOSITIVO FUERA DE LÍNEA",
+                    f"{name} ({cfg.ip_address}) ha dejado de responder a la sincronización en red local."
                 )
+                logger.warning(f"⚠️ {name} pasó a estado OFFLINE. Alerta enviada.")
+            return
 
+        _check_clock(client, name)
+        devices.process_pending_deletions(db, client, cfg)
+        _sync_pending_employees_to_device(db, client, cfg)
+
+        now = get_local_now().replace(tzinfo=None)
+        since = cfg.last_successful_sync or cfg.sync_from or now - timedelta(days=90)
+        # Se repiten los últimos minutos por si el reloj del equipo va atrasado; las marcas ya guardadas no se duplican
+        cursor = since - timedelta(minutes=5)
+        if cfg.sync_from:
+            cursor = max(cursor, cfg.sync_from)
+
+        fetched = new_count = 0
+        complete = False
+        for _ in range(20):  # Hasta 20 tandas por ejecución; si queda más, sigue en la próxima
+            events = client.get_events(cursor, now + timedelta(hours=1), SYNC_MAX_EVENTS)
+            fetched += len(events)
+            new_count += _process_events(db, events, cfg)
+            complete = client.events_complete
+            last = _event_local_time(events[-1]) if events else None
+            if complete or not last:
+                break
+            cursor = max(last, cursor + timedelta(seconds=1))
+        logger.info(f"📡 {name} en línea — {fetched} eventos obtenidos")
+
+        cfg.last_successful_sync = now if complete else max(since, cursor)
+        cfg.total_events_synced = (cfg.total_events_synced or 0) + new_count
+        _finish_log(db, log, "success", fetched=fetched, new=new_count)
+        logger.info(f"✅ Sync completado — {new_count} registros nuevos")
+        _notify_new_marks(new_count)
     except Exception as e:
         db.rollback()
         _finish_log(db, log, "error", error=str(e))
@@ -413,29 +443,28 @@ def sync_job():
         if client:
             client.close()
         db.close()
-        _sync_lock.release()
 
 
-def sync_historic_job(start_date_str: str = None, end_date_str: str = None):
-    """Descarga de forma profunda el historial filtrando por fechas dinámicas."""
-    import time
-    import requests
-    from requests.auth import HTTPDigestAuth
-    import uuid
-    
+def sync_historic_job(start_date_str: str = None, end_date_str: str = None, device_id: int = None):
+    """Descarga las marcas de un rango de fechas, de un equipo o de todos los activos."""
     if not _sync_lock.acquire(blocking=False):
         logger.warning("Sincronización ya en curso. Omitiendo ejecución de sync histórico.")
         return
+    try:
+        for current_id in _active_device_ids(device_id):
+            _historic_device(current_id, start_date_str, end_date_str)
+    finally:
+        _sync_lock.release()
+
+
+def _historic_device(device_id: int, start_date_str: str = None, end_date_str: str = None):
+    import time
+    import uuid
 
     db = SessionLocal()
     client = None
-    cfg = db.query(DeviceConfig).first()
-    if not cfg:
-        db.close()
-        _sync_lock.release()
-        return
-
-    log = SyncLog(started_at=get_local_now().replace(tzinfo=None), status="running")
+    cfg = devices.get_device(db, device_id)
+    log = SyncLog(started_at=get_local_now().replace(tzinfo=None), status="running", device_id=device_id)
     db.add(log)
     db.commit()
 
@@ -443,6 +472,7 @@ def sync_historic_job(start_date_str: str = None, end_date_str: str = None):
         client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
         if not client.check_online():
             raise Exception("Dispositivo fuera de línea")
+        _check_clock(client, devices.device_name(cfg))
 
         if start_date_str:
             current_start = datetime.strptime(start_date_str, "%Y-%m-%d")
@@ -523,18 +553,11 @@ def sync_historic_job(start_date_str: str = None, end_date_str: str = None):
             except Exception:
                 current_start += timedelta(days=1)
                 
-        cfg.total_events_synced += total_inserted
+        cfg.total_events_synced = (cfg.total_events_synced or 0) + total_inserted
         _finish_log(db, log, "success", fetched=total_downloaded, new=total_inserted, is_mock=False)
         logger.info(f"✅ Sync Histórico completado — {total_inserted} registros insertados")
 
-        if total_inserted > 0:
-            from backend.routers import ws
-            import asyncio
-            if ws.main_loop:
-                asyncio.run_coroutine_threadsafe(
-                    ws.manager.broadcast({"type": "NEW_ATTENDANCE", "count": total_inserted}), 
-                    ws.main_loop
-                )
+        _notify_new_marks(total_inserted)
 
     except Exception as e:
         db.rollback()
@@ -544,13 +567,17 @@ def sync_historic_job(start_date_str: str = None, end_date_str: str = None):
         if client:
             client.close()
         db.close()
-        _sync_lock.release()
 
 
 def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
     """Procesa la lista de eventos y los inserta en BD. Retorna cantidad de nuevos."""
     from sqlalchemy.orm import joinedload
     
+    # Dos equipos pueden repetir número y hora: el identificador lleva el equipo. El principal
+    # conserva el formato original para reconocer las marcas que ya están guardadas.
+    main_device = devices.get_device(db)
+    prefix = f"d{cfg.id}_" if cfg and main_device and cfg.id != main_device.id else ""
+
     # 1. Pre-filter raw_events and get event_ids & device_uids
     event_ids = []
     device_uids = set()
@@ -561,7 +588,7 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
         if not base_id:
             continue
         raw_time = event.get("time", "")
-        event_id = f"{base_id}_{raw_time}" if raw_time else str(base_id)
+        event_id = prefix + (f"{base_id}_{raw_time}" if raw_time else str(base_id))
         event_ids.append(str(event_id))
         
         device_uid = event.get("employeeNoString") or event.get("employeeNo")
@@ -771,9 +798,11 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
             event_type=event_type,
             auth_method=auth_method,
             is_late=is_late,
+            device_id=cfg.id if cfg else None,
             raw_data=json.dumps(event),
         )
         db.add(record)
+        existing_ids.add(str(event_id))
         new_count += 1
         
         # Guardar para broadcast de websocket
@@ -818,7 +847,7 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
 def _get_device_config():
     db = SessionLocal()
     try:
-        return db.query(DeviceConfig).first()
+        return devices.get_device(db)
     finally:
         db.close()
 
@@ -833,27 +862,20 @@ def _finish_log(db, log, status, fetched=0, new=0, error=None, is_mock=False):
     db.commit()
 
 def sync_device_time_job():
-    """Sincroniza la hora del biométrico con la hora local del servidor para evitar desfases."""
-    logger.info("📟 Ejecutando sincronización de hora del biométrico...")
+    """Ajusta la hora de los equipos activos con la del servidor."""
     db = SessionLocal()
-    client = None
     try:
-        cfg = db.query(DeviceConfig).first()
-        if not cfg:
-            logger.warning("No hay configuración de dispositivo para sincronizar hora.")
-            return
-            
-        client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
-        if client.check_online():
-            res = client.sync_time()
-            logger.info(f"✅ Sincronización de hora exitosa: {res}")
-        else:
-            logger.warning("⚠️ Dispositivo fuera de línea. Omitiendo sincronización horaria.")
-    except Exception as e:
-        logger.error(f"❌ Error al sincronizar hora del biométrico: {e}")
+        for cfg in devices.active_devices(db):
+            name = devices.device_name(cfg)
+            try:
+                with devices.connect(cfg) as client:
+                    if client.check_online():
+                        logger.info(f"✅ Hora de {name}: {client.sync_time()['message']}")
+                    else:
+                        logger.warning(f"⚠️ {name} sin conexión. No se ajustó su hora.")
+            except Exception as e:
+                logger.error(f"❌ Error al ajustar la hora de {name}: {e}")
     finally:
-        if client:
-            client.close()
         db.close()
 
 def auto_backup_job():

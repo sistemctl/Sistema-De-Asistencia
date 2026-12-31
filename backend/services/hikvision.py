@@ -138,6 +138,31 @@ class HikvisionClient:
         r.raise_for_status()
         return r.json()
 
+    def search_users(self) -> list[dict]:
+        """Todos los usuarios del equipo, con cuántos rostros, huellas y tarjetas tiene cada uno."""
+        import time
+        import uuid
+        users, search_id = [], uuid.uuid4().hex
+        while True:
+            body = {"UserInfoSearchCond": {"searchID": search_id, "searchResultPosition": len(users), "maxResults": 30}}
+            r = self.session.post(f"{self.base_url}/AccessControl/UserInfo/Search?format=json", json=body, timeout=self.timeout)
+            r.raise_for_status()
+            data = r.json().get("UserInfoSearch", {})
+            page = data.get("UserInfo", [])
+            users.extend(page)
+            if not page or data.get("responseStatusStrg") != "MORE":
+                return users
+            time.sleep(0.1)
+
+    def user_capacity(self) -> Optional[int]:
+        try:
+            r = self.session.get(f"{self.base_url}/AccessControl/UserInfo/capabilities?format=json", timeout=self.timeout)
+            import re
+            found = re.search(r'"maxRecordNum"\s*:\s*(\d+)', r.text) if r.ok else None
+            return int(found.group(1)) if found else None
+        except Exception:
+            return None
+
     def create_user(self, user_id: str, name: str, card_number: Optional[str] = None, long_term: bool = True) -> dict:
         import unicodedata
         # Normalizar tildes y eñes a ASCII básico para compatibilidad con el biométrico
@@ -422,6 +447,17 @@ class HikvisionClient:
             raise Exception(f"El equipo rechazó guardar la huella: {msg} (código: {sub or r.status_code})")
         return data
 
+    def get_fingerprints(self, user_id: str) -> list[dict]:
+        """Plantillas de huella de un empleado, para copiarlas a otro equipo."""
+        import uuid
+        r = self.session.post(
+            f"{self.base_url}/AccessControl/FingerPrintUpload?format=json",
+            json={"FingerPrintCond": {"searchID": uuid.uuid4().hex, "employeeNo": str(user_id), "cardReaderNo": 1}},
+            timeout=self.timeout,
+        )
+        r.raise_for_status()
+        return [f for f in r.json().get("FingerPrintInfo", {}).get("FingerPrintList") or [] if f.get("fingerData")]
+
     def delete_fingerprint(self, user_id: str, finger_id: Optional[int] = None) -> dict:
         """Elimina la(s) huella(s) de un empleado en el terminal.
 
@@ -461,6 +497,7 @@ class HikvisionClient:
         all_events = []
         position = 0
         limit = 500  # Pedir de 500 en 500 para evitar saturar el dispositivo
+        self.events_complete = True  # False si quedaron marcas por descargar
 
         while True:
             # Formatear tiempos con offset ISO8601 correcto para la zona configurada
@@ -494,6 +531,7 @@ class HikvisionClient:
                 if position == 0:
                     raise e
                 # Si falla o hay timeout en la página N, devolver lo que ya logramos obtener
+                self.events_complete = False
                 break
 
             data = r.json()
@@ -504,6 +542,8 @@ class HikvisionClient:
             
             all_events.extend(events_page)
             if len(all_events) >= max_results:
+                self.events_complete = (len(all_events) == max_results
+                                        and data.get("AcsEvent", {}).get("responseStatusStrg", "") != "MORE")
                 all_events = all_events[:max_results]
                 break
 
@@ -645,41 +685,48 @@ class HikvisionClient:
         r_put.raise_for_status()
         return r_put.json()
         
+    def _read_clock(self) -> tuple:
+        r = self.session.get(f"{self.base_url}/System/time", timeout=self.timeout)
+        r.raise_for_status()
+        root = ET.fromstring(r.content)
+        clock = datetime.fromisoformat(self._xml_findtext(root, "localTime").replace("Z", "+00:00"))
+        return clock if clock.tzinfo else clock.replace(tzinfo=ZoneInfo(TIMEZONE)), root
+
+    def get_clock(self) -> datetime:
+        """Hora del equipo, con su zona horaria."""
+        return self._read_clock()[0]
+
+    def clock_drift(self) -> float:
+        """Segundos de diferencia con el servidor. Una zona horaria equivocada también cuenta."""
+        clock = self.get_clock()
+        now = datetime.now(ZoneInfo(TIMEZONE))
+        drift = (clock - now).total_seconds()
+        zone = (clock.utcoffset() - now.utcoffset()).total_seconds()
+        return drift if abs(drift) > abs(zone) else zone
+
     def sync_time(self) -> dict:
-        """Sincroniza la hora del dispositivo con la del servidor."""
-        now = datetime.now()
-        # Formato ISO8601 exigido por ISAPI: YYYY-MM-DDThh:mm:ss+ZZ:ZZ
-        time_str = now.isoformat(timespec='seconds')
-        payload = {
-            "Time": {
-                "localTime": time_str,
-                "timeZone": "CST-5" # Ejemplo, dependerá del timezone real si se quiere afinar
-            }
-        }
-        try:
-            # Primero intentar JSON
-            r = self.session.put(
-                f"{self.base_url}/System/time?format=json",
-                json=payload,
-                timeout=self.timeout,
-            )
-            r.raise_for_status()
-            return r.json()
-        except requests.exceptions.HTTPError as e:
-            if e.response.status_code == 400:
-                # Fallback XML si el dispositivo no soporta JSON en este endpoint
-                xml_payload = f"""<?xml version="1.0" encoding="UTF-8"?>
-<Time>
-    <localTime>{time_str}</localTime>
-</Time>"""
-                r = self.session.put(
-                    f"{self.base_url}/System/time",
-                    data=xml_payload,
-                    timeout=self.timeout,
-                )
-                r.raise_for_status()
-                return {"status": "success", "message": "Time synced via XML"}
-            raise e
+        """Ajusta la hora y la zona del equipo con las del servidor.
+
+        Si ya está en hora no se toca: así un equipo que la toma de internet (NTP) lo sigue haciendo."""
+        if abs(self.clock_drift()) <= 30:
+            return {"status": "success", "message": "El equipo ya estaba en hora"}
+        now = datetime.now(ZoneInfo(TIMEZONE))
+        offset = int(now.utcoffset().total_seconds() // 60)
+        # El equipo escribe la zona con el signo invertido: UTC-5 es CST+5:00:00
+        zone = f"CST{'+' if offset <= 0 else '-'}{abs(offset) // 60}:{abs(offset) % 60:02d}:00"
+        payload = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Time version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">'
+            f"<timeMode>manual</timeMode><localTime>{now.isoformat(timespec='seconds')}</localTime>"
+            f"<timeZone>{zone}</timeZone></Time>"
+        )
+        r = self.session.put(f"{self.base_url}/System/time", data=payload.encode(),
+                             headers={"Content-Type": "application/xml"}, timeout=self.timeout)
+        r.raise_for_status()
+        drift = self.clock_drift()
+        if abs(drift) > 60:
+            raise Exception("El equipo aceptó la orden, pero su hora sigue sin coincidir con la del servidor.")
+        return {"status": "success", "message": "Hora ajustada"}
 
     def get_verify_mode(self) -> str:
         """Obtiene el modo de verificación configurado por defecto en el lector."""
