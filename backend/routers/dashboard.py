@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from backend.auth import get_current_user
+from backend.auth import get_current_user, require_see_people
 from backend.database import get_db
 from backend.models import AttendanceRecord, Employee
 from backend.services.assets import photo_ref
@@ -108,7 +108,7 @@ def get_weekly_data(db: Session = Depends(get_db), _=Depends(get_current_user)):
 
 
 @router.get("/recent-events")
-def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(get_current_user)):
+def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(require_see_people)):
     records = (
         db.query(AttendanceRecord)
         .options(selectinload(AttendanceRecord.employee).selectinload(Employee.department))
@@ -137,7 +137,7 @@ def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(g
 
 
 @router.get("/kpis/details")
-def get_kpi_details(type: str, date: str = None, db: Session = Depends(get_db), _=Depends(get_current_user)):
+def get_kpi_details(type: str, date: str = None, db: Session = Depends(get_db), _=Depends(require_see_people)):
     from backend.utils import get_local_now
     
     if date:

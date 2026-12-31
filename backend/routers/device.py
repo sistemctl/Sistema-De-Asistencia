@@ -87,7 +87,7 @@ def update_config(data: DeviceConfigUpdate, device_id: Optional[int] = None, db:
 
 
 @router.post("/check-connection")
-def check_connection(device_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(get_current_user)):
+def check_connection(device_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(sync_allowed)):
     """Comprueba si el equipo responde ahora mismo."""
     cfg = _get(db, device_id)
     with devices.connect(cfg) as client:
@@ -396,7 +396,7 @@ def historic_sync(req: SyncHistoricRequest, device_id: Optional[int] = None, db:
 
 
 @router.get("/logs", response_model=list[SyncLogOut])
-def get_sync_logs(limit: int = 20, device_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(get_current_user)):
+def get_sync_logs(limit: int = 20, device_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(sync_allowed)):
     q = db.query(SyncLog)
     if device_id is not None:
         # Los registros anteriores a tener varios equipos no dicen cuál: son del principal
@@ -443,7 +443,7 @@ def sync_device_time(device_id: Optional[int] = None, db: Session = Depends(get_
 
 
 @router.get("/security")
-def get_security_settings(device_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(get_current_user)):
+def get_security_settings(device_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(sync_allowed)):
     cfg = _get(db, device_id)
     fallback = {"mode": "faceOrCard", "voice_prompt": True, "volume": 50, "offline": True}
     if not cfg.is_online:

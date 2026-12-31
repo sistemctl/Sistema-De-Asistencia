@@ -1,6 +1,7 @@
 """
 Módulo de autenticación: JWT, bcrypt y dependencia de usuario actual.
 """
+import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -51,21 +52,36 @@ def decode_token(token: str) -> dict:
         )
 
 
+def _password_mark(user: User) -> str:
+    """Cambia con la contraseña: así, al cambiarla se cierran las sesiones que quedaron abiertas en otros equipos."""
+    return hashlib.sha256(user.hashed_password.encode()).hexdigest()[:16]
+
+
+def session_token(user: User, scope: str = "app") -> str:
+    """scope: «app» para los datos; «files» solo para ver fotos y recibir las marcas en vivo."""
+    return create_access_token({"sub": user.username, "scope": scope, "pwd": _password_mark(user)})
+
+
+def user_from_token(db: Session, token: str, scope: str = "app") -> User:
+    payload = decode_token(token)
+    username = payload.get("sub")
+    if not username or payload.get("scope") != scope:
+        raise HTTPException(status_code=401, detail="Token inválido")
+    user = db.query(User).filter(User.username == username).first()
+    if not user or not user.is_active:
+        raise HTTPException(status_code=401, detail="Usuario no encontrado o inactivo")
+    if payload.get("pwd") != _password_mark(user):
+        raise HTTPException(status_code=401, detail="La contraseña cambió. Vuelve a iniciar sesión.")
+    return user
+
+
 # ── Dependencias FastAPI ──────────────────────────────────────────────────────
 
 def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    payload = decode_token(token)
-    username: str = payload.get("sub")
-    if not username:
-        raise HTTPException(status_code=401, detail="Token inválido")
-
-    user = db.query(User).filter(User.username == username).first()
-    if not user or not user.is_active:
-        raise HTTPException(status_code=401, detail="Usuario no encontrado o inactivo")
-    return user
+    return user_from_token(db, token)
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
@@ -84,6 +100,20 @@ def check_permission(perm_name: str):
     return dep
 
 
+PEOPLE_PERMS = ("perm_view_employees", "perm_manage_employees", "perm_manage_attendance", "perm_export_reports")
+
+
+def sees_people(user: User) -> bool:
+    """Si puede ver quién marcó, llegó tarde o faltó. Los demás solo ven los totales."""
+    return user.role == "admin" or any(getattr(user, perm, False) for perm in PEOPLE_PERMS)
+
+
+def require_see_people(current_user: User = Depends(get_current_user)) -> User:
+    if not sees_people(current_user):
+        raise HTTPException(status_code=403, detail="No tienes los permisos requeridos")
+    return current_user
+
+
 def check_permission_or(perm_primary: str, perm_secondary: str):
     def dep(current_user: User = Depends(get_current_user)):
         if current_user.role == "admin": # El Super Admin siempre tiene todo permitido
@@ -96,8 +126,11 @@ def check_permission_or(perm_primary: str, perm_secondary: str):
 
 
 
+_NO_USER_HASH = get_password_hash("nadie entra con esta")
+
+
 def authenticate_user(db: Session, username: str, password: str) -> Optional[User]:
     user = db.query(User).filter(User.username == username).first()
-    if not user or not verify_password(password, user.hashed_password):
-        return None
-    return user
+    # Se compara siempre: si no, la rapidez de la respuesta diría qué usuarios existen
+    valid = verify_password(password, user.hashed_password if user else _NO_USER_HASH)
+    return user if user and valid else None

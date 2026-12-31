@@ -20,6 +20,7 @@ from PIL import Image
 
 import backend.config as config
 import backend.routers.employees as routes
+from backend.auth import get_password_hash
 from backend.services import assets, devices
 
 faces = Path(folder.name) / "uploads" / "faces"
@@ -75,6 +76,10 @@ ok("el modo sin conexión conoce la versión y los archivos actuales", "asistenc
 ok("una pantalla con un archivo faltante no impide arrancar", assets.load_bundle(frontend / "js") is None)
 
 print("── Compresión y fotos ──")
+with D.SessionLocal() as db:  # las fotos piden una sesión iniciada
+    db.add(M.User(username="quien_mira", full_name="Quien mira", role="viewer", hashed_password=get_password_hash("Prueba123*"), is_active=True))
+    db.commit()
+assert web.post("/api/auth/login", json=dict(username="quien_mira", password="Prueba123*")).status_code == 200
 departments = [M.Department(name=f"Área {i}") for i in range(12)]
 schedules = [M.Schedule(name=f"Horario {i}", shift_type="continuous", work_start_time="07:00", work_end_time="16:00", work_days="1,2,3,4,5,6,7") for i in range(6)]
 positions = [M.Position(name=f"Cargo {i}") for i in range(10)]

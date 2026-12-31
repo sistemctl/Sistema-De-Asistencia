@@ -16,7 +16,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.middleware.gzip import GZipMiddleware, GZipResponder
 from starlette.responses import Response
+from starlette.requests import HTTPConnection
 from starlette.staticfiles import StaticFiles
+
+from backend.services.web_security import SVG_POLICY, user_from_cookie
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +27,7 @@ FOREVER = "max-age=31536000, immutable"
 NEVER = "no-store, no-cache, must-revalidate, max-age=0"
 TEXT = ("application/json", "application/javascript", "text/", "image/svg+xml")
 THUMB_SIZE = 128
+LOGO_SIZE = 320  # el original se conserva para los reportes en PDF
 
 SCRIPT = re.compile(r'[ \t]*<script src="(/js/[^"?]+)(?:\?[^"]*)?"></script>\n?')
 STYLE = re.compile(r'[ \t]*<link rel="stylesheet" href="(/static/[^"?]+)(?:\?[^"]*)?" />\n?')
@@ -160,9 +164,8 @@ def uploads_root() -> Path:
     return config.UPLOADS_DIR.parent
 
 
-def _make_thumb(uploads: Path, name: str) -> bool:
-    """Deja lista la miniatura en uploads/thumbs. Lleva la misma fecha que la foto: así se sabe si está al día."""
-    source, thumb = uploads / "faces" / name, uploads / "thumbs" / name
+def _make_thumb(source: Path, thumb: Path, size: int) -> bool:
+    """Deja lista la copia pequeña. Lleva la misma fecha que la original: así se sabe si está al día."""
     if not source.is_file():
         thumb.unlink(missing_ok=True)  # la foto se eliminó
         return False
@@ -170,17 +173,19 @@ def _make_thumb(uploads: Path, name: str) -> bool:
     if thumb.is_file() and thumb.stat().st_mtime_ns == stat.st_mtime_ns:
         return True
     from PIL import Image, ImageOps
-    thumb.parent.mkdir(exist_ok=True)
+    thumb.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=thumb.parent, suffix=".tmp")
     os.close(fd)
     try:
         with Image.open(source) as image:
-            image.draft("RGB", (THUMB_SIZE * 2, THUMB_SIZE * 2))
-            small = ImageOps.exif_transpose(image).convert("RGB")
-            scale = THUMB_SIZE / min(small.size)
+            kind = image.format
+            if kind == "JPEG":
+                image.draft("RGB", (size * 2, size * 2))
+            small = ImageOps.exif_transpose(image).convert("RGBA" if kind == "PNG" else "RGB")  # el logo puede ser transparente
+            scale = size / min(small.size)
             if scale < 1:
                 small = small.resize([max(round(side * scale), 1) for side in small.size], Image.Resampling.LANCZOS, reducing_gap=3)
-            small.save(temp, format="JPEG", quality=80, optimize=True)
+            small.save(temp, format="PNG" if kind == "PNG" else "JPEG", quality=80, optimize=True)
         os.chmod(temp, 0o644)
         os.utime(temp, ns=(stat.st_mtime_ns, stat.st_mtime_ns))
         os.replace(temp, thumb)
@@ -193,18 +198,36 @@ def forget_thumb(photo: Path):
     (photo.parent.parent / "thumbs" / photo.name).unlink(missing_ok=True)
 
 
+def _may_open(folder: str, connection: HTTPConnection) -> bool:
+    user = user_from_cookie(connection)
+    if not user:
+        return False
+    if folder.split(os.sep)[0] == "justifications":  # incapacidades y permisos: solo quien maneja la asistencia
+        return user.role == "admin" or bool(user.perm_manage_attendance or user.perm_export_reports)
+    return True
+
+
 class Uploads(StaticFiles):
-    """Fotos, soportes y logo. Son privados: solo los guarda el navegador de quien los ve, no los intermediarios."""
+    """Fotos y soportes, solo con sesión iniciada. El logo es público: se ve al iniciar sesión.
+
+    Solo los guarda el navegador de quien los ve, no los intermediarios."""
 
     async def get_response(self, path, scope):
         versioned = b"v=" in scope["query_string"]
         folder, name = os.path.split(path)
-        if folder == "thumbs" and name:
+        if folder != "logo" and not await run_in_threadpool(_may_open, folder, HTTPConnection(scope)):
+            return Response(status_code=401, headers={"Cache-Control": "no-store"})
+        root = Path(self.directory)
+        original, small, size = {"thumbs": (os.path.join("faces", name), path, THUMB_SIZE),
+                                 "logo": (path, os.path.join("thumbs", "logo", name), LOGO_SIZE)}.get(folder, (None, None, None))
+        if name and original and not name.lower().endswith(".svg"):
             try:
-                await run_in_threadpool(_make_thumb, Path(self.directory), name)
+                path = small if await run_in_threadpool(_make_thumb, root / original, root / small, size) else original
             except Exception as e:  # foto dañada o disco lleno: se entrega la original
-                logger.warning(f"No se pudo crear la miniatura de {name}: {e}")
-                path, versioned = os.path.join("faces", name), False
+                logger.warning(f"No se pudo crear la copia pequeña de {name}: {e}")
+                path, versioned = original, False
         response = await super().get_response(path, scope)
+        if name.lower().endswith(".svg"):
+            response.headers["Content-Security-Policy"] = SVG_POLICY
         response.headers["Cache-Control"] = f"private, {FOREVER}" if versioned and response.status_code in (200, 304) else "private, no-cache"
         return response

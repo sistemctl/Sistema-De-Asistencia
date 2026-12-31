@@ -59,9 +59,10 @@ SYNC_INTERVAL_MINUTES = 5    # Cada cuántos minutos sincronizar
 SYNC_MAX_EVENTS       = 1000 # Máximo de eventos por sincronización
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
-# En producción, configure CORS_ORIGINS en .env como lista separada por comas
+# Vacío: solo las pantallas del propio sistema. Para permitir otras páginas, CORS_ORIGINS en .env separadas por comas
 # Ejemplo: CORS_ORIGINS=https://mi-dominio.com,https://admin.mi-dominio.com
-CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
+CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip() not in ("", "*")]
+API_DOCS = os.getenv("API_DOCS", "") == "1"
 
 # ── Aplicación ────────────────────────────────────────────────────────────────
 APP_NAME    = "Sistema de Asistencia — Hikvision DS-K1T323MBWX"

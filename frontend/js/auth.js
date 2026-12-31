@@ -48,6 +48,8 @@ const API = {
     const r = await fetch(path, { method: 'PUT', headers: this.headers(), body: JSON.stringify(body) });
     if (r.status === 401) { Auth.logout(); return null; }
     if (!r.ok) throw await this.error(r);
+    const renewed = r.headers.get('X-Session-Token'); // al cambiar la contraseña propia, esta sesión sigue abierta
+    if (renewed) localStorage.setItem('token', renewed);
     return r.json();
   },
 
@@ -93,6 +95,7 @@ const Auth = {
 
 
   logout() {
+    fetch('/api/auth/logout', { method: 'POST', keepalive: true }).catch(() => {});
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     window.location.href = '/';

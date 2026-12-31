@@ -5,17 +5,14 @@ Sistema de Control de Asistencia — Hikvision DS-K1T323MBWX
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, Depends
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
-from fastapi.templating import Jinja2Templates
-from sqlalchemy.orm import Session
 
-from backend.config import APP_NAME, APP_VERSION, CORS_ORIGINS, FRONTEND_DIR
-from backend.database import init_db, get_db
-
-templates = Jinja2Templates(directory=str(FRONTEND_DIR / "templates"))
+from backend.config import API_DOCS, APP_NAME, APP_VERSION, CORS_ORIGINS, FRONTEND_DIR
+from backend.database import init_db
 from backend.services.assets import NEVER, ScreenFiles, TextGZip, Uploads, load_bundle
+from backend.services.web_security import SecurityHeaders
 from backend.services.scheduler import start_scheduler, stop_scheduler
 from backend.routers import auth, employees, attendance, access, device, dashboard, reports, schedules, settings, daily_schedules, holidays, leaves, audit, backup
 
@@ -49,19 +46,25 @@ app = FastAPI(
     version=APP_VERSION,
     description="API REST para el sistema de control de asistencia con Hikvision DS-K1T323MBWX",
     lifespan=lifespan,
+    # La documentación técnica muestra cómo está hecho el sistema: solo se publica si se pide en .env
+    docs_url="/docs" if API_DOCS else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if API_DOCS else None,
 )
 
 # ── Compresión ────────────────────────────────────────────────────────────────
 app.add_middleware(TextGZip, minimum_size=1000, compresslevel=5)
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Las pantallas salen de este mismo servidor: ninguna otra página necesita usarlo, salvo las que se escriban en .env
+if CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+app.add_middleware(SecurityHeaders)
 
 # ── Routers ───────────────────────────────────────────────────────────────────
 app.include_router(auth.router)
@@ -109,36 +112,6 @@ if FRONTEND_DIR.exists():
     @app.get("/app", include_in_schema=False)
     def serve_app():
         return serve_page("app.html")
-
-    @app.get("/app/employees", include_in_schema=False)
-    def serve_employees(request: Request, db: Session = Depends(get_db)):
-        return templates.TemplateResponse(request=request, name="employees.html", context={
-            "system_name": APP_NAME,
-            "company_name": "Sistema de Asistencia",
-            "employees": [],
-            "departments": [],
-            "positions": [],
-            "schedules": []
-        })
-
-    @app.get("/app/reports", include_in_schema=False)
-    def serve_reports(request: Request, db: Session = Depends(get_db)):
-        return templates.TemplateResponse(request=request, name="reports.html", context={
-            "system_name": APP_NAME,
-            "company_name": "Sistema de Asistencia",
-            "attendance_records": [],
-            "active_filters": {}
-        })
-
-    @app.get("/app/device", include_in_schema=False)
-    def serve_device(request: Request, db: Session = Depends(get_db)):
-        return templates.TemplateResponse(request=request, name="device.html", context={
-            "system_name": APP_NAME,
-            "company_name": "Sistema de Asistencia",
-            "device_config": None,
-            "device_status": None,
-            "device_logs": []
-        })
 
     @app.get("/favicon.svg", include_in_schema=False)
     def serve_favicon_svg():

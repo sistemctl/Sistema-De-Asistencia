@@ -261,6 +261,8 @@ const DashboardPage = {
         : UI.empty('Aún no hay marcaciones');
     } catch (e) {
       console.error('Error cargando marcaciones recientes:', e);
+      const body = document.getElementById('liveFeedBody');
+      if (body) body.innerHTML = UI.empty(e.status === 403 ? 'Tu usuario no tiene permiso para ver quién marcó' : 'No se pudieron cargar las marcaciones');
     }
   },
 
