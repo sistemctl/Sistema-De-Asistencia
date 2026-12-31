@@ -161,10 +161,8 @@ input[type="color"] {
 .filter-bar .field { margin: 0; flex: 1 1 170px; max-width: 260px; }
 .filter-bar .field.wide { flex-basis: 240px; max-width: 340px; }
 .filter-actions { position: relative; display: flex; gap: 8px; }
-@media (max-width: 800px) {
-  .filter-bar .field, .filter-bar .field.wide { max-width: none; }
-  .filter-actions { flex: 1 1 100%; }
-}
+.filter-fields { display: contents; }
+.btn.filter-open, .filter-scrim, .filter-head, .filter-foot, .filter-applied { display: none; }
 
 /* Panel flotante: menús, filtros adicionales y listas de búsqueda */
 .popover {

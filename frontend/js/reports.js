@@ -32,13 +32,14 @@ const ReportsPage = {
             <div class="searchable-select-dropdown popover ${prefix}-dropdown" style="display: none"></div>
           </div>
         </div>
+        ${UI.filterSheet(`
         <div class="field wide">
           <label for="${prefix}DateRange">Fechas</label>
           <input type="text" id="${prefix}DateRange" placeholder="Elegir fechas" />
         </div>
         <div class="field">
           <label for="${prefix}DatePresets">Período</label>
-          <select id="${prefix}DatePresets" onchange="ReportsPage.applyDatePreset('${prefix}', this.value)">
+          <select id="${prefix}DatePresets" data-preset onchange="ReportsPage.applyDatePreset('${prefix}', this.value)">
             <option value="">Personalizado</option>
             <option value="today">Hoy</option>
             <option value="yesterday">Ayer</option>
@@ -48,14 +49,16 @@ const ReportsPage = {
             <option value="lastMonth">Mes pasado</option>
           </select>
         </div>
-        <div class="filter-actions">
-          <button class="btn btn-secondary" onclick="${panel}.style.display = ${panel}.style.display === 'none' ? 'flex' : 'none'">${Icons.filter()} Más filtros</button>
+        <div class="filter-more">
+          <button class="btn btn-secondary hide-mobile" onclick="${panel}.style.display = ${panel}.style.display === 'none' ? 'flex' : 'none'">${Icons.filter()} Más filtros</button>
           <div id="${prefix}AdvancedFilters" class="popover advanced-filters" style="display: none">
             ${select('Department', 'Todos los departamentos')}
             ${select('Position', 'Todos los cargos')}
             ${select('Schedule', 'Todos los horarios')}
           </div>
-          <button class="btn btn-secondary" onclick="ReportsPage.clearAllFilters('${prefix}')">Limpiar</button>
+        </div>`, `ReportsPage.clearAllFilters('${prefix}')`)}
+        <div class="filter-actions">
+          <button class="btn btn-secondary hide-mobile" onclick="ReportsPage.clearAllFilters('${prefix}')">Limpiar</button>
           ${extra}
         </div>
       </div>`;
@@ -127,7 +130,7 @@ const ReportsPage = {
           </div>`)}
         <div class="table-card">
           <div class="table-wrap">
-            <table>
+            <table class="day-list">
               <thead id="repTableHead"></thead>
               <tbody id="repTableBody">${UI.skeletonRows(8, 10)}</tbody>
             </table>
@@ -392,6 +395,7 @@ const ReportsPage = {
   },
 
   async onFilterChange(prefix) {
+    UI.syncFilters();
     if (prefix === 'an') {
       const filterVal = document.getElementById('anFilterEntity')?.value || '';
       const dashboard = document.getElementById('repAnalyticsDashboard');

@@ -12,13 +12,14 @@ const AttendancePage = {
           <label for="fSearch">Empleado</label>
           <input type="text" id="fSearch" placeholder="Nombre o código" />
         </div>
+        ${UI.filterSheet(`
         <div class="field wide">
           <label for="fDateRange">Fechas</label>
           <input type="text" id="fDateRange" placeholder="Elegir fechas" />
         </div>
         <div class="field">
           <label for="fQuickRange">Período</label>
-          <select id="fQuickRange" onchange="AttendancePage.setDateRange(this.value)">
+          <select id="fQuickRange" data-preset onchange="AttendancePage.setDateRange(this.value)">
             <option value="">Personalizado</option>
             <option value="today">Hoy</option>
             <option value="yesterday">Ayer</option>
@@ -26,16 +27,16 @@ const AttendancePage = {
             <option value="month">Este mes</option>
             <option value="last_month">Mes pasado</option>
           </select>
-        </div>
+        </div>`, 'AttendancePage.clearFilters()')}
         <div class="filter-actions">
-          <button class="btn btn-secondary" id="btnFilter">Actualizar</button>
+          <button class="btn btn-secondary hide-mobile" id="btnFilter">Actualizar</button>
           ${Auth.canManageEmployees() ? `<button class="btn btn-primary only-mobile" onclick="AttendancePage.openManualPunchModal()">Registrar marcación</button>` : ''}
         </div>
       </div>
 
       <div class="table-card">
         <div class="table-wrap">
-          <table>
+          <table class="day-list">
             <thead><tr>
               <th>Empleado</th><th>Código</th><th>Departamento</th><th>Fecha</th><th>Jornada</th>
               <th>Entrada</th><th>Sale a almorzar</th><th>Regresa</th><th>Salida</th><th>Estado</th><th>Justificación</th>
@@ -50,7 +51,7 @@ const AttendancePage = {
     const today = UI.isoDate(now);
     const firstDay = UI.isoDate(new Date(now.getFullYear(), now.getMonth(), 1));
     this._fp = flatpickr('#fDateRange', {
-      mode: 'range', locale: 'es', showMonths: 2,
+      mode: 'range', locale: 'es', showMonths: innerWidth > 800 ? 2 : 1,
       dateFormat: 'Y-m-d', altInput: true, altFormat: 'd M Y',
       defaultDate: [firstDay, today],
       onClose: (selectedDates) => {
@@ -116,7 +117,13 @@ const AttendancePage = {
     document.getElementById('btnFilter').click();
   },
 
+  clearFilters() {
+    document.getElementById('fSearch').value = '';
+    this.setDateRange('month');
+  },
+
   async loadTable(page = 1) {
+    UI.syncFilters();
     const p = new URLSearchParams({ page: this.page, page_size: 50 });
     const search = document.getElementById('fSearch').value;
     const range = document.getElementById('fDateRange').value;
@@ -149,16 +156,10 @@ const AttendancePage = {
           <td><button type="button" class="cell-person" onclick="AttendancePage.showEmployeeCard(${r.employee_id}, ${name}, ${UI.arg(r.employee_code)})" title="Ver ficha">
             ${UI.avatar(r.employee_name, r.photo_path)}<span>${UI.esc(r.employee_name)}</span>
           </button></td>
-          <td><code>${UI.esc(r.employee_code)}</code></td>
-          <td>${UI.esc(r.department)}</td>
-          <td class="cell-date">${new Date(r.date + 'T00:00:00').toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
-          <td>${UI.scheduleBadge(r.schedule_type)}</td>
-          <td>${d.entry}</td>
-          <td>${d.lunchOut}</td>
-          <td>${d.lunchIn}</td>
-          <td>${d.exit}</td>
-          <td>${d.status}</td>
-          <td>${this.justificationCell(r, name)}</td>
+          <td class="hide-mobile"><code>${UI.esc(r.employee_code)}</code></td>
+          <td class="hide-mobile">${UI.esc(r.department)}</td>
+          ${UI.dayCells(r, d)}
+          <td class="day-extra">${this.justificationCell(r, name)}</td>
         </tr>`;
       }).join('');
 

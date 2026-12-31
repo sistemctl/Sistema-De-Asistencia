@@ -49,6 +49,7 @@ const LeavesPage = {
           <label for="filterSearch">Empleado</label>
           <input type="text" id="filterSearch" placeholder="Nombre o código" />
         </div>
+        ${UI.filterSheet(`
         <div class="field">
           <label for="filterType">Tipo</label>
           <select id="filterType"><option value="">Todos</option>${this.typeOptions()}</select>
@@ -60,8 +61,8 @@ const LeavesPage = {
         <div class="field">
           <label for="filterTo">Hasta</label>
           <input type="date" id="filterTo" />
-        </div>
-        <div class="filter-actions">
+        </div>`, "document.getElementById('btnResetFilters').click()")}
+        <div class="filter-actions hide-mobile">
           <button class="btn btn-secondary" id="btnResetFilters">Limpiar</button>
         </div>
         ${canEdit ? `<button class="btn btn-primary filter-end" id="btnNewLeave">${Icons.plus()} Registrar novedad</button>` : ''}
@@ -92,6 +93,7 @@ const LeavesPage = {
   },
 
   async loadTable() {
+    UI.syncFilters();
     try {
       const value = id => document.getElementById(id).value.trim();
       const search = value('filterSearch');

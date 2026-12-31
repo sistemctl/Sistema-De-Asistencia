@@ -9,7 +9,7 @@ body .flatpickr-calendar {
   font-family: var(--font-body);
   color: var(--text-1);
   padding: 8px;
-  width: 310px;
+  width: 326px;
   animation: modalFadeIn .15s ease;
 }
 

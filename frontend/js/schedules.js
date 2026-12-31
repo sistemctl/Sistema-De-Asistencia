@@ -104,21 +104,23 @@ const SchedulesPage = {
         <div class="week-nav">
           ${UI.iconButton(chevron('15 18 9 12 15 6'), 'Semana anterior', 'SchedulesPage.moveWeek(-7)')}
           <strong id="weekIndicator" aria-live="polite"></strong>
+          <div class="day-strip" id="dayStrip" role="group" aria-label="Día"></div>
           ${UI.iconButton(chevron('9 18 15 12 9 6'), 'Semana siguiente', 'SchedulesPage.moveWeek(7)')}
-          <button class="btn btn-secondary btn-sm" onclick="SchedulesPage.moveWeek(0)">Esta semana</button>
+          <button class="btn btn-secondary btn-sm" id="btnThisWeek" onclick="SchedulesPage.moveWeek(0)">Esta semana</button>
         </div>
         ${canEdit ? '<button class="btn btn-primary" onclick="SchedulesPage.openRotationalGeneratorModal()">Generar turnos rotativos</button>' : ''}
       </div>
       <div class="filter-bar">
         <div class="field wide"><label for="matrixSearchInput">Empleado</label>
           <input type="text" id="matrixSearchInput" placeholder="Nombre, código o cargo" value="${UI.esc(this.matrixSearch)}" oninput="SchedulesPage.filterMatrix()"></div>
+        ${UI.filterSheet(`
         <div class="field"><label for="matrixFilterDept">Departamento</label><select id="matrixFilterDept" onchange="SchedulesPage.filterMatrix()"><option value="">Todos</option></select></div>
         <div class="field"><label for="matrixFilterPosition">Cargo</label><select id="matrixFilterPosition" onchange="SchedulesPage.filterMatrix()"><option value="">Todos</option></select></div>
-        <div class="field"><label for="matrixFilterSchedule">Horario habitual</label><select id="matrixFilterSchedule" onchange="SchedulesPage.filterMatrix()"><option value="">Todos</option></select></div>
+        <div class="field"><label for="matrixFilterSchedule">Horario habitual</label><select id="matrixFilterSchedule" onchange="SchedulesPage.filterMatrix()"><option value="">Todos</option></select></div>`, 'SchedulesPage.clearMatrixFilters()')}
       </div>
       <div class="table-card">
         <div class="table-wrap matrix-scroll">
-          <table class="matrix-table">
+          <table class="matrix-table" id="matrixGrid">
             <thead><tr id="matrixHead"><th>Empleado</th></tr></thead>
             <tbody id="matrixTable">${UI.skeletonRows(8, 8)}</tbody>
           </table>
@@ -145,6 +147,7 @@ const SchedulesPage = {
       fill('matrixFilterDept', depts, this.matrixFilterDept);
       fill('matrixFilterPosition', positions, this.matrixFilterPosition);
       fill('matrixFilterSchedule', this.schedules, this.matrixFilterSchedule);
+      UI.syncFilters();
       await this.loadWeek();
     } catch (e) {
       this.matrixError(e);
@@ -157,9 +160,29 @@ const SchedulesPage = {
     if (tbody) tbody.innerHTML = `<tr><td colspan="8">${UI.empty('No se pudo cargar la semana', 'Revisa la conexión e inténtalo de nuevo.')}</td></tr>`;
   },
 
+  clearMatrixFilters() {
+    ['matrixSearchInput', 'matrixFilterDept', 'matrixFilterPosition', 'matrixFilterSchedule'].forEach(id => { document.getElementById(id).value = ''; });
+    this.filterMatrix();
+  },
+
+  /* En celular se ve un día a la vez: la tira elige cuál */
+  pickDay(i) {
+    this.matrixDay = i;
+    document.getElementById('matrixGrid').dataset.day = i;
+    document.querySelectorAll('#dayStrip button').forEach((b, n) => b.setAttribute('aria-pressed', n === i));
+  },
+
+  paintDays(week) {
+    const today = UI.isoDate(), now = week.findIndex(d => UI.isoDate(d) === today);
+    document.getElementById('btnThisWeek').classList.toggle('hide-mobile', now >= 0);
+    document.getElementById('dayStrip').innerHTML = week.map((d, i) =>
+      `<button type="button" class="${i === now ? 'today' : ''}" aria-label="${d.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' })}" onclick="SchedulesPage.pickDay(${i})"><small>${this.dayNames[i].charAt(0)}</small>${d.getDate()}</button>`).join('');
+    this.pickDay(this.matrixDay ?? Math.max(now, 0));
+  },
+
   moveWeek(days) {
     if (days) this.currentWeekStart.setDate(this.currentWeekStart.getDate() + days);
-    else this.currentWeekStart = this.getMonday(new Date());
+    else { this.currentWeekStart = this.getMonday(new Date()); this.matrixDay = null; }
     this.loadWeek();
   },
 
@@ -174,7 +197,9 @@ const SchedulesPage = {
     const show = (d, year) => d.toLocaleDateString('es', { day: 'numeric', month: 'short', ...(year && { year: 'numeric' }) });
     document.getElementById('weekIndicator').textContent = `${show(week[0])} – ${show(week[6], true)}`;
     document.getElementById('matrixHead').innerHTML = `<th>Empleado</th>${week.map((d, i) =>
-      `<th class="${UI.isoDate(d) === today ? 'today' : ''}">${this.dayNames[i]} <span>${d.getDate()}</span></th>`).join('')}`;
+      `<th class="${UI.isoDate(d) === today ? 'today' : ''}">${this.dayNames[i]} <span>${d.getDate()}</span><span class="only-mobile">&nbsp;de ${d.toLocaleDateString('es', { month: 'long' })}</span></th>`).join('')}`;
+
+    this.paintDays(week);
 
     const request = this._weekRequest = {};
     try {
@@ -203,12 +228,13 @@ const SchedulesPage = {
     this.matrixFilterDept = document.getElementById('matrixFilterDept').value;
     this.matrixFilterPosition = document.getElementById('matrixFilterPosition').value;
     this.matrixFilterSchedule = document.getElementById('matrixFilterSchedule').value;
+    UI.syncFilters();
     if (this.employees) this.displayMatrixRows();
   },
 
   /* Turno de un empleado en una fecha: { cls, text, title } */
   dayShift(e, date, index) {
-    const hours = s => s.shift_type === 'flexible' ? 'Flexible' : `${s.work_start_time}<br>${s.work_end_time}`;
+    const hours = s => s.shift_type === 'flexible' ? 'Flexible' : `${s.work_start_time}<br><i class="shift-to"> a </i>${s.work_end_time}`;
     const leave = this.leaves.find(l => l.employee_id === e.id && l.start_date <= date && l.end_date >= date);
     if (leave) {
       const name = LeavesPage.types[leave.leave_type]?.[0] || leave.leave_type;

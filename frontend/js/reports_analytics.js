@@ -133,7 +133,7 @@ const ReportsAnalytics = {
           </div>
         </div>
         <div class="table-wrap table-scroll">
-          <table class="table-auto">
+          <table class="table-auto day-list">
             <thead><tr>
               <th>${getEntityHeader()}</th>
               <th class="num">Puntualidad</th>
@@ -186,10 +186,10 @@ const ReportsAnalytics = {
         return `
           <tr>
             <td><span class="cell-strong">${UI.esc(r.name)}</span> ${r.code ? `<code class="cell-muted">${UI.esc(r.code)}</code>` : ''}</td>
-            <td class="num"><span class="badge badge-${isNaN(rate) ? 'gray' : rate >= 90 ? 'green' : rate >= 70 ? 'yellow' : 'red'}">${r.punctuality}</span></td>
-            <td class="num">${r.lates}</td>
-            <td class="num">${r.avg_entry === '--:--' ? '<span class="cell-muted">—</span>' : r.avg_entry}</td>
-            <td>${r.critical === 'Ninguno' ? '<span class="cell-muted">—</span>' : UI.esc(r.critical)}</td>
+            <td class="num day-status"><span class="badge badge-${isNaN(rate) ? 'gray' : rate >= 90 ? 'green' : rate >= 70 ? 'yellow' : 'red'}">${r.punctuality}</span></td>
+            <td class="num day-time day-in" data-label="Tardanzas">${r.lates}</td>
+            <td class="num day-time" data-label="Entrada">${r.avg_entry === '--:--' ? '<span class="cell-muted">—</span>' : r.avg_entry}</td>
+            <td class="day-time wide" data-label="Más tardanzas">${r.critical === 'Ninguno' ? '<span class="cell-muted">—</span>' : UI.esc(r.critical)}</td>
           </tr>`;
       }).join('');
     } catch (e) {

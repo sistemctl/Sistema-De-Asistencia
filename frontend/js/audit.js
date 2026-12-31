@@ -20,15 +20,16 @@ const AuditPage = {
     const options = entries => entries.map(([value, name]) => `<option value="${value}">${name}</option>`).join('');
 
     content.innerHTML = `
-      <div class="filter-bar">
+      <div class="filter-bar no-search">
+        ${UI.filterSheet(`
         <div class="field"><label for="filterAuditAction">Acción</label>
           <select id="filterAuditAction"><option value="">Todas</option>${options(Object.entries(this.actions).map(([k, v]) => [k, v[0]]))}</select></div>
         <div class="field"><label for="filterAuditEntity">Módulo</label>
           <select id="filterAuditEntity"><option value="">Todos</option>${options(Object.entries(this.entities))}</select></div>
         <div class="field"><label for="filterAuditFrom">Desde</label><input type="date" id="filterAuditFrom"></div>
-        <div class="field"><label for="filterAuditTo">Hasta</label><input type="date" id="filterAuditTo"></div>
+        <div class="field"><label for="filterAuditTo">Hasta</label><input type="date" id="filterAuditTo"></div>`, 'AuditPage.clearFilters()')}
         <div class="filter-end">
-          <button class="btn btn-secondary" id="btnRefreshAudit">Actualizar</button>
+          <button class="btn btn-secondary hide-mobile" id="btnRefreshAudit">Actualizar</button>
           <button class="btn btn-secondary" id="btnExportAudit">${Icons.download()} Exportar CSV</button>
         </div>
       </div>
@@ -64,7 +65,13 @@ const AuditPage = {
     return q;
   },
 
+  clearFilters() {
+    ['filterAuditAction', 'filterAuditEntity', 'filterAuditFrom', 'filterAuditTo'].forEach(id => { document.getElementById(id).value = ''; });
+    this.load(1);
+  },
+
   async load(page) {
+    UI.syncFilters();
     const q = this.query();
     q.set('page', page);
     q.set('limit', 20);

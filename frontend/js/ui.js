@@ -80,6 +80,52 @@ const UI = {
     document.querySelector('.tab-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   },
 
+  // ── Filtros ────────────────────────────────────────────────────────────────
+  /* En computador los campos siguen en la misma fila. En celular se abren desde abajo con «Filtros».
+     fields: HTML de los campos; clear: llamada que los borra */
+  filterSheet(fields, clear) {
+    return `
+      <button type="button" class="btn btn-secondary filter-open" aria-haspopup="dialog" aria-expanded="false" onclick="UI.toggleFilters(this, true)">${Icons.filter()} <span>Filtros</span></button>
+      <div class="filter-scrim" onclick="UI.toggleFilters(this, false)"></div>
+      <div class="filter-fields">
+        <div class="filter-head"><strong>Filtros</strong><button type="button" class="modal-close" aria-label="Cerrar filtros" onclick="UI.toggleFilters(this, false)">✕</button></div>
+        ${fields}
+        <div class="filter-foot">
+          <button type="button" class="btn btn-secondary" onclick="${clear}">Limpiar</button>
+          <button type="button" class="btn btn-primary" onclick="UI.toggleFilters(this, false)">Ver resultados</button>
+        </div>
+      </div>
+      <p class="filter-applied" aria-live="polite"></p>`;
+  },
+
+  toggleFilters(from, open) {
+    const bar = from.closest('.filter-bar'), panel = bar.querySelector('.filter-fields'), button = bar.querySelector('.filter-open');
+    bar.classList.toggle('filters-open', open);
+    button.setAttribute('aria-expanded', open);
+    if (!open) { panel.removeAttribute('role'); panel.removeAttribute('aria-modal'); return button.focus(); }
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('aria-label', 'Filtros');
+    panel.querySelector('.modal-close').focus();
+  },
+
+  /* Cuántos filtros hay puestos y cuáles. Se llama cada vez que la pantalla vuelve a pedir la lista */
+  syncFilters() {
+    document.querySelectorAll('.filter-bar:has(.filter-fields)').forEach(bar => {
+      const fields = [...bar.querySelectorAll('.filter-fields :is(select, input:not([type="hidden"], [type="checkbox"])):not([data-preset])')];
+      bar._start ??= new Map(fields.map(f => [f, f.tagName === 'SELECT' ? '' : f.value]));
+      const day = v => new Date(`${v}T00:00:00`).toLocaleDateString('es', { day: 'numeric', month: 'short' });
+      const text = f => f.tagName === 'SELECT' ? f.selectedOptions[0]?.text
+        : f.type === 'date' ? `${f.labels[0]?.textContent.toLowerCase()} ${day(f.value)}`
+        : f.value.replace(/^(\d+ \S+) (\d{4}) a (.+ \2)$/, '$1 a $3');
+      const n = fields.filter(f => f.value !== (bar._start.get(f) ?? '')).length;
+      const list = fields.filter(f => f.value).map(text).join(' · ');
+      bar.querySelector('.filter-open span').textContent = n ? `Filtros (${n})` : 'Filtros';
+      bar.querySelector('.filter-open').classList.toggle('on', n > 0);
+      bar.querySelector('.filter-applied').textContent = list.charAt(0).toUpperCase() + list.slice(1);
+    });
+  },
+
   /* Tabla para ventanas de detalle. columns: [título, campo o función, clase] */
   table(columns, rows) {
     if (!rows?.length) return UI.empty('No hay registros para mostrar');
@@ -292,6 +338,21 @@ const UI = {
     };
   },
 
+  /* Celdas comunes de un registro diario. En celular la fila se convierte en un bloque: data-label nombra cada hora */
+  dayCells(r, d) {
+    const date = new Date(r.date + 'T00:00:00').toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' });
+    const dept = r.department && !['', '-'].includes(r.department.trim()) ? `&nbsp;· ${UI.esc(r.department)}` : '';
+    const lunch = r.schedule_type === 'split' ? '' : 'hide-mobile';
+    return `
+      <td class="cell-date day-date">${date}<span class="only-mobile">${dept}</span></td>
+      <td class="hide-mobile">${UI.scheduleBadge(r.schedule_type)}</td>
+      <td class="day-time day-in" data-label="Entrada">${d.entry}</td>
+      <td class="day-time ${lunch}" data-label="Almuerzo">${d.lunchOut}</td>
+      <td class="day-time ${lunch}" data-label="Regreso">${d.lunchIn}</td>
+      <td class="day-time" data-label="Salida">${d.exit}</td>
+      <td class="day-status">${d.status}</td>`;
+  },
+
   method(method) {
     if (!method) return '—';
     const m = String(method).toLowerCase();
@@ -357,6 +418,14 @@ const UI = {
 document.addEventListener('pointerdown', e => {
   if (!e.target.closest('.popover, [aria-expanded="true"]')) UI.closePopovers();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') UI.closePopovers(true); });
+document.addEventListener('keydown', e => {
+  const sheet = document.querySelector('.filters-open .filter-fields');
+  if (e.key === 'Escape' && !e.defaultPrevented) { if (sheet) UI.toggleFilters(sheet, false); else UI.closePopovers(true); }
+  if (e.key !== 'Tab' || !sheet) return;
+  // Con los filtros abiertos, Tab no sale del panel
+  const all = [...sheet.querySelectorAll('button, select, input:not([type="hidden"])')].filter(x => x.offsetParent);
+  const edge = e.shiftKey ? all[0] : all.at(-1);
+  if (document.activeElement === edge) { e.preventDefault(); (e.shiftKey ? all.at(-1) : all[0]).focus(); }
+});
 // Un menú flotante no sigue a su botón al desplazar la página
 document.addEventListener('scroll', e => { if (UI._menuButton && !e.target.closest?.('.floating-menu')) UI.closePopovers(); }, true);

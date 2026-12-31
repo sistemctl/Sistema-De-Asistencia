@@ -154,15 +154,16 @@ const AccessPage = {
     document.getElementById('pageContent').innerHTML = `
       <div class="filter-bar">
         <div class="field wide"><label for="acSearch">Persona</label><input type="text" id="acSearch" placeholder="Nombre o código"></div>
+        ${UI.filterSheet(`
         <div class="field"><label for="acFrom">Desde</label><input type="date" id="acFrom" value="${UI.daysAgo(6)}" max="${UI.isoDate()}"></div>
         <div class="field"><label for="acTo">Hasta</label><input type="date" id="acTo" value="${UI.isoDate()}" max="${UI.isoDate()}"></div>
         <div class="field"><label for="acDoor">Puerta</label><select id="acDoor"><option value="">Todas</option></select></div>
-        <div class="field"><label for="acDept">Departamento</label><select id="acDept"><option value="">Todos</option></select></div>
+        <div class="field"><label for="acDept">Departamento</label><select id="acDept"><option value="">Todos</option></select></div>`, 'AccessPage.clearFilters()')}
         <div class="filter-actions"><button class="btn btn-secondary" id="acExport">Descargar Excel</button></div>
       </div>
       <div class="table-card">
-        <div class="table-wrap"><table class="table-auto">
-          <thead><tr><th>Persona</th><th class="hide-mobile">Departamento</th><th>Puerta</th><th>Fecha y hora</th><th class="hide-mobile">Medio</th></tr></thead>
+        <div class="table-wrap"><table class="table-auto line-list">
+          <thead><tr><th>Persona</th><th class="hide-mobile">Departamento</th><th>Puerta</th><th>Fecha y hora</th><th>Medio</th></tr></thead>
           <tbody id="acTable">${UI.skeletonRows(8, 5)}</tbody>
         </table></div>
         <div class="pagination" id="acPag"></div>
@@ -179,6 +180,11 @@ const AccessPage = {
     }
   },
 
+  clearFilters() {
+    for (const [id, value] of Object.entries({ acSearch: '', acFrom: UI.daysAgo(6), acTo: UI.isoDate(), acDoor: '', acDept: '' })) document.getElementById(id).value = value;
+    this.go(1);
+  },
+
   params() {
     const value = id => document.getElementById(id).value.trim();
     const all = { search: value('acSearch'), date_from: value('acFrom'), date_to: value('acTo'), device_id: value('acDoor'), department_id: value('acDept') };
@@ -187,6 +193,7 @@ const AccessPage = {
 
   async load() {
     if (!document.getElementById('acTable')) return;
+    UI.syncFilters();
     const size = 50, params = this.params(), request = this.request = (this.request || 0) + 1;
     params.set('skip', (this.page - 1) * size);
     params.set('limit', size);
@@ -199,7 +206,7 @@ const AccessPage = {
           <td class="hide-mobile">${UI.esc(r.department || '—')}</td>
           <td>${UI.esc(r.door || 'Equipo quitado')}</td>
           <td class="cell-date">${UI.dateTime(r.event_time)}</td>
-          <td class="hide-mobile">${UI.method(r.auth_method)}</td>
+          <td class="line-end">${UI.method(r.auth_method)}</td>
         </tr>`).join('') || `<tr><td colspan="5">${UI.empty('Sin accesos', 'Prueba con otras fechas o borra los filtros.')}</td></tr>`;
       document.getElementById('acPag').innerHTML = data.total > size ? UI.pagination({ total: data.total, page: this.page, pages: Math.ceil(data.total / size) }, 'AccessPage.go') : '';
     } catch (e) {

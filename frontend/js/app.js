@@ -50,6 +50,8 @@ function navigate(page) {
     if (isActive) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
   });
 
+  Tabbar.mark();
+
   // Actualizar topbar
   const topbarTitle = document.getElementById('topbarTitle');
   const topbarSubtitle = document.getElementById('topbarSubtitle');
@@ -188,6 +190,7 @@ function loadUserInfo() {
   document.querySelectorAll('.nav-section').forEach(section => {
     section.hidden = [...section.querySelectorAll('.nav-item')].every(item => item.style.display === 'none');
   });
+  Tabbar.build();
 }
 
 // ── Branding del Sistema ──────────────────────────────────────────────────────
@@ -309,7 +312,7 @@ const Sidebar = {
     this.el.classList.toggle('open', open);
     this.sync();
     if (open) this.el.querySelector('.nav-item.active')?.focus();
-    else this.btn.focus();
+    else (this.mobile.matches ? document.getElementById('tabbarMore') : this.btn).focus();
   },
 
   sync() {
@@ -317,6 +320,7 @@ const Sidebar = {
     this.btn.setAttribute('aria-expanded', String(expanded));
     this.btn.title = expanded ? 'Contraer menú' : 'Abrir menú';
     this.btn.setAttribute('aria-label', this.btn.title);
+    document.getElementById('tabbarMore')?.setAttribute('aria-expanded', String(this.mobile.matches && expanded));
   },
 
   // Nombre de la sección al pasar por los iconos cuando el menú está plegado
@@ -338,6 +342,38 @@ const Sidebar = {
       item.addEventListener('blur', hide);
       item.addEventListener('click', hide);
     });
+  },
+};
+
+// ── Barra inferior del celular ────────────────────────────────────────────────
+const Tabbar = {
+  first: ['dashboard', 'attendance', 'employees', 'reports'],
+
+  build() {
+    this.el = document.getElementById('tabbar');
+    const visible = [...document.querySelectorAll('.sidebar .nav-item')].filter(item => item.style.display !== 'none');
+    const rank = item => { const i = this.first.indexOf(item.dataset.page); return i < 0 ? this.first.length : i; };
+    this.el.innerHTML = visible.sort((a, b) => rank(a) - rank(b)).slice(0, 4)
+      .map(item => `<a href="#${item.dataset.page}" data-page="${item.dataset.page}">${item.innerHTML}</a>`).join('')
+      + `<button type="button" id="tabbarMore" aria-controls="sidebar" aria-expanded="false">${UI.icon('<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>', 22)}<span>Más</span></button>`;
+    document.getElementById('tabbarMore').addEventListener('click', () => Sidebar.setOpen(true));
+
+    // Con el teclado abierto la barra quita espacio justo cuando más falta hace
+    const typing = e => Sidebar.mobile.matches && e.target.matches?.('textarea, input:not([type="checkbox"], [type="radio"], [type="date"], [type="time"], [type="color"], [type="file"], [readonly])');
+    document.addEventListener('focusin', e => this.el.classList.toggle('typing', !!typing(e)));
+    document.addEventListener('focusout', () => setTimeout(() => { if (!typing({ target: document.activeElement })) this.el.classList.remove('typing'); }, 120));
+  },
+
+  mark() {
+    const page = currentPage.split('/')[0];
+    let found = false;
+    this.el.querySelectorAll('a').forEach(a => {
+      const on = a.dataset.page === page;
+      found ||= on;
+      a.classList.toggle('active', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    document.getElementById('tabbarMore').classList.toggle('active', !found);
   },
 };
 

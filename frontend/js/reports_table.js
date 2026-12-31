@@ -10,6 +10,7 @@ const ReportsTable = {
 
   async loadReportTable(page = 1) {
     this.reportPage = page;
+    UI.syncFilters();
     const filterVal = document.getElementById('recFilterEntity')?.value || '';
     const repGranularity = document.getElementById('recGranularity').value;
     const { date_from, date_to } = ReportsPage.getDates('recDateRange');
@@ -59,17 +60,14 @@ const ReportsTable = {
         const dept = r.department && !['', '-'].includes(r.department.trim()) ? UI.esc(r.department) : '<span class="cell-muted">Sin departamento</span>';
         const person = `
           <td><div class="cell-person">${UI.avatar(r.employee_name, r.photo_path)}<span>${UI.esc(titleCase(r.employee_name))}</span></div></td>
-          <td><code>${UI.esc(r.employee_code)}</code></td>
-          <td>${dept}</td>`;
+          <td class="hide-mobile"><code>${UI.esc(r.employee_code)}</code></td>
+          <td class="hide-mobile">${dept}</td>`;
         const day = (value, options) => new Date(value + 'T00:00:00').toLocaleDateString('es', options);
 
         if (repGranularity === 'daily') {
           const d = UI.day(r, true);
           return `<tr>${person}
-            <td class="cell-date">${day(r.date, { day: '2-digit', month: 'short', year: 'numeric' })}</td>
-            <td>${UI.scheduleBadge(r.schedule_type)}</td>
-            <td>${d.entry}</td><td>${d.lunchOut}</td><td>${d.lunchIn}</td><td>${d.exit}</td>
-            <td>${d.status}</td>
+            ${UI.dayCells(r, d)}
           </tr>`;
         }
         return `<tr>${person}

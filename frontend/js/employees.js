@@ -5,7 +5,7 @@ const EmployeesPage = {
   filterDept: '', filterPosition: '', filterStatus: '', filterSchedule: '', filterScheduleType: '', filterPhoto: '',
   visibleColumns: { code: true, position: true, dept: true, schedule: true, device: true, creds: true, status: true, ...JSON.parse(localStorage.getItem('employees_columns') || '{}') },
   // En el celular la tabla no cabe: se empieza con las fichas
-  currentView: localStorage.getItem('employees_view') || (window.innerWidth <= 800 ? 'grid' : 'table'),
+  currentView: localStorage.getItem('employees_view') || 'table',
 
   columnNames: { code: 'Código', position: 'Cargo', dept: 'Departamento', schedule: 'Horario', device: 'Biométrico', creds: 'Rostro y tarjeta', status: 'Estado' },
 
@@ -19,21 +19,22 @@ const EmployeesPage = {
           <label for="empSearch">Empleado</label>
           <input type="text" id="empSearch" placeholder="Nombre o código" value="${UI.esc(this.search)}" />
         </div>
+        ${UI.filterSheet(`
         ${select('filterDept', 'Departamento', 'Todos')}
         ${select('filterStatus', 'Estado', 'Todos')}
-        <div class="filter-actions">
-          <button class="btn btn-secondary" id="btnMoreFilters" aria-expanded="false" onclick="UI.popover(this)">${Icons.filter()} Más filtros</button>
+        <div class="filter-more">
+          <button class="btn btn-secondary hide-mobile" id="btnMoreFilters" aria-expanded="false" onclick="UI.popover(this)">${Icons.filter()} Más filtros</button>
           <div class="popover filter-panel" hidden>
             ${select('filterPosition', 'Cargo', 'Todos')}
             ${select('filterSchedule', 'Horario', 'Todos')}
             ${select('filterScheduleType', 'Tipo de jornada', 'Todos')}
             ${select('filterPhoto', 'Foto', 'Todos')}
           </div>
-          <button class="btn btn-secondary" id="btnClearFilters" hidden>Limpiar</button>
-        </div>
+        </div>`, "document.getElementById('btnClearFilters').click()")}
+        <div class="filter-actions hide-mobile"><button class="btn btn-secondary" id="btnClearFilters" hidden>Limpiar</button></div>
         ${isAdmin ? `
           <div class="filter-end">
-            <button class="btn btn-secondary" id="btnMoreActions" aria-haspopup="menu" aria-expanded="false" onclick="EmployeesPage.moreActions(this)">Más acciones ${Icons.chevronDown()}</button>
+            <button class="btn btn-secondary" id="btnMoreActions" aria-haspopup="menu" aria-expanded="false" aria-label="Más acciones" onclick="EmployeesPage.moreActions(this)"><span class="only-mobile">${UI.icon(UI.dots, 20)}</span><span class="with-icon hide-mobile">Más acciones ${Icons.chevronDown()}</span></button>
             <button class="btn btn-primary" id="btnNewEmp" onclick="EmployeesPage.openForm()">${Icons.plus()} Nuevo empleado</button>
           </div>` : ''}
       </div>
@@ -48,7 +49,7 @@ const EmployeesPage = {
                 ${Object.entries(this.columnNames).map(([col, name]) => `<label class="choice"><input type="checkbox" ${this.visibleColumns[col] ? 'checked' : ''} onchange="EmployeesPage.toggleColumn('${col}', this.checked)"><span>${name}</span></label>`).join('')}
               </div>
             </div>
-            <div class="segmented" role="group" aria-label="Vista">
+            <div class="segmented hide-mobile" role="group" aria-label="Vista">
               <button type="button" id="btnViewTable" onclick="EmployeesPage.setView('table')">Tabla</button>
               <button type="button" id="btnViewGrid" onclick="EmployeesPage.setView('grid')">Fichas</button>
             </div>
@@ -132,6 +133,9 @@ const EmployeesPage = {
     ]);
   },
 
+  // En el celular la tabla no cabe: siempre fichas
+  view: () => Sidebar.mobile.matches ? 'grid' : EmployeesPage.currentView,
+
   setView(view) {
     this.currentView = view;
     localStorage.setItem('employees_view', view);
@@ -140,7 +144,7 @@ const EmployeesPage = {
   },
 
   updateView() {
-    const table = this.currentView === 'table';
+    const table = this.view() === 'table';
     document.getElementById('btnViewTable').setAttribute('aria-pressed', table);
     document.getElementById('btnViewGrid').setAttribute('aria-pressed', !table);
     document.getElementById('colSelectorContainer').hidden = !table;
@@ -163,6 +167,7 @@ const EmployeesPage = {
   },
 
   async loadTable() {
+    UI.syncFilters();
     // Se pide uno más para saber si hay otra página
     const params = new URLSearchParams({ skip: (this.page - 1) * this.limit, limit: this.limit + 1 });
     const filters = { search: this.search, department_id: this.filterDept, position_id: this.filterPosition, schedule_id: this.filterSchedule, shift_type: this.filterScheduleType, photo: this.filterPhoto, is_active: this.filterStatus };
@@ -192,7 +197,7 @@ const EmployeesPage = {
         ? UI.empty('Ningún empleado coincide con los filtros')
         : UI.empty('Aún no hay empleados', 'Crea el primero o tráelos del biométrico.');
     } else {
-      container.innerHTML = this.currentView === 'table' ? this.tableHtml() : `<div class="employee-grid">${this.items.map(e => this.cardHtml(e)).join('')}</div>`;
+      container.innerHTML = this.view() === 'table' ? this.tableHtml() : `<div class="employee-grid">${this.items.map(e => this.cardHtml(e)).join('')}</div>`;
     }
     this.onRowCheckboxChange();
     this.renderPagination();
@@ -201,7 +206,7 @@ const EmployeesPage = {
   // ── Partes comunes de la tabla y las fichas ────────────────────────────────
   photo: e => UI.avatar(e.full_name, e.photo_path),
 
-  checkbox: e => `<input type="checkbox" class="emp-checkbox" value="${e.id}" aria-label="Elegir a ${UI.esc(e.full_name)}" onchange="EmployeesPage.onRowCheckboxChange()">`,
+  checkbox: e => `<label class="check-hit"><input type="checkbox" class="emp-checkbox" value="${e.id}" aria-label="Elegir a ${UI.esc(e.full_name)}" onchange="EmployeesPage.onRowCheckboxChange()"></label>`,
 
   scheduleText(e) {
     if (!e.schedule) return '<span class="cell-muted">Sin horario</span>';
@@ -281,7 +286,7 @@ const EmployeesPage = {
         </header>
         <dl>
           <div><dt>Código</dt><dd><code class="copyable" title="Copiar código">${UI.esc(e.employee_code)}</code></dd></div>
-          <div><dt>Departamento</dt><dd>${UI.esc(e.department?.name || '—')}</dd></div>
+          <div><dt>Departamento</dt><dd>${UI.esc(e.department?.name || 'Sin departamento')}</dd></div>
           <div><dt>Horario</dt><dd>${this.scheduleText(e)}</dd></div>
         </dl>
         <footer>${this.status(e)}${this.credentials(e)}<span class="grow"></span>${this.syncText(e, isAdmin)}</footer>
@@ -320,6 +325,7 @@ const EmployeesPage = {
     if (!master) return;
     const n = this.getSelectedEmployeeIds().length, total = document.querySelectorAll('.emp-checkbox').length;
     document.getElementById('bulkActionsBar').hidden = !n;
+    document.getElementById('bulkActionsBar').dataset.count = n;
     document.getElementById('bulkCount').textContent = n ? `${n} ${n === 1 ? 'elegido' : 'elegidos'}` : 'Elegir todos';
     master.checked = n > 0 && n === total;
     master.indeterminate = n > 0 && n < total;
