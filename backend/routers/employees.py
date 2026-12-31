@@ -148,7 +148,7 @@ def delete_position(pos_id: int, db: Session = Depends(get_db), current_user=Dep
 @router.get("", response_model=list[EmployeeOut])
 def list_employees(
     search: Optional[str] = Query(None),
-    department_id: Optional[int] = Query(None),
+    department_id: Optional[str] = Query(None),
     position_id: Optional[int] = Query(None),
     schedule_id: Optional[str] = Query(None),
     shift_type: Optional[str] = Query(None),
@@ -171,8 +171,13 @@ def list_employees(
             Employee.last_name.ilike(like) |
             Employee.employee_code.ilike(like)
         )
-    if department_id:
-        q = q.filter(Employee.department_id == department_id)
+    if department_id == "none":
+        q = q.filter(Employee.department_id.is_(None))
+    elif department_id:
+        try:
+            q = q.filter(Employee.department_id == int(department_id))
+        except ValueError:
+            raise HTTPException(status_code=422, detail="El departamento no es válido")
     if position_id:
         q = q.filter(Employee.position_id == position_id)
     if schedule_id:
@@ -502,11 +507,11 @@ class FingerprintEnrollBody(BaseModel):
     device_id: Optional[int] = None
 
 
-def _on_other_devices(db: Session, main_id: int, action) -> tuple[list, list]:
-    """Repite una acción en los demás equipos activos. Devuelve (hechos, no hechos)."""
+def _on_other_devices(db: Session, main_id: int, emp: Employee, action) -> tuple[list, list]:
+    """Repite una acción en los demás equipos activos donde va esa persona. Devuelve (hechos, no hechos)."""
     done, failed = [], []
     for cfg in devices.active_devices(db):
-        if cfg.id == main_id:
+        if cfg.id == main_id or not devices.is_allowed(db, cfg, emp):
             continue
         try:
             with devices.connect(cfg) as client:
@@ -542,6 +547,9 @@ def enroll_fingerprint(
     if not cfg:
         raise HTTPException(status_code=503, detail="No hay configuración de dispositivo")
 
+    if devices.is_access(cfg):
+        raise HTTPException(status_code=400, detail="La huella se registra en un equipo de asistencia. Desde ahí se copia a las puertas donde tenga permiso.")
+
     with devices.connect(cfg) as client:
         if not client.check_online():
             raise HTTPException(status_code=503, detail=f"{devices.device_name(cfg)} está fuera de línea")
@@ -558,7 +566,7 @@ def enroll_fingerprint(
         devices.push_employee(db, client, other, emp)
         client.set_fingerprint(devices.device_code(emp), body.finger_id, capture["fingerData"])
 
-    copied, not_copied = _on_other_devices(db, cfg.id, copy)
+    copied, not_copied = _on_other_devices(db, cfg.id, emp, copy)
     log_action(
         db, current_user.id, "UPDATE", "Employee", str(emp.id),
         f"Huella enrolada (dedo {body.finger_id}) para {emp.employee_code} ({emp.full_name}) en {', '.join([devices.device_name(cfg)] + copied)}",
@@ -580,7 +588,7 @@ def delete_fingerprint(
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
 
-    done, failed = _on_other_devices(db, None, lambda client, _cfg: client.delete_fingerprint(devices.device_code(emp), finger_id))
+    done, failed = _on_other_devices(db, None, emp, lambda client, _cfg: client.delete_fingerprint(devices.device_code(emp), finger_id))
     if not done:
         raise HTTPException(status_code=502, detail="No se pudo eliminar la huella en ningún biométrico")
 
@@ -880,6 +888,7 @@ def get_employee_attendance_summary(
             "is_active": emp.is_active,
         },
         "devices": devices.employee_devices(db, emp.id),
+        "doors": devices.employee_doors(db, emp),
         "period": {
             "date_from": date_from.isoformat(),
             "date_to": today.isoformat(),

@@ -5,15 +5,16 @@ Las rutas aceptan `device_id`; sin él se usa el equipo principal.
 import ipaddress
 import threading
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user, check_permission, check_permission_or
 from backend.database import get_db
-from backend.models import AttendanceRecord, DeviceConfig, SyncLog
+from backend.models import AccessRecord, AttendanceRecord, DeviceAccessDepartment, DeviceAccessPerson, DeviceConfig, Employee, SyncLog
 from backend.schemas import DeviceConfigOut, DeviceConfigUpdate, DeviceStatusOut, SyncLogOut
 from backend.services import devices, scheduler as sched
 from backend.services.audit import log_action
@@ -44,13 +45,14 @@ def get_device_status(device_id: Optional[int] = None, db: Session = Depends(get
         id=cfg.id,
         name=devices.device_name(cfg),
         is_active=cfg.is_active is not False,
+        purpose=cfg.purpose,
         is_online=bool(cfg.is_online),
         ip_address=cfg.ip_address,
         last_check=cfg.last_check,
         last_successful_sync=cfg.last_successful_sync,
         total_events_synced=cfg.total_events_synced or 0,
         is_mock_mode=not cfg.is_online,
-        devices=[dict(id=d.id, name=devices.device_name(d), is_active=d.is_active is not False, is_online=bool(d.is_online))
+        devices=[dict(id=d.id, name=devices.device_name(d), is_active=d.is_active is not False, is_online=bool(d.is_online), purpose=d.purpose)
                  for d in devices.all_devices(db)],
     )
 
@@ -102,6 +104,7 @@ class DeviceConnection(BaseModel):
     port: int = Field(80, ge=1, le=65535)
     username: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=255)
+    purpose: Literal["attendance", "access"] = "attendance"
 
     @field_validator("ip_address")
     @classmethod
@@ -163,7 +166,7 @@ def add_device(data: DeviceCreate, db: Session = Depends(get_db), user=Depends(m
     db.commit()
     db.refresh(cfg)
     devices.register_present(db, cfg, report["matched_ids"])
-    log_action(db, user.id, "CREATE", "Device", str(cfg.id), f"Agregado {devices.device_name(cfg)} ({cfg.ip_address}), en pausa")
+    log_action(db, user.id, "CREATE", "Device", str(cfg.id), f"Agregado {devices.device_name(cfg)} ({cfg.ip_address}), en pausa" + (", solo acceso" if devices.is_access(cfg) else ""))
     return cfg
 
 
@@ -182,6 +185,8 @@ def activate_device(device_id: int, db: Session = Depends(get_db), user=Depends(
     cfg = _get(db, device_id)
     if cfg.is_active is not False:
         return {"ok": True, "message": "El equipo ya estaba activo"}
+    if devices.is_access(cfg) and not devices.allowed_ids(db, cfg):
+        raise HTTPException(status_code=409, detail="Primero elige quién entra por esta puerta.")
     report = _inspect(db, cfg)
     if report["conflicts"]:
         c = report["conflicts"][0]
@@ -201,14 +206,18 @@ def activate_device(device_id: int, db: Session = Depends(get_db), user=Depends(
     cfg.is_online = True
     db.commit()
     log_action(db, user.id, "UPDATE", "Device", str(cfg.id), f"{devices.device_name(cfg)} activado")
+    if devices.is_access(cfg):
+        # Retira a quien no tenga permiso y envía a quien falte
+        devices.start_job(cfg.id, None, _log_send(cfg, user.id))
     return {"ok": True, "message": "Equipo activado", "missing": report["missing"]}
 
 
 @router.post("/devices/{device_id}/pause")
 def pause_device(device_id: int, db: Session = Depends(get_db), user=Depends(manage)):
     cfg = _get(db, device_id)
-    if [d.id for d in devices.active_devices(db)] == [cfg.id]:
-        raise HTTPException(status_code=409, detail="Es el único equipo activo. Activa otro antes de pausarlo.")
+    others = [d for d in devices.active_devices(db) if d.id != cfg.id and not devices.is_access(d)]
+    if not devices.is_access(cfg) and not others:
+        raise HTTPException(status_code=409, detail="Es el único equipo de asistencia activo. Activa otro antes de pausarlo.")
     cfg.is_active = False
     db.commit()
     log_action(db, user.id, "UPDATE", "Device", str(cfg.id), f"{devices.device_name(cfg)} en pausa")
@@ -222,8 +231,8 @@ def delete_device(device_id: int, db: Session = Depends(get_db), user=Depends(ma
         raise HTTPException(status_code=409, detail="El equipo principal no se puede quitar")
     if cfg.is_active is not False:
         raise HTTPException(status_code=409, detail="Pausa el equipo antes de quitarlo")
-    if db.query(AttendanceRecord.id).filter(AttendanceRecord.device_id == cfg.id).first():
-        raise HTTPException(status_code=409, detail="Este equipo ya tiene marcas guardadas. Déjalo en pausa.")
+    if any(db.query(m.id).filter(m.device_id == cfg.id).first() for m in (AttendanceRecord, AccessRecord)):
+        raise HTTPException(status_code=409, detail="Este equipo ya tiene registros guardados. Déjalo en pausa.")
     if devices.job_status(cfg.id)["status"] == "running":
         raise HTTPException(status_code=409, detail="Hay un envío en curso en este equipo")
     name = devices.device_name(cfg)
@@ -232,17 +241,116 @@ def delete_device(device_id: int, db: Session = Depends(get_db), user=Depends(ma
     log_action(db, user.id, "DELETE", "Device", str(device_id), f"Quitado {name}")
 
 
+class UnknownUsers(BaseModel):
+    codes: List[str] = Field(min_length=1)
+
+
+@router.post("/devices/{device_id}/remove-unknown")
+def remove_unknown_users(device_id: int, data: UnknownUsers, db: Session = Depends(get_db), user=Depends(manage)):
+    """Borra de una puerta a usuarios que no existen en el sistema. Mientras estén en ella, pueden abrirla."""
+    cfg = _door(db, device_id)
+    codes = set(data.codes)
+    if db.query(Employee.id).filter(Employee.employee_code.in_(codes) | Employee.device_user_id.in_(codes)).first():
+        raise HTTPException(status_code=409, detail="Uno de esos números es de un empleado. Vuelve a revisar el equipo.")
+    removed = []
+    try:
+        with devices.connect(cfg) as client:
+            for code in sorted(codes):
+                client.delete_user(code)
+                removed.append(code)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Se borraron {len(removed)} de {len(codes)}: {e}")
+    finally:
+        if removed:
+            log_action(db, user.id, "DELETE", "Device", str(cfg.id), f"Usuarios que no están en el sistema, borrados de {devices.device_name(cfg)}: {', '.join(removed)}")
+    return {"ok": True, "removed": len(removed)}
+
+
+def _log_send(cfg: DeviceConfig, user_id: int):
+    """Anota en la auditoría el resultado de un envío."""
+    device_id, name = cfg.id, devices.device_name(cfg)
+
+    def on_finish(job_db, job):
+        removed = f", {job['removed']} retirados" if job["removed"] else ""
+        log_action(job_db, user_id, "SYNC", "Device", str(device_id),
+                   f"Envío a {name}: {job['users']} empleados, {job['photos']} fotos, {job['fingerprints']} huellas{removed} (Fallidos: {job['failed']})")
+    return on_finish
+
+
+# ── Quién entra por una puerta ────────────────────────────────────────────────
+
+class AccessRules(BaseModel):
+    department_ids: List[int] = []
+    allowed_ids: List[int] = []
+    blocked_ids: List[int] = []
+
+
+def _door(db: Session, device_id: int) -> DeviceConfig:
+    cfg = _get(db, device_id)
+    if not devices.is_access(cfg):
+        raise HTTPException(status_code=400, detail="Ese equipo es de asistencia: guarda a todo el personal")
+    return cfg
+
+
+def _access_result(db: Session, cfg: DeviceConfig, rules: dict) -> dict:
+    """Quién entra con esos permisos y qué cambia frente a los guardados."""
+    before, after = devices.allowed_ids(db, cfg), devices.allowed_ids(db, cfg, rules)
+    names = {e.id: e.full_name for e in db.query(Employee).filter(Employee.id.in_(before ^ after))}
+    return dict(
+        **rules, people=devices.access_people(db, cfg, rules),
+        added=sorted(names[i] for i in after - before), removed=sorted(names[i] for i in before - after),
+        to_withdraw=[e.full_name for e in devices.to_withdraw(db, cfg, rules)],
+    )
+
+
+@router.get("/devices/{device_id}/access")
+def get_access(device_id: int, db: Session = Depends(get_db), _=Depends(manage)):
+    cfg = _door(db, device_id)
+    return _access_result(db, cfg, devices.get_rules(db, cfg))
+
+
+@router.post("/devices/{device_id}/access/preview")
+def preview_access(device_id: int, data: AccessRules, db: Session = Depends(get_db), _=Depends(manage)):
+    """Muestra quién entraría, sin guardar."""
+    return _access_result(db, _door(db, device_id), data.model_dump())
+
+
+@router.put("/devices/{device_id}/access")
+def save_access(device_id: int, data: AccessRules, db: Session = Depends(get_db), user=Depends(manage)):
+    cfg = _door(db, device_id)
+    rules = {k: sorted(set(v)) for k, v in data.model_dump().items()}
+    if set(rules["allowed_ids"]) & set(rules["blocked_ids"]):
+        raise HTTPException(status_code=400, detail="Una persona no puede tener permiso y bloqueo a la vez")
+    active = cfg.is_active is not False
+    result = _access_result(db, cfg, rules)
+    if active and not result["people"]:
+        raise HTTPException(status_code=409, detail="Nadie podría entrar. Elige al menos un área o una persona, o pausa el equipo.")
+
+    db.query(DeviceAccessDepartment).filter_by(device_id=cfg.id).delete()
+    db.query(DeviceAccessPerson).filter_by(device_id=cfg.id).delete()
+    db.add_all(DeviceAccessDepartment(device_id=cfg.id, department_id=i) for i in rules["department_ids"])
+    db.add_all(DeviceAccessPerson(device_id=cfg.id, employee_id=i, allowed=ok)
+               for key, ok in (("allowed_ids", True), ("blocked_ids", False)) for i in rules[key])
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Un área o una persona ya no existe. Recarga la página.")
+
+    def names(found):
+        return ", ".join(found) if found else "nadie"
+    log_action(db, user.id, "UPDATE", "Device", str(cfg.id),
+               f"Permisos de {devices.device_name(cfg)}: {len(result['people'])} personas. Agregados: {names(result['added'])}. Retirados: {names(result['removed'])}")
+    if active and not devices.start_job(cfg.id, None, _log_send(cfg, user.id)):
+        devices.request_full_job(cfg.id)
+    return dict(result, applying=active)
+
+
 @router.post("/devices/{device_id}/send")
 def send_to_device(device_id: int, data: SendRequest, db: Session = Depends(get_db), user=Depends(manage)):
     """Envía en segundo plano solo lo que le falta al equipo: empleados, fotos y huellas."""
     cfg = _get(db, device_id)
-    name, user_id = devices.device_name(cfg), user.id
-
-    def on_finish(job_db, job):
-        log_action(job_db, user_id, "SYNC", "Device", str(device_id),
-                   f"Envío a {name}: {job['users']} empleados, {job['photos']} fotos, {job['fingerprints']} huellas (Fallidos: {job['failed']})")
-
-    if not devices.start_job(device_id, data.employee_ids, on_finish):
+    if not devices.start_job(device_id, data.employee_ids, _log_send(cfg, user.id)):
         raise HTTPException(status_code=409, detail="Ya hay un envío en curso en este equipo")
     return devices.job_status(device_id)
 

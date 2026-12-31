@@ -408,7 +408,10 @@ def _sync_device(device_id: int):
 
         _check_clock(client, name)
         devices.process_pending_deletions(db, client, cfg)
-        _sync_pending_employees_to_device(db, client, cfg)
+        if devices.is_access(cfg):
+            devices.enforce_access(db, client, cfg)
+        else:
+            _sync_pending_employees_to_device(db, client, cfg)
 
         now = get_local_now().replace(tzinfo=None)
         since = cfg.last_successful_sync or cfg.sync_from or now - timedelta(days=90)
@@ -434,7 +437,8 @@ def _sync_device(device_id: int):
         cfg.total_events_synced = (cfg.total_events_synced or 0) + new_count
         _finish_log(db, log, "success", fetched=fetched, new=new_count)
         logger.info(f"✅ Sync completado — {new_count} registros nuevos")
-        _notify_new_marks(new_count)
+        if not devices.is_access(cfg):
+            _notify_new_marks(new_count)
     except Exception as e:
         db.rollback()
         _finish_log(db, log, "error", error=str(e))
@@ -557,7 +561,8 @@ def _historic_device(device_id: int, start_date_str: str = None, end_date_str: s
         _finish_log(db, log, "success", fetched=total_downloaded, new=total_inserted, is_mock=False)
         logger.info(f"✅ Sync Histórico completado — {total_inserted} registros insertados")
 
-        _notify_new_marks(total_inserted)
+        if not devices.is_access(cfg):
+            _notify_new_marks(total_inserted)
 
     except Exception as e:
         db.rollback()
@@ -569,8 +574,45 @@ def _historic_device(device_id: int, start_date_str: str = None, end_date_str: s
         db.close()
 
 
+# Lecturas aceptadas según los códigos de Hikvision (tarjeta, huella, rostro, número y sus combinaciones).
+# Las rechazadas también pueden traer el número de la persona, por ejemplo la 104: no se comprobó que fuera un rostro real.
+ACCESS_GRANTED = {1, 2, 38, 40, 43, 46, 54, 57, 60, 63, 66, 69, 72, 75, 77, 101}
+
+
+def _process_access(db: Session, raw_events: list[dict], cfg) -> int:
+    """Guarda quién abrió la puerta. No crea marcas de asistencia, tardanzas ni avisos."""
+    from backend.models import AccessRecord
+    found = {}
+    for event in raw_events:
+        code, when = event.get("employeeNoString") or event.get("employeeNo"), _event_local_time(event)
+        serial = event.get("serialNo") or event.get("eventId")
+        if code and when and serial and event.get("minor", 75) in ACCESS_GRANTED:
+            found[f"d{cfg.id}_{serial}_{event['time']}"] = (str(code), when, event)
+    if not found:
+        return 0
+    ids, codes = list(found), {code for code, _, _ in found.values()}
+    known = {i for n in range(0, len(ids), 500) for (i,) in db.query(AccessRecord.device_event_id).filter(AccessRecord.device_event_id.in_(ids[n:n + 500]))}
+    people = {}
+    for emp in db.query(Employee).filter(Employee.device_user_id.in_(codes) | Employee.employee_code.in_(codes)):
+        people.update({str(c): emp for c in (emp.employee_code, emp.device_user_id) if c})
+    new = 0
+    for event_id, (code, when, event) in found.items():
+        if event_id in known:
+            continue
+        emp, minor = people.get(code), event.get("minor", 75)
+        method = "card" if minor in (1, 2) else "fingerprint" if minor == 38 else "face" if minor == 75 else event.get("currentVerifyMode")
+        db.add(AccessRecord(
+            device_id=cfg.id, employee_id=emp.id if emp else None, device_event_id=event_id, device_user_id=code,
+            person_name=emp.full_name if emp else event.get("name"), event_time=when, auth_method=str(method or "")[:30] or None))
+        new += 1
+    db.commit()
+    return new
+
+
 def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
     """Procesa la lista de eventos y los inserta en BD. Retorna cantidad de nuevos."""
+    if cfg and devices.is_access(cfg):
+        return _process_access(db, raw_events, cfg)
     from sqlalchemy.orm import joinedload
     
     # Dos equipos pueden repetir número y hora: el identificador lleva el equipo. El principal

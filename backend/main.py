@@ -17,7 +17,7 @@ from backend.database import init_db, get_db
 
 templates = Jinja2Templates(directory=str(FRONTEND_DIR / "templates"))
 from backend.services.scheduler import start_scheduler, stop_scheduler
-from backend.routers import auth, employees, attendance, device, dashboard, reports, schedules, settings, daily_schedules, holidays, leaves, audit, backup
+from backend.routers import auth, employees, attendance, access, device, dashboard, reports, schedules, settings, daily_schedules, holidays, leaves, audit, backup
 
 
 logging.basicConfig(
@@ -67,6 +67,7 @@ app.include_router(employees.router)
 app.include_router(schedules.router)
 app.include_router(attendance.router)
 app.include_router(device.router)
+app.include_router(access.router)
 app.include_router(dashboard.router)
 app.include_router(reports.router)
 app.include_router(settings.router)

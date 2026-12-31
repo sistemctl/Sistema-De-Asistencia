@@ -1,7 +1,7 @@
 import logging
 from datetime import timedelta
 from sqlalchemy.orm import Session
-from backend.models import SystemConfig, AttendanceRecord, SyncLog, AuditLog
+from backend.models import AccessRecord, SystemConfig, AttendanceRecord, SyncLog, AuditLog
 from backend.utils import get_local_now
 
 logger = logging.getLogger(__name__)
@@ -27,6 +27,7 @@ def cleanup_old_data(db: Session, config: SystemConfig):
                 AttendanceRecord.event_time < cutoff_date
             ).delete(synchronize_session=False)
             stats["attendance"] = deleted
+            stats["access"] = db.query(AccessRecord).filter(AccessRecord.event_time < cutoff_date).delete(synchronize_session=False)
             
         # 2. Logs de Sincronización
         if config.cleanup_sync_enabled and config.retention_sync_logs_days > 0:

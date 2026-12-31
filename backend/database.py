@@ -40,6 +40,8 @@ def init_db():
     _apply_database_migrations()
     from migrations.migration_multi_device import run_migration
     run_migration(engine)
+    from migrations.migration_access_devices import run_migration as run_access_migration
+    run_access_migration(engine)
     _seed_initial_data()
 
 

@@ -301,8 +301,162 @@ ok("al reactivarlo se pone al día sin duplicar marcas", "EnPausa" in two.users[
 status = api.get("/api/device/status").json()
 ok("el estado lista los dos equipos", len(status["devices"]) == 2 and status["id"] == 1, status)
 ok("el historial se separa por equipo", {x["device_id"] for x in api.get(f"/api/device/logs?device_id={ID2}").json()} == {ID2})
+# ── Terminal de solo acceso ───────────────────────────────────────────────────
+from migrations.migration_access_devices import run_migration as run_access  # noqa: E402
+
+
+def settle(device_id):
+    """Espera a que terminen los envíos en segundo plano."""
+    for _ in range(200):
+        if devices.job_status(device_id)["status"] != "running":
+            time.sleep(0.05)
+            if devices.job_status(device_id)["status"] != "running":
+                return
+        time.sleep(0.05)
+
+
+def codes_in(fake):
+    return set(fake.users)
+
+
+uci, ward = M.Department(name="UCI"), M.Department(name="Urgencias")
+db.add_all([uci, ward])
+db.commit()
+UCI, WARD = uci.id, ward.id
+api.put("/api/employees/bulk-update", json=dict(employee_ids=[1, 2], department_id=UCI))
+api.put("/api/employees/3", json=dict(department_id=WARD))
+NEW = db.query(M.Employee.id).filter_by(employee_code="1005").scalar()
+ok("repetir la migración de accesos no hace nada", run_access(D.engine) == [])
+ok("los equipos existentes siguen siendo de asistencia", {d["purpose"] for d in api.get("/api/device/devices").json()} == {"attendance"})
+ok("filtro de empleados sin área", [e["employee_code"] for e in api.get("/api/employees?department_id=none").json()] == ["1005"])
+
+door = Fake()
+door.users = {"1003": dict(name="Nombre3 Prueba"), "777": dict(name="Visitante")}
+r = api.post("/api/device/devices", json=dict(ip_address="127.0.0.1", port=door.port, username="x", password="x", name="UCI", purpose="access"))
+ok("se agrega como solo acceso, en pausa", r.status_code == 201 and (r.json()["purpose"], r.json()["is_active"]) == ("access", False), r.text)
+DOOR = r.json()["id"]
+url = f"/api/device/devices/{DOOR}"
+ok("sin nadie autorizado no se activa", api.post(f"{url}/activate").status_code == 409)
+r = api.post(f"{url}/access/preview", json=dict(department_ids=[UCI], allowed_ids=[NEW], blocked_ids=[2])).json()
+ok("vista previa: área, permiso y bloqueo", [(p["code"], p["reason"]) for p in r["people"]] == [("1001", "Por su área"), ("1005", "Permiso individual")] and r["to_withdraw"] == ["Nombre3 Prueba"], r)
+ok("la vista previa no guarda", api.get(f"{url}/access").json()["people"] == [])
+ok("permiso y bloqueo a la vez se rechaza", api.put(f"{url}/access", json=dict(allowed_ids=[1], blocked_ids=[1])).status_code == 400)
+ok("un equipo de asistencia no admite permisos", api.put("/api/device/devices/1/access", json=dict(department_ids=[UCI])).status_code == 400)
+api.put(f"{url}/access", json=dict(department_ids=[UCI], blocked_ids=[2]))
+ok("en pausa guardar no toca la terminal", codes_in(door) == {"1003", "777"})
+api.post(f"{url}/send", json=dict(employee_ids=[1]))
+settle(DOOR)
+ok("probar con una persona envía solo a esa, con su huella", codes_in(door) == {"1003", "777", "1001"} and door.fps.get("1001") == {2: "HUELLA"}, (door.users, door.fps))
+api.post(f"{url}/send", json=dict(employee_ids=[2]))
+settle(DOOR)
+ok("a un bloqueado no se le envía ni a mano", "1002" not in door.users and api.get(f"{url}/send").json()["status"] == "error", devices.job_status(DOOR))
+r = api.post(f"{url}/review").json()
+ok("la revisión avisa quién sobra", (r["extra"], [u["code"] for u in r["unknown"]], r["employees"]) == (1, ["777"], 1), r)
+ok("borrar desconocidos no acepta a un empleado", api.post(f"{url}/remove-unknown", json=dict(codes=["1001"])).status_code == 409 and "1001" in door.users)
+ok("borrar desconocidos no aplica a asistencia", api.post("/api/device/devices/1/remove-unknown", json=dict(codes=["777"])).status_code == 400)
+api.post(f"{url}/remove-unknown", json=dict(codes=["777"]))
+r = api.post(f"{url}/activate")
+settle(DOOR)
+ok("al activar quedan solo los autorizados", r.status_code == 200 and codes_in(door) == {"1001"}, (r.text, door.users))
+full = ({"1001", "1002", "1003", "1005"},) * 2
+ok("los de asistencia conservan a todo el personal", (codes_in(one), codes_in(two)) == full, (one.users, two.users))
+
+# Un no autorizado nunca llega, por ningún camino
+from io import BytesIO  # noqa: E402
+
+from PIL import Image  # noqa: E402
+
+image = BytesIO()
+Image.new("RGB", (300, 300), "white").save(image, "JPEG")
+import backend.routers.employees as routes  # noqa: E402
+
+routes.UPLOADS_DIR = photo
+r = api.post("/api/employees", json=dict(employee_code="1006", first_name="Ajena", last_name="Persona", department_id=WARD))
+OTHER = r.json()["id"]
+api.put(f"/api/employees/{OTHER}", json=dict(last_name="Editada"))
+rp = api.post(f"/api/employees/{OTHER}/photo", files=dict(file=("a.jpg", image.getvalue(), "image/jpeg")))
+api.post(f"/api/employees/{OTHER}/sync-to-device")
+api.post("/api/employees/bulk-sync", json=dict(employee_ids=[OTHER, 3]))
+api.post("/api/employees/export-all-to-device")
+rf = api.post(f"/api/employees/{OTHER}/fingerprint/enroll", json=dict(finger_id=1)).json()
+api.post(f"{url}/send", json={})
+settle(DOOR)
+S.sync_job()
+settle(DOOR)
+ok("un no autorizado nunca llega a la puerta", codes_in(door) == {"1001"} and door.faces <= {"1001"} and set(door.fps) == {"1001"} and rp.status_code == 200 and "UCI" not in rf["copied"], (door.users, door.faces, door.fps, rp.text, rf))
+ok("pero sí a los de asistencia", "1006" in one.users and "1006" in two.users)
+ok("la huella no se registra en una puerta", api.post("/api/employees/1/fingerprint/enroll", json=dict(finger_id=1, device_id=DOOR)).status_code == 400)
+
+# Los cambios se aplican solos
+api.put(f"/api/employees/{OTHER}", json=dict(department_id=UCI))
+settle(DOOR)
+ok("cambiar al área autorizada da acceso, con rostro y huella", "1006" in door.users and "1006" in door.faces and door.fps.get("1006") == {1: "NUEVA"}, (door.users, door.faces, door.fps))
+r = api.get(f"/api/employees/{OTHER}/attendance-summary").json()
+ok("la ficha dice a qué puertas entra y separa los equipos", [(d["name"], d["allowed"], d["reason"]) for d in r["doors"]] == [("UCI", True, "Por su área")] and len(r["devices"]) == 2, r)
+api.put(f"/api/employees/{OTHER}", json=dict(department_id=WARD))
+ok("cambiar de área la retira solo de la puerta", "1006" not in door.users and "1006" in one.users and "1006" in two.users)
+api.put(f"{url}/access", json=dict(department_ids=[UCI], allowed_ids=[OTHER]))
+settle(DOOR)
+ok("guardar permisos agrega y quita el bloqueo", codes_in(door) == {"1001", "1002", "1006"}, door.users)
+ok("nadie autorizado en una puerta activa se rechaza", api.put(f"{url}/access", json={}).status_code == 409 and codes_in(door) == {"1001", "1002", "1006"})
+api.put(f"/api/employees/{OTHER}", json=dict(is_active=False))
+ok("desactivar retira de la puerta aunque tenga permiso individual", "1006" not in door.users)
+api.put(f"/api/employees/{OTHER}", json=dict(is_active=True))
+settle(DOOR)
+ok("reactivar devuelve el acceso", "1006" in door.users)
+
+# Con la terminal apagada
+door.online = False
+api.put(f"{url}/access", json=dict(department_ids=[UCI], blocked_ids=[1]))
+settle(DOOR)
+api.put("/api/employees/2", json=dict(department_id=WARD))
+r = api.get(f"{url}/access").json()
+ok("apagada: avisa quién todavía puede entrar", set(r["to_withdraw"]) == {"Nombre1 EnPausa", "Nombre2 Prueba", "Ajena Editada"}, r)
+api.delete(f"/api/employees/{OTHER}")
+door.online = True
+S.sync_job()
+settle(DOOR)
+ok("al volver se retira a todos los pendientes", codes_in(door) == set(), door.users)
+api.put("/api/employees/2", json=dict(department_id=UCI))
+settle(DOOR)
+ok("y sigue recibiendo a los autorizados", codes_in(door) == {"1002"}, door.users)
+db.query(M.Employee).filter_by(id=3).update(dict(department_id=UCI))
+db.commit()
+S.sync_job()
+settle(DOOR)
+ok("un cambio hecho por otra vía se corrige en la sincronización", codes_in(door) == {"1002", "1003"}, door.users)
+
+# Lecturas: historial aparte
+total, alerts = marks().count(), []
+S.notify_attendance_alert = lambda *a, **k: alerts.append(a)
+S._notify_new_marks = lambda n: alerts.append(n) if n else None
+day = lambda: json.dumps(process_daily_attendance_bulk(D.SessionLocal(), TODAY.date()), default=str)  # noqa: E731
+before = day()
+for n, (code, minor) in enumerate([("1002", 75), ("1003", 38), ("1002", 104), ("1002", 76), ("888", 1)]):
+    door.mark(50 + n, TODAY + timedelta(minutes=5, seconds=n), code)
+    next(e for e in door.events if e["serialNo"] == 50 + n)["minor"] = minor
+S.sync_job()
+S.sync_job()
+S.sync_historic_job(str(TODAY.date()), str((TODAY + timedelta(days=1)).date()), DOOR)
+r = api.get("/api/access").json()
+ok("guarda solo las lecturas aceptadas, sin duplicar", (r["total"], [(i["code"], i["auth_method"], i["door"]) for i in r["items"]]) == (3, [("888", "card", "UCI"), ("1003", "fingerprint", "UCI"), ("1002", "face", "UCI")]), r)
+ok("no crea marcas ni cambia la asistencia ni avisa", marks().count() == total and day() == before and not alerts, (marks().count() - total, alerts))
+ok("filtros del historial", (api.get("/api/access?search=nombre3").json()["total"], api.get(f"/api/access?department_id={UCI}").json()["total"], api.get(f"/api/access?date_to={TODAY.date() - timedelta(days=2)}").json()["total"]) == (1, 2, 0))
+from openpyxl import load_workbook  # noqa: E402
+
+rows = list(load_workbook(BytesIO(api.get("/api/access/excel").content)).active.values)
+ok("exporta a Excel", len(rows) == 4 and rows[0][0] == "Fecha" and rows[2][2:4] == ("1003", "Nombre3 Prueba"), rows)
+api.delete("/api/employees/3")
+ok("eliminar al empleado conserva su nombre en el historial", "1003" not in door.users and any("Nombre3" in (i["name"] or "") for i in api.get("/api/access").json()["items"]))
+ok("no se puede pausar la última de asistencia aunque quede una puerta", api.post(f"/api/device/devices/{ID2}/pause").status_code == 200 and api.post("/api/device/devices/1/pause").status_code == 409)
+ok("una puerta sí se puede pausar", api.post(f"{url}/pause").status_code == 200)
+api.put("/api/employees/2", json=dict(department_id=WARD))
+ok("en pausa queda pendiente de quitar", "1002" in door.users and api.get(f"{url}/access").json()["to_withdraw"] == ["Nombre2 Prueba"])
+ok("con accesos guardados no se quita", api.delete(url).status_code == 409)
+ok("los permisos quedan en auditoría", D.SessionLocal().query(M.AuditLog).filter(M.AuditLog.details.like("Permisos de UCI%")).count() >= 3)
+
 app.dependency_overrides[get_current_user] = lambda: M.User(id=9, username="otro", role="hr_admin", is_active=True)
-ok("sin permiso: 403", {api.get("/api/device/devices").status_code, api.post("/api/device/devices", json=conn).status_code, api.post("/api/device/open-door").status_code} == {403})
+ok("sin permiso: 403", {api.get("/api/device/devices").status_code, api.post("/api/device/devices", json=conn).status_code, api.post("/api/device/open-door").status_code, api.get("/api/access").status_code, api.get(f"{url}/access").status_code, api.put(f"{url}/access", json={}).status_code} == {403})
 
 print(f"FALLAS: {failures}")
 folder.cleanup()

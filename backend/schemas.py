@@ -330,6 +330,7 @@ class DeviceConfigUpdate(BaseModel):
 class DeviceConfigOut(BaseModel):
     id: int
     name: Optional[str] = None
+    purpose: str = "attendance"
     is_active: Optional[bool] = True
     sync_from: Optional[datetime] = None
     ip_address: str
@@ -358,6 +359,7 @@ class DeviceStatusOut(BaseModel):
     id: Optional[int] = None
     name: Optional[str] = None
     is_active: bool = True
+    purpose: str = "attendance"
     devices: List[dict] = []
 
 

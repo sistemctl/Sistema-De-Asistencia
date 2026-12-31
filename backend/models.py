@@ -152,6 +152,7 @@ class DeviceConfig(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(80), nullable=True)
+    purpose = Column(String(20), default="attendance", server_default="attendance", nullable=False)  # attendance | access (solo abre la puerta)
     is_active = Column(Boolean, default=True)             # En pausa: no descarga marcas ni recibe cambios
     sync_from = Column(DateTime, nullable=True)           # No traer marcas anteriores a esta fecha
     ip_address = Column(String(50), default="192.168.4.137")
@@ -190,6 +191,44 @@ class DevicePendingDeletion(Base):
     id = Column(Integer, primary_key=True)
     device_id = Column(Integer, ForeignKey("device_config.id", ondelete="CASCADE"), nullable=False, index=True)
     device_user_id = Column(String(50), nullable=False)
+    created_at = Column(DateTime, default=datetime.now)
+
+
+class DeviceAccessDepartment(Base):
+    """Áreas que pueden entrar por una terminal de solo acceso."""
+    __tablename__ = "device_access_departments"
+
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("device_config.id", ondelete="CASCADE"), nullable=False, index=True)
+    department_id = Column(Integer, ForeignKey("departments.id", ondelete="CASCADE"), nullable=False)
+
+    __table_args__ = (UniqueConstraint("device_id", "department_id", name="uq_device_department"),)
+
+
+class DeviceAccessPerson(Base):
+    """Excepciones por persona en una terminal de solo acceso. El bloqueo gana siempre."""
+    __tablename__ = "device_access_people"
+
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("device_config.id", ondelete="CASCADE"), nullable=False, index=True)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
+    allowed = Column(Boolean, nullable=False)
+
+    __table_args__ = (UniqueConstraint("device_id", "employee_id", name="uq_device_access_person"),)
+
+
+class AccessRecord(Base):
+    """Aperturas de puerta. No cuentan para la asistencia y se conservan aunque se elimine al empleado."""
+    __tablename__ = "access_records"
+
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("device_config.id", ondelete="SET NULL"), nullable=True, index=True)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True, index=True)
+    device_event_id = Column(String(100), nullable=False, unique=True)
+    device_user_id = Column(String(50), nullable=True)
+    person_name = Column(String(200), nullable=True)
+    event_time = Column(DateTime, nullable=False, index=True)
+    auth_method = Column(String(30), nullable=True)
     created_at = Column(DateTime, default=datetime.now)
 
 
