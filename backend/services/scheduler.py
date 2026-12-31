@@ -739,6 +739,10 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
             hour = event_time.hour
             event_type = "entry" if 5 <= hour < 13 else "exit"
 
+        # La jornada flexible no tiene hora fija de llegada: nunca es tardanza
+        if employee.schedule and employee.schedule.shift_type == "flexible":
+            is_late = False
+
         raw_verify_mode = event.get("currentVerifyMode")
         auth_method = raw_verify_mode
         if raw_verify_mode:

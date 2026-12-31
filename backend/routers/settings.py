@@ -268,7 +268,8 @@ def get_settings(db: Session = Depends(get_db), _=Depends(get_current_user)):
         "smtp_host": config.smtp_host,
         "smtp_port": config.smtp_port,
         "smtp_username": config.smtp_username,
-        "smtp_password": config.smtp_password,
+        # Nunca se envía la contraseña real: solo si está configurada
+        "smtp_password": "••••••••" if config.smtp_password else "",
         "smtp_use_tls": config.smtp_use_tls,
         "email_notifications_enabled": config.email_notifications_enabled,
         "email_alerts_recipients": config.email_alerts_recipients,

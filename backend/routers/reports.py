@@ -27,6 +27,13 @@ import threading
 report_tasks = {}
 
 
+def _is_expected_day(s: dict) -> bool:
+    """Día en que se esperaba al empleado: sin festivo, descanso, licencia ni ausencia justificada."""
+    if s.get("is_holiday", False) or s.get("is_off", False) or s.get("leave_type") is not None:
+        return False
+    return s.get("is_present", False) or s.get("justification") is None
+
+
 @router.get("/report")
 def get_attendance_report(
     employee_id: Optional[int] = Query(None),
@@ -443,10 +450,11 @@ def get_analytics(
             }
         
         # Días laborables esperados (excluyendo festivos, días libres, licencias y ausencias justificadas)
-        expected_days = sum(1 for s in results if not s.get("is_holiday", False) and not s.get("is_off", False) and s.get("leave_type") is None and not (not s.get("is_present", False) and s.get("justification") is not None))
+        expected = [s for s in results if _is_expected_day(s)]
+        expected_days = len(expected)
         
-        # Días asistidos a tiempo
-        ontime_count = sum(1 for s in results if s.get("is_present", False) and not s.get("is_late", False))
+        # Días laborables asistidos a tiempo (no suma a quien trabajó en descanso o festivo)
+        ontime_count = sum(1 for s in expected if s.get("is_present", False) and not s.get("is_late", False))
         
         # Definir variables de conteo y listas filtradas
         present_sums = [r for r in results if r.get("is_present", False)]
@@ -613,10 +621,11 @@ def get_analytics_batch(
                 "critical": "Ninguno"
             }
         # Días laborables esperados (excluyendo festivos, días libres, licencias y ausencias justificadas)
-        expected_days = sum(1 for s in results if not s.get("is_holiday", False) and not s.get("is_off", False) and s.get("leave_type") is None and not (not s.get("is_present", False) and s.get("justification") is not None))
+        expected = [s for s in results if _is_expected_day(s)]
+        expected_days = len(expected)
         
-        # Días asistidos a tiempo
-        ontime_count = sum(1 for s in results if s.get("is_present", False) and not s.get("is_late", False))
+        # Días laborables asistidos a tiempo (no suma a quien trabajó en descanso o festivo)
+        ontime_count = sum(1 for s in expected if s.get("is_present", False) and not s.get("is_late", False))
         
         present_sums = [r for r in results if r.get("is_present", False)]
         late_count = sum(1 for r in present_sums if r.get("is_late", False))

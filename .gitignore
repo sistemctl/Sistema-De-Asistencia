@@ -31,3 +31,6 @@ scratch/
 *.xlsx
 *.pdf
 
+
+# Copias de seguridad y listas para deshacer correcciones
+backups/

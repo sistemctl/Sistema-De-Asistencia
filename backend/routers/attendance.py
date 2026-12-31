@@ -57,7 +57,8 @@ def create_manual_punch(
         tolerance = sys_config.entry_tolerance_minutes if (sys_config and tolerance_enable) else 0
         
         # We can calculate is_late based on employee base schedule
-        if emp.schedule:
+        # (la jornada flexible no tiene hora fija de llegada: nunca es tardanza)
+        if emp.schedule and emp.schedule.shift_type != "flexible":
             sched = emp.schedule
             is_flexible_sched = False
             if flexible_shift_enable:
