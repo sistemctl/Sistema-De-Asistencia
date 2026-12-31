@@ -49,6 +49,12 @@ def device_name(cfg: DeviceConfig) -> str:
     return cfg.name or f"Biométrico {cfg.id}"
 
 
+def names_if_several(db: Session) -> dict:
+    """Nombre de cada equipo para mostrarlo en las marcas; vacío si solo hay uno."""
+    found = all_devices(db)
+    return {d.id: device_name(d) for d in found} if len(found) > 1 else {}
+
+
 @contextmanager
 def connect(cfg):
     client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)

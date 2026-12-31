@@ -126,6 +126,36 @@ def _details(kind):
     return base
 
 
+def _device(i, name, ip, active, synced=True):
+    return dict(id=i, name=name, ip_address=ip, port=80, username="demo", sync_interval_minutes=5, automatic_sync_enabled=True,
+                is_active=active, sync_from=None, is_online=True, last_check=NOW.isoformat(), last_successful_sync=NOW.isoformat() if synced else None,
+                total_events_synced=48210 if synced else 0, entry_tolerance_minutes=10, exit_tolerance_minutes=10)
+
+
+DEVICES = [_device(1, "Entrada principal", "192.0.2.10", True)]
+SEND = {}
+
+
+def _send_state():
+    """Envío ficticio: avanza con el tiempo, 20 personas por segundo."""
+    if not SEND:
+        return dict(status="idle")
+    total = SEND["total"]
+    done = min(total, int((datetime.now() - SEND["start"]).total_seconds() * 20))
+    if SEND.get("stop") is not None:
+        done = min(done, SEND["stop"])
+    status = "done" if done == total else "stopped" if SEND.get("stop") is not None else "running"
+    failed = int(total > 1 and done > 20)
+    return dict(status=status, step="Enviando…" if status == "running" else "", total=total, done=done, users=0, photos=min(done, 6), failed=failed,
+                fingerprints=max(0, done - 6) if total > 1 else done,
+                errors=["Bruno Muestra Demo: El dispositivo rechazó la foto: el rostro es demasiado pequeño"] if failed else [])
+
+
+REPORT = dict(model="DS-DEMO-02", firmware="V0.0.0", serial="DEMO-0002", capacity=1000, users=361, faces=343, fingerprints=0,
+              clock="2015-01-01T06:53:33+08:00", clock_ok=False, matched=360, conflicts=[], unknown=[dict(code="900001", name="Visitante Demo")],
+              missing=0, missing_faces=6, employees=346)
+
+
 def get(path, q):
     if path == "/api/settings/public" or path == "/api/settings":
         return SETTINGS
@@ -133,14 +163,16 @@ def get(path, q):
         return USERS
     if path == "/api/auth/me":
         return USERS[0]
+    device = next((d for d in DEVICES if str(d["id"]) == q.get("device_id")), DEVICES[0])
     if path == "/api/device/status":
-        return dict(is_online=True, ip_address="192.0.2.10", last_check=NOW.isoformat(), last_successful_sync=NOW.isoformat(),
-                    total_events_synced=48210, is_mock_mode=False,
-                    device_info=dict(deviceName="Terminal de prueba", model="DS-K1T323MBWX", serialNumber="DEMO-0001", firmwareVersion="V0.0.0"))
+        return dict(**{k: device[k] for k in ("id", "name", "is_active", "is_online", "ip_address", "last_check", "last_successful_sync", "total_events_synced")},
+                    is_mock_mode=False, devices=[{k: d[k] for k in ("id", "name", "is_active", "is_online")} for d in DEVICES])
     if path == "/api/device/config":
-        return dict(id=1, ip_address="192.0.2.10", port=80, username="demo", sync_interval_minutes=5, automatic_sync_enabled=True,
-                    is_online=True, last_check=NOW.isoformat(), last_successful_sync=NOW.isoformat(), total_events_synced=48210,
-                    entry_tolerance_minutes=10, exit_tolerance_minutes=10)
+        return device
+    if path == "/api/device/devices":
+        return DEVICES
+    if path.startswith("/api/device/devices/") and path.endswith("/send"):
+        return _send_state()
     if path == "/api/device/security":
         return dict(mode="faceOrCard", voice_prompt=True, volume=50, offline=False)
     if path == "/api/device/logs":
@@ -177,6 +209,7 @@ def get(path, q):
         if emp and path.endswith("/attendance-summary"):
             return dict(employee=dict(id=emp["id"], employee_code=emp["employee_code"], full_name=emp["full_name"], department=emp["department"]["name"],
                                       position=emp["position"]["name"], schedule=(emp["schedule"] or {}).get("name", "Sin horario"), photo_path=None, is_active=emp["is_active"]),
+                        devices=[dict(id=d["id"], name=d["name"], is_active=d["is_active"], synced=True, error=None) for d in DEVICES],
                         period=dict(date_from=(TODAY - timedelta(days=29)).isoformat(), date_to=TODAY.isoformat()),
                         stats=dict(total_days=30, days_present=22, days_absent=8, days_late=3, attendance_rate=73.3, total_hours_worked=187.0, avg_hours_per_day=8.5),
                         recent_records=[dict(event_time=(NOW - timedelta(hours=6 * i)).isoformat(), event_type="exit" if i % 2 else "entry",
@@ -223,4 +256,27 @@ def get(path, q):
 def write(method, path, body):
     if path == "/api/auth/login":
         return dict(access_token="demo", token_type="bearer", user=USERS[0])
+    data = json.loads(body) if body[:1] == b"{" else {}
+    parts = path.split("/")
+    if path.startswith("/api/device/devices/") and path.endswith(("/inspect", "/review")):
+        return REPORT
+    if path == "/api/device/devices":
+        DEVICES.append(_device(max(d["id"] for d in DEVICES) + 1, data["name"], data["ip_address"], False, synced=False))
+        SEND.clear()
+        return DEVICES[-1]
+    if path.startswith("/api/device/devices/"):
+        device = next(d for d in DEVICES if str(d["id"]) == parts[4])
+        if method == "DELETE":
+            DEVICES.remove(device)
+        elif path.endswith("/stop"):
+            SEND["stop"] = _send_state()["done"]
+        elif path.endswith("/send"):
+            SEND.clear()
+            SEND.update(start=datetime.now(), total=len(data.get("employee_ids") or range(106)))
+        else:
+            device["is_active"] = path.endswith("/activate")
+            device["last_successful_sync"] = device["last_successful_sync"] or NOW.isoformat()
+        return dict(ok=True, missing=0)
+    if path == "/api/device/config" and method == "PUT":
+        return dict(status="ok")
     return dict(status="ok", message="Respuesta ficticia", id=1)

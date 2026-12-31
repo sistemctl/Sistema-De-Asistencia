@@ -576,6 +576,7 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
     # Dos equipos pueden repetir número y hora: el identificador lleva el equipo. El principal
     # conserva el formato original para reconocer las marcas que ya están guardadas.
     main_device = devices.get_device(db)
+    device_names = devices.names_if_several(db)
     prefix = f"d{cfg.id}_" if cfg and main_device and cfg.id != main_device.id else ""
 
     # 1. Pre-filter raw_events and get event_ids & device_uids
@@ -814,6 +815,7 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
             "timestamp": event_time.strftime('%H:%M:%S'),
             "event_type": event_type,
             "is_late": is_late,
+            "device_name": device_names.get(cfg.id) if cfg else None,
             "department": employee.department.name if employee.department else "N/A"
         })
         

@@ -4,16 +4,56 @@ const DevicePage = {
   currentTab: 'device_status',
   pollInterval: null,
   pollUntil: 0,
+  devices: [],
+  deviceId: null,
+  sendTimer: null,
+
+  current() { return this.devices.find(d => d.id === this.deviceId) || this.devices[0]; },
+  isMain: d => d?.id === DevicePage.devices[0]?.id,
+  name: d => UI.esc(d?.name || 'Biométrico'),
+  // Cada orden va siempre al equipo elegido
+  url(path) { return `/api/device/${path}${path.includes('?') ? '&' : '?'}device_id=${this.current()?.id ?? ''}`; },
+
+  async loadDevices() {
+    try {
+      this.devices = await API.get('/api/device/devices') || [];
+    } catch (e) {
+      console.error(e);
+      Toast.show('No se pudo cargar la lista de biométricos', 'error');
+    }
+    if (!this.current()) return;
+    this.deviceId = this.current().id;
+    const box = document.getElementById('deviceList');
+    if (!box) return;
+    box.innerHTML = `
+      ${this.devices.map(d => {
+        const [state, cls] = d.is_active === false ? ['En pausa', 'paused'] : d.is_online ? ['En línea', 'online'] : ['Sin conexión', 'offline'];
+        return `<button type="button" class="device-card ${d.id === this.deviceId ? 'active' : ''}" aria-pressed="${d.id === this.deviceId}" onclick="DevicePage.selectDevice(${d.id})">
+          <strong>${this.name(d)}</strong><span class="cell-muted">${UI.esc(d.ip_address)}</span>
+          <span class="device-state ${cls}"><i></i>${state}</span></button>`;
+      }).join('')}
+      ${Auth.isAdmin() ? '<button type="button" class="device-card device-add" onclick="DevicePage.openAdd()"><strong>+ Agregar equipo</strong><span class="cell-muted">Otro biométrico para marcar</span></button>' : ''}`;
+  },
+
+  selectDevice(id) {
+    if (id === this.deviceId) return;
+    this.deviceId = id;
+    this.loadDevices();
+    this.switchTab(this.currentTab);
+  },
 
   async render(tab = 'device_status') {
     const tabs = [['device_status', 'Estado y conexión'],
       ...(Auth.isAdmin() ? [['remote_control', 'Control remoto'], ['device_settings', 'Verificación y voz']] : []),
       ['sync_history', 'Historial']];
     document.getElementById('pageContent').innerHTML = `
+      <div id="deviceList" class="device-list" role="group" aria-label="Biométricos"></div>
       <div class="tabs-container">
         ${tabs.map(([id, name]) => `<button class="tab-btn" data-tab="${id}" onclick="DevicePage.switchTab('${id}')">${name}</button>`).join('')}
       </div>
       <div id="deviceTabContent"></div>`;
+    await this.loadDevices();
+    if (!document.getElementById('deviceTabContent')) return;
     await this.switchTab(tabs.some(([id]) => id === tab) ? tab : 'device_status');
   },
 
@@ -26,6 +66,7 @@ const DevicePage = {
       return;
     }
     this.stopPolling();
+    clearTimeout(this.sendTimer);
     document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
     document.querySelector('.tab-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 
@@ -39,13 +80,15 @@ const DevicePage = {
 
   // ── Estado y conexión ──────────────────────────────────────────────────────
   async renderStatus(content) {
-    const admin = Auth.isAdmin();
+    const admin = Auth.isAdmin(), d = this.current(), paused = d?.is_active === false, several = this.devices.length > 1;
+    const results = '<div id="deviceReport"></div><div id="deviceSend"></div>';
     content.innerHTML = `
+      ${paused ? this.setupHtml(d) + results : ''}
       <div class="list-head">
-        <p>El sistema se conecta con el equipo y descarga las marcas nuevas.</p>
+        <p>${paused ? `<strong>${this.name(d)}</strong> está en pausa: no se descargan sus marcas.` : several ? `El sistema se conecta con <strong>${this.name(d)}</strong> y descarga las marcas nuevas.` : 'El sistema se conecta con el equipo y descarga las marcas nuevas.'}</p>
         <div class="list-head-actions device-actions">
           <button class="btn btn-secondary" id="btnCheckConnection" onclick="DevicePage.checkConnection(this)">Verificar conexión</button>
-          ${admin ? `
+          ${admin && !paused ? `
             <button class="btn btn-secondary" id="btnHistoricSync" onclick="DevicePage.historicSync()">Importar por fechas</button>
             <button class="btn btn-primary" id="btnManualSync" onclick="DevicePage.manualSync()">Sincronizar ahora</button>` : ''}
         </div>
@@ -57,6 +100,7 @@ const DevicePage = {
           <div class="grid-2">
             <section class="card rule-group">
               <h3>Conexión con el equipo</h3>
+              <div class="field"><label for="cfgName">Nombre</label><input id="cfgName" required maxlength="80" autocomplete="off" placeholder="Por ejemplo, Entrada principal"></div>
               <div class="form-row">
                 <div class="field"><label for="cfgIp">Dirección IP</label><input id="cfgIp" required autocomplete="off"></div>
                 <div class="field"><label for="cfgPort">Puerto</label><input id="cfgPort" type="number" min="1" max="65535" required></div>
@@ -66,20 +110,27 @@ const DevicePage = {
             </section>
             <section class="card rule-group">
               <h3>Descarga automática</h3>
+              ${several ? '<p>Vale para todos los equipos activos.</p>' : ''}
               ${UI.settingRow('Descargar las marcas automáticamente', 'Si la apagas, las marcas llegan únicamente al sincronizar a mano.', '', 'cfgAutoSync')}
               <div id="syncOptionsContainer">${UI.settingRow('Cada cuánto', '1 minuto es lo más cercano a tiempo real.', UI.unitInput('cfgInterval', 'Minutos entre descargas', 'min', 'min="1" max="60" required'))}</div>
             </section>
           </div>
           <div class="form-end"><button type="submit" class="btn btn-primary" id="btnSaveDevice" disabled>Guardar conexión</button></div>
-        </form>` : ''}`;
+        </form>
+        ${paused ? '' : `<div class="rules rules-after">${UI.settingGroup('Personal en este equipo', '', [
+          UI.settingRow('Revisar', 'Compara los usuarios del equipo con los empleados. No cambia nada.', '<button class="btn btn-secondary" onclick="DevicePage.review(this)">Revisar equipo</button>'),
+          UI.settingRow('Completar lo que falte', 'Envía solo los empleados, fotos y huellas que no tenga.', '<button class="btn btn-secondary" onclick="DevicePage.openSend()">Completar</button>'),
+          several ? UI.settingRow('Pausar este equipo', 'Deja de descargar sus marcas y de enviarle cambios. Puedes activarlo de nuevo.', '<button class="btn btn-secondary" onclick="DevicePage.pause()">Pausar</button>') : '',
+        ])}</div>`}
+        ${paused ? '' : results}` : ''}`;
     document.getElementById('deviceForm')?.addEventListener('submit', e => { e.preventDefault(); this.saveConfig(); });
     document.getElementById('cfgAutoSync')?.addEventListener('change', () => this.toggleSyncOptions());
-    await Promise.all([this.loadStatus(), this.loadConfig()]);
+    await Promise.all([this.loadStatus(), this.loadConfig(), admin && this.pollSend()]);
   },
 
   async loadStatus() {
     try {
-      const s = await API.get('/api/device/status');
+      const s = await API.get(this.url('status'));
       const row = document.getElementById('deviceKpisRow');
       if (!row || !s) return;
       const last = s.last_successful_sync && new Date(s.last_successful_sync);
@@ -91,8 +142,8 @@ const DevicePage = {
           ${stat('Última sincronización', last ? last.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false }) : 'Nunca', lastDay || '')}
           ${stat('Marcas descargadas', Number(s.total_events_synced || 0).toLocaleString('es-CO'), 'Desde que se instaló')}
         </div>`;
-      document.getElementById('deviceOfflineAlertContainer').innerHTML = s.is_online ? '' : `
-        <div class="notice"><strong>El biométrico no responde.</strong> Revisa que esté encendido y conectado a la red. Las marcas quedan guardadas en el equipo: cuando vuelva, usa «Importar por fechas» para traer las de esas horas.</div>`;
+      document.getElementById('deviceOfflineAlertContainer').innerHTML = s.is_online || s.is_active === false ? '' : `
+        <div class="notice"><strong>El biométrico no responde.</strong> Revisa que esté encendido y conectado a la red. Las marcas quedan guardadas en el equipo y se descargan solas cuando vuelva.</div>`;
     } catch (e) {
       console.error(e);
       const row = document.getElementById('deviceKpisRow');
@@ -103,12 +154,13 @@ const DevicePage = {
   async loadConfig() {
     if (!Auth.isAdmin()) return;
     try {
-      const c = await API.get('/api/device/config');
+      const c = await API.get(this.url('config'));
       const set = (id, value) => { document.getElementById(id).value = value ?? ''; };
       if (!c || !document.getElementById('deviceForm')) return;
-      set('cfgIp', c.ip_address); set('cfgPort', c.port); set('cfgUser', c.username); set('cfgPass', '');
-      set('cfgInterval', c.sync_interval_minutes || 1);
-      document.getElementById('cfgAutoSync').checked = c.automatic_sync_enabled;
+      set('cfgName', c.name); set('cfgIp', c.ip_address); set('cfgPort', c.port); set('cfgUser', c.username); set('cfgPass', '');
+      const main = this.devices[0] || c; // la frecuencia es una sola y está en el equipo principal
+      set('cfgInterval', main.sync_interval_minutes || 1);
+      document.getElementById('cfgAutoSync').checked = main.automatic_sync_enabled;
       this.toggleSyncOptions();
       document.getElementById('btnSaveDevice').disabled = false;
     } catch (e) {
@@ -125,18 +177,21 @@ const DevicePage = {
 
   async saveConfig() {
     const value = id => document.getElementById(id).value.trim();
-    const body = {
-      ip_address: value('cfgIp'),
-      port: parseInt(value('cfgPort'), 10),
-      username: value('cfgUser'),
+    const body = { name: value('cfgName'), ip_address: value('cfgIp'), port: parseInt(value('cfgPort'), 10), username: value('cfgUser') };
+    const schedule = {
       automatic_sync_enabled: document.getElementById('cfgAutoSync').checked,
       sync_interval_minutes: parseInt(value('cfgInterval'), 10) || 1,
     };
+    const main = this.devices[0];
+    const scheduleChanged = Object.keys(schedule).some(k => schedule[k] !== main?.[k]);
     const password = document.getElementById('cfgPass').value;
     if (password) body.password = password;
     try {
-      await API.put('/api/device/config', body);
+      if (this.isMain(this.current())) Object.assign(body, schedule);
+      await API.put(this.url('config'), body);
+      if (!this.isMain(this.current()) && scheduleChanged) await API.put(`/api/device/config?device_id=${main.id}`, schedule);
       Toast.show('Conexión guardada', 'success');
+      await this.loadDevices();
       await Promise.all([this.loadStatus(), this.loadConfig()]);
     } catch (e) {
       Toast.show(UI.esc(e.message), 'error');
@@ -146,8 +201,9 @@ const DevicePage = {
   async checkConnection(button) {
     button.classList.add('btn-loading');
     try {
-      const r = await API.post('/api/device/check-connection', {});
+      const r = await API.post(this.url('check-connection'), {});
       Toast.show(r.is_online ? 'El biométrico responde' : `El biométrico no responde en ${UI.esc(r.ip_address)}`, r.is_online ? 'success' : 'warning');
+      this.loadDevices();
       this.loadStatus();
       window.updateDeviceBadge?.();
     } catch (e) {
@@ -155,6 +211,181 @@ const DevicePage = {
     } finally {
       button.classList.remove('btn-loading');
     }
+  },
+
+  // ── Agregar y poner en marcha otro equipo ──────────────────────────────────
+  openAdd() {
+    Modal.open('Agregar biométrico', `
+      <form id="addDeviceForm">
+        <p class="form-intro">Primero se prueba la conexión y se revisa el equipo. No se cambia nada en él y se agrega en pausa.</p>
+        <div class="field"><label for="newName">Nombre</label><input id="newName" required maxlength="80" autocomplete="off" placeholder="Por ejemplo, Entrada de urgencias"></div>
+        <div class="form-row">
+          <div class="field"><label for="newIp">Dirección IP</label><input id="newIp" required autocomplete="off" inputmode="decimal" placeholder="192.168.1.50" pattern="\\s*(\\d{1,3}\\.){3}\\d{1,3}\\s*" title="Cuatro números separados por puntos"></div>
+          <div class="field"><label for="newPort">Puerto</label><input id="newPort" type="number" min="1" max="65535" value="80" required></div>
+          <div class="field"><label for="newUser">Usuario del equipo</label><input id="newUser" required value="admin" autocomplete="off"></div>
+          <div class="field"><label for="newPass">Contraseña del equipo</label><input id="newPass" type="password" required autocomplete="new-password"></div>
+        </div>
+        <div id="addDeviceReport" aria-live="polite"></div>
+      </form>`, `
+      <button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
+      <button class="btn btn-primary" id="addDeviceBtn" type="submit" form="addDeviceForm">Probar conexión</button>`);
+    const form = document.getElementById('addDeviceForm'), button = document.getElementById('addDeviceBtn'), report = document.getElementById('addDeviceReport');
+    let checked = false;
+    const reset = () => { checked = false; button.textContent = 'Probar conexión'; report.innerHTML = ''; };
+    // Si cambia la conexión hay que probarla de nuevo; el nombre no importa
+    ['newIp', 'newPort', 'newUser', 'newPass'].forEach(id => document.getElementById(id).addEventListener('input', reset));
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const value = id => document.getElementById(id).value.trim();
+      const connection = { ip_address: value('newIp'), port: Number(value('newPort')), username: value('newUser'), password: document.getElementById('newPass').value };
+      button.classList.add('btn-loading');
+      try {
+        if (!checked) {
+          report.innerHTML = this.reportHtml(await API.post('/api/device/devices/inspect', connection));
+          checked = true;
+          button.textContent = 'Agregar en pausa';
+          report.scrollIntoView({ block: 'nearest' });
+        } else {
+          const added = await API.post('/api/device/devices', { ...connection, name: value('newName') });
+          Modal.close();
+          Toast.show('Equipo agregado en pausa', 'success');
+          this.deviceId = added.id;
+          await this.loadDevices();
+          this.switchTab('device_status');
+        }
+      } catch (err) {
+        report.innerHTML = `<div class="notice">${UI.esc(err.message)}</div>`;
+      } finally {
+        button.classList.remove('btn-loading');
+      }
+    });
+  },
+
+  setupHtml(d) {
+    return `<div class="rules device-setup">${UI.settingGroup(`Poner en marcha ${this.name(d)}`, 'Sigue este orden. Puedes hacerlo en varios días: mientras esté en pausa no afecta al control de asistencia.', [
+      UI.settingRow('1. Revisar', 'Compara sus usuarios con los empleados y comprueba la hora. No cambia nada.', '<button class="btn btn-secondary" onclick="DevicePage.review(this)">Revisar equipo</button>'),
+      UI.settingRow('2. Completar el personal', 'Envía solo los empleados, fotos y huellas que le falten. Puedes probar antes con una persona.', '<button class="btn btn-secondary" onclick="DevicePage.openSend()">Completar</button>'),
+      UI.settingRow('3. Activar', 'Ajusta la hora del equipo y empieza a descargar las marcas desde ese momento. Las anteriores no se traen.', '<button class="btn btn-primary" onclick="DevicePage.activate()">Activar</button>'),
+      this.isMain(d) || d.total_events_synced ? '' : '<div class="setup-remove"><button class="link-btn" onclick="DevicePage.remove()">Quitar este equipo</button></div>',
+    ])}</div>`;
+  },
+
+  reportHtml(r) {
+    const n = v => Number(v || 0).toLocaleString('es-CO');
+    const item = (good, text) => `<li class="${good ? 'good' : 'warn'}">${good ? Icons.check() : '!'}<span>${text}</span></li>`;
+    const list = (title, rows, text) => rows.length ? `<details class="report-list"><summary>${title}</summary><ul>${rows.slice(0, 200).map(x => `<li>${text(x)}</li>`).join('')}</ul></details>` : '';
+    return `<div class="device-report">
+      <strong>El equipo responde</strong>
+      <div class="cell-muted">${UI.esc(r.model || 'Modelo desconocido')}${r.firmware ? ` · versión ${UI.esc(r.firmware)}` : ''}${r.capacity ? ` · hasta ${n(r.capacity)} personas` : ''}</div>
+      <ul>
+        ${item(!r.conflicts.length, r.conflicts.length ? `${n(r.conflicts.length)} números del equipo son de otra persona. Hay que corregirlo en el equipo antes de activarlo.` : 'Ningún número está asignado a otra persona.')}
+        ${item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} empleados activos.` : `Tiene a los ${n(r.employees)} empleados activos.`)}
+        ${r.missing_faces ? item(false, `${n(r.missing_faces)} empleados con foto en el sistema no tienen rostro en el equipo.`) : ''}
+        ${item(r.clock_ok, r.clock_ok ? 'La hora es correcta.' : 'La hora o la zona horaria está mal. Se corrige al activarlo.')}
+        ${item(true, `${n(r.users)} usuarios: ${n(r.faces)} con rostro y ${n(r.fingerprints)} con huella.`)}
+      </ul>
+      ${list(`Números de otra persona (${n(r.conflicts.length)})`, r.conflicts, c => `<code>${UI.esc(c.code)}</code> En el equipo: ${UI.esc(c.device_name)}. En el sistema: ${UI.esc(c.employee_name)}`)}
+      ${list(`Usuarios que no están en el sistema (${n(r.unknown.length)})`, r.unknown, u => `<code>${UI.esc(u.code)}</code> ${UI.esc(u.name)}`)}
+    </div>`;
+  },
+
+  async review(button) {
+    const box = document.getElementById('deviceReport');
+    button.classList.add('btn-loading');
+    try {
+      box.innerHTML = `<div class="card report-card">${this.reportHtml(await API.post(`/api/device/devices/${this.deviceId}/review`, {}))}</div>`;
+      box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } catch (e) {
+      box.innerHTML = `<div class="notice">${UI.esc(e.message)}</div>`;
+    } finally {
+      button.classList.remove('btn-loading');
+    }
+  },
+
+  async openSend() {
+    const d = this.current();
+    let employees = [];
+    try { employees = (await API.get('/api/employees?limit=1000&is_active=true')) || []; } catch (e) { console.warn(e); }
+    Modal.open(`Completar ${d.name || 'el equipo'}`, `
+      <p class="form-intro">Se compara con el equipo y se envía solo lo que falte: empleados, tarjetas, fotos y huellas. Lo que ya tiene no se toca.</p>
+      <div class="choices">
+        <label class="choice"><input type="radio" name="sendWho" value="one" checked><span>Probar con una persona<small>Recomendado la primera vez.</small></span></label>
+        <label class="choice"><input type="radio" name="sendWho" value="all"><span>Todo el personal activo<small>Puede tardar varios minutos. Hazlo fuera de las horas de entrada y salida.</small></span></label>
+      </div>
+      <div id="sendPicker" class="field"><label for="sendSearch">Empleado</label>${UI.picker('sendSearch', 'sendEmployee', employees)}</div>`, `
+      <button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
+      <button class="btn btn-primary" id="sendBtn">Enviar</button>`);
+    const who = () => document.querySelector('[name=sendWho]:checked').value;
+    document.querySelectorAll('[name=sendWho]').forEach(i => i.addEventListener('change', () => { document.getElementById('sendPicker').hidden = who() === 'all'; }));
+    document.getElementById('sendBtn').onclick = async () => {
+      const id = document.getElementById('sendEmployee').value;
+      if (who() === 'one' && !id) return Toast.show('Elige un empleado', 'warning');
+      try {
+        await API.post(`/api/device/devices/${this.deviceId}/send`, who() === 'one' ? { employee_ids: [Number(id)] } : {});
+        Modal.close();
+        await this.pollSend();
+        document.getElementById('deviceSend')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      } catch (e) {
+        Toast.show(UI.esc(e.message), 'error');
+      }
+    };
+  },
+
+  async pollSend() {
+    clearTimeout(this.sendTimer);
+    const id = this.deviceId;
+    let job;
+    try { job = await API.get(`/api/device/devices/${id}/send`); } catch (e) { return console.warn(e); }
+    const box = document.getElementById('deviceSend');
+    if (!box || id !== this.deviceId || !job || job.status === 'idle') return;
+    const running = job.status === 'running', percent = job.total ? Math.round(job.done / job.total * 100) : 0;
+    const title = { running: job.step || 'Enviando…', done: job.total ? 'Envío terminado' : 'No faltaba nada por enviar', stopped: 'Envío detenido', error: 'El envío se interrumpió' }[job.status];
+    box.innerHTML = `
+      <div class="card report-card" aria-live="polite">
+        <div class="send-head"><strong>${UI.esc(title)}</strong>${running ? '<button class="btn btn-secondary btn-sm" onclick="DevicePage.stopSend(this)">Detener</button>' : ''}</div>
+        ${job.message ? `<div class="notice">${UI.esc(job.message)}</div>` : ''}
+        ${running || job.total ? `<div class="progress ${running && !job.total ? 'busy' : ''}"><div ${job.total ? `style="width:${percent}%"` : ''}></div></div>` : ''}
+        ${job.total ? `<p class="cell-muted">${job.done} de ${job.total} personas. Enviados: ${job.users} empleados, ${job.photos} fotos y ${job.fingerprints} huellas.</p>` : ''}
+        ${job.failed ? `<details class="report-list" ${running ? '' : 'open'}><summary>No se pudo completar: ${job.failed}</summary><ul>${job.errors.slice(0, 200).map(x => `<li>${UI.esc(x)}</li>`).join('')}</ul></details>` : ''}
+      </div>`;
+    if (running) this.sendTimer = setTimeout(() => this.pollSend(), 1500);
+  },
+
+  async stopSend(button) {
+    button.disabled = true;
+    try { await API.post(`/api/device/devices/${this.deviceId}/send/stop`, {}); } catch (e) { Toast.show(UI.esc(e.message), 'error'); }
+  },
+
+  deviceAction(title, question, action, done, type = 'warning') {
+    Modal.confirm(title, question, async () => {
+      Toast.show('Un momento…', 'info');
+      try {
+        const r = await action();
+        Toast.show(typeof done === 'function' ? done(r) : done, 'success');
+        await this.loadDevices();
+        this.switchTab('device_status');
+        window.updateDeviceBadge?.();
+      } catch (e) {
+        Toast.show(UI.esc(e.message), 'error');
+      }
+    }, type);
+  },
+
+  activate() {
+    const id = this.deviceId;
+    this.deviceAction(`Activar ${this.name(this.current())}`, 'Se ajustará la hora del equipo y desde ahora sus marcas contarán para la asistencia.',
+      () => API.post(`/api/device/devices/${id}/activate`, {}),
+      r => r?.missing ? `Equipo activado. Faltan ${r.missing} empleados: usa «Completar»` : 'Equipo activado');
+  },
+  pause() {
+    const id = this.deviceId;
+    this.deviceAction(`Pausar ${this.name(this.current())}`, 'Sus marcas dejarán de descargarse. Quedan guardadas en el equipo y se traen al activarlo de nuevo.',
+      () => API.post(`/api/device/devices/${id}/pause`, {}), 'Equipo en pausa');
+  },
+  remove() {
+    const id = this.deviceId;
+    this.deviceAction(`Quitar ${this.name(this.current())}`, 'Se borra solo su conexión en el sistema. En el equipo no cambia nada.',
+      async () => { await API.delete(`/api/device/devices/${id}`); this.deviceId = null; }, 'Equipo quitado', 'danger');
   },
 
   // ── Sincronización ─────────────────────────────────────────────────────────
@@ -170,7 +401,7 @@ const DevicePage = {
   },
 
   manualSync() {
-    return this.startSync('/api/device/sync', {}, 'Sincronización iniciada');
+    return this.startSync(this.url('sync'), {}, 'Sincronización iniciada');
   },
 
   historicSync() {
@@ -188,7 +419,7 @@ const DevicePage = {
       if (!start_date || !end_date) return Toast.show('Elige las dos fechas', 'warning');
       if (end_date < start_date) return Toast.show('La fecha final debe ser igual o posterior a la inicial', 'warning');
       Modal.close();
-      this.startSync('/api/device/sync-historic', { start_date, end_date }, 'Importación iniciada');
+      this.startSync(this.url('sync-historic'), { start_date, end_date }, 'Importación iniciada');
     };
   },
 
@@ -199,7 +430,7 @@ const DevicePage = {
         <div class="progress busy"><div></div></div>
       </div>
       <div class="list-head">
-        <p>Últimas descargas de marcas.</p>
+        <p>Últimas descargas de marcas${this.devices.length > 1 ? ` de <strong>${this.name(this.current())}</strong>` : ''}.</p>
         <label class="select-all"><input type="checkbox" id="logsOnlyUseful"> Solo las que trajeron marcas o fallaron</label>
       </div>
       <div class="table-card"><div class="table-wrap">
@@ -221,7 +452,7 @@ const DevicePage = {
   async loadLogs() {
     const onlyUseful = document.getElementById('logsOnlyUseful')?.checked;
     try {
-      const all = await API.get(`/api/device/logs?limit=${onlyUseful ? 500 : 50}`) || [];
+      const all = await API.get(this.url(`logs?limit=${onlyUseful ? 500 : 50}`)) || [];
       const tbody = document.getElementById('logsTable');
       if (!tbody) return this.stopPolling();
       const running = all.slice(0, 5).some(l => l.status === 'running');
@@ -248,14 +479,15 @@ const DevicePage = {
   // ── Control remoto ─────────────────────────────────────────────────────────
   remoteHtml() {
     const action = (title, hint, button, fn, cls = 'btn-secondary') => UI.settingRow(title, hint, `<button class="btn ${cls}" onclick="DevicePage.${fn}()">${button}</button>`);
+    const which = this.devices.length > 1 ? `Estas órdenes se aplican solo a ${this.name(this.current())}.` : '';
     return `
       <div class="rules">
-        ${UI.settingGroup('Puerta', '', [
+        ${UI.settingGroup('Puerta', which, [
           action('Abrir la puerta', 'La abre por unos segundos, como si alguien se identificara.', 'Abrir puerta', 'remoteOpenDoor'),
           action('Cerrar la puerta', 'La bloquea de inmediato.', 'Cerrar puerta', 'remoteCloseDoor'),
         ])}
-        ${UI.settingGroup('Equipo', '', [
-          action('Ajustar la hora', 'Copia la hora del servidor. También se hace solo cada día a las 03:00.', 'Ajustar hora', 'remoteSyncTime'),
+        ${UI.settingGroup('Equipo', which, [
+          action('Ajustar la hora', 'Copia la hora del servidor, si no coincide. También se hace solo.', 'Ajustar hora', 'remoteSyncTime'),
           action('Reiniciar el equipo', 'Tarda uno o dos minutos. Mientras tanto nadie puede marcar.', 'Reiniciar', 'remoteReboot', 'btn-danger'),
         ])}
       </div>`;
@@ -274,20 +506,22 @@ const DevicePage = {
     }
   },
 
+  suffix() { return this.devices.length > 1 ? `: ${this.name(this.current())}` : ''; },
+
   remoteOpenDoor() {
-    Modal.confirm('Abrir la puerta', 'Se abrirá ahora mismo y quedará registrado en la auditoría.',
-      () => this.command('/api/device/open-door', 'Abriendo la puerta…', 'Orden de apertura enviada'), 'warning');
+    Modal.confirm(`Abrir la puerta${this.suffix()}`, 'Se abrirá ahora mismo y quedará registrado en la auditoría.',
+      () => this.command(this.url('open-door'), 'Abriendo la puerta…', 'Orden de apertura enviada'), 'warning');
   },
   remoteCloseDoor() {
-    Modal.confirm('Cerrar la puerta', 'Se bloqueará ahora mismo. Comprueba que nadie la esté usando.',
-      () => this.command('/api/device/close-door', 'Cerrando la puerta…', 'Orden de cierre enviada'), 'warning');
+    Modal.confirm(`Cerrar la puerta${this.suffix()}`, 'Se bloqueará ahora mismo. Comprueba que nadie la esté usando.',
+      () => this.command(this.url('close-door'), 'Cerrando la puerta…', 'Orden de cierre enviada'), 'warning');
   },
   remoteSyncTime() {
-    return this.command('/api/device/sync-time', 'Ajustando la hora…', 'Hora del equipo ajustada');
+    return this.command(this.url('sync-time'), 'Ajustando la hora…', 'Hora del equipo ajustada');
   },
   remoteReboot() {
-    Modal.confirm('Reiniciar el equipo', 'Tarda uno o dos minutos y mientras tanto nadie puede marcar.',
-      () => this.command('/api/device/reboot', 'Enviando la orden…', 'El equipo se está reiniciando'));
+    Modal.confirm(`Reiniciar ${this.devices.length > 1 ? this.name(this.current()) : 'el equipo'}`, 'Tarda uno o dos minutos y mientras tanto nadie puede marcar.',
+      () => this.command(this.url('reboot'), 'Enviando la orden…', 'El equipo se está reiniciando'));
   },
 
   // ── Verificación y voz ─────────────────────────────────────────────────────
@@ -310,7 +544,7 @@ const DevicePage = {
     voice.disabled = true;
     voice.addEventListener('change', () => this.setVoice(voice));
     try {
-      const res = await API.get('/api/device/security');
+      const res = await API.get(this.url('security'));
       if (!res || !select.isConnected) return;
       if (res.offline) {
         // El servidor responde valores de relleno: no se muestran como si fueran del equipo
@@ -330,17 +564,17 @@ const DevicePage = {
 
   setVerifyMode() {
     const select = document.getElementById('secVerifyMode');
-    Modal.confirm('Cambiar el modo de verificación',
+    Modal.confirm(`Cambiar el modo de verificación${this.suffix()}`,
       `Desde ahora se marcará con: <strong>${select.selectedOptions[0].textContent}</strong>. Quien use otro medio no podrá marcar.`,
       async () => {
-        const ok = await this.command('/api/device/security/verify-mode', 'Aplicando el modo…', 'Modo de verificación aplicado', { mode: select.value });
+        const ok = await this.command(this.url('security/verify-mode'), 'Aplicando el modo…', 'Modo de verificación aplicado', { mode: select.value });
         if (ok) document.getElementById('btnVerifyMode').disabled = true;
       }, 'warning');
   },
 
   async setVoice(input) {
     // El equipo solo permite activar o silenciar la voz; el servidor lo recibe como volumen
-    const ok = await this.command('/api/device/security/volume', 'Aplicando…', input.checked ? 'Avisos de voz activados' : 'Avisos de voz silenciados', { volume: input.checked ? 50 : 0 });
+    const ok = await this.command(this.url('security/volume'), 'Aplicando…', input.checked ? 'Avisos de voz activados' : 'Avisos de voz silenciados', { volume: input.checked ? 50 : 0 });
     if (!ok) input.checked = !input.checked;
   },
 };

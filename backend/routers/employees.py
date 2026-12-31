@@ -842,6 +842,7 @@ def get_employee_attendance_summary(
     days_late = sum(1 for s in summaries if s["is_late"])
     days_absent = sum(1 for s in summaries if not s["is_present"])
     total_days = len(summaries)
+    device_names = devices.names_if_several(db)
     attendance_rate = round((days_present / total_days * 100) if total_days else 0, 1)
 
     # Sumar horas trabajadas del período
@@ -864,6 +865,7 @@ def get_employee_attendance_summary(
             "event_type": r.event_type,
             "auth_method": r.auth_method or "-",
             "is_late": r.is_late,
+            "device_name": device_names.get(r.device_id),
         })
 
     return {

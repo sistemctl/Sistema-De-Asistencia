@@ -9,7 +9,7 @@ const PAGES = {
   leaves:     { module: LeavesPage,     title: 'Novedades',   sub: 'Gestión de incapacidades, vacaciones y licencias' },
   parameters: { module: ParametersPage, title: 'Configuración General', sub: 'Configuración de departamentos, cargos y horarios' },
   reports:    { module: ReportsPage,    title: 'Reportes',    sub: 'Exportar datos' },
-  device:     { module: DevicePage,     title: 'Dispositivo', sub: 'DS-K1T323MBWX' },
+  device:     { module: DevicePage,     title: 'Dispositivo', sub: 'Biométricos y descarga de marcas' },
   system:     { module: SystemConfigPage,     title: 'Configuración del Sistema', sub: 'Apariencia, correo, copias de seguridad y auditoría' },
   users:      { module: UsersPage,      title: 'Usuarios',    sub: 'Quién puede entrar y qué puede hacer' },
 };
@@ -253,11 +253,10 @@ async function updateDeviceBadge() {
     const text  = document.getElementById('deviceBadgeText');
     if (!badge || !text) return;
     badge.className = 'device-badge';
-    if (s.is_online) {
-      badge.classList.add('online'); text.textContent = 'Dispositivo en línea';
-    } else {
-      badge.classList.add('offline'); text.textContent = 'Dispositivo sin conexión';
-    }
+    const active = (s.devices || []).filter(d => d.is_active), online = active.filter(d => d.is_online).length;
+    const good = active.length ? online === active.length : s.is_online;
+    badge.classList.add(good ? 'online' : 'offline');
+    text.textContent = active.length > 1 ? `${online} de ${active.length} equipos en línea` : good ? 'Dispositivo en línea' : 'Dispositivo sin conexión';
   } catch(e) { console.warn(e); }
 }
 

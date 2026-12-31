@@ -119,6 +119,8 @@ def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(g
         .limit(limit)
         .all()
     )
+    from backend.services.devices import names_if_several
+    names = names_if_several(db)
     result = []
     for r in records:
         emp = r.employee
@@ -130,7 +132,7 @@ def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(g
             "auth_method": r.auth_method,
             "photo_path": emp.photo_path if emp else None,
             "is_late": r.is_late,
-            "device_name": r.device.name if r.device else None,
+            "device_name": names.get(r.device_id),
             "department": emp.department.name if (emp and emp.department) else "N/A"
         })
     return result

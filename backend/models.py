@@ -140,7 +140,6 @@ class AttendanceRecord(Base):
     created_at = Column(DateTime, default=datetime.now)
 
     employee = relationship("Employee", back_populates="attendance_records")
-    device = relationship("DeviceConfig")
 
     __table_args__ = (
         UniqueConstraint("device_event_id", name="uq_device_event_id"),

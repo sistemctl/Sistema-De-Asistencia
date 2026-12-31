@@ -374,7 +374,7 @@ const EmployeesPage = {
   // ── Ficha ──────────────────────────────────────────────────────────────────
   async showProfile(id) {
     try {
-      const { employee: emp, stats, recent_records: records = [] } = await API.get(`/api/employees/${id}/attendance-summary`);
+      const { employee: emp, stats, devices = [], recent_records: records = [] } = await API.get(`/api/employees/${id}/attendance-summary`);
       const isAdmin = Auth.canManageEmployees();
       const item = this.items.find(e => e.id === id);
       const stat = (label, value, sub) => `<div class="stat"><span class="stat-label">${label}</span><span class="stat-value">${value}</span><span class="stat-sub">${sub}</span></div>`;
@@ -390,6 +390,7 @@ const EmployeesPage = {
             <div class="sheet-tags">${this.status(emp)}<span class="cell-muted">Código <code>${UI.esc(emp.employee_code)}</code></span><span class="cell-muted">Horario: ${UI.esc(emp.schedule)}</span></div>
           </div>
         </div>
+        ${devices.length > 1 ? `<div class="sheet-devices">${devices.map(d => `<span class="badge badge-${d.synced ? 'green' : 'gray'}" ${d.error ? `title="${UI.esc(d.error)}"` : ''}>${UI.esc(d.name)}: ${d.synced ? 'al día' : 'pendiente'}</span>`).join('')}</div>` : ''}
         <h4 class="sheet-title">Últimos ${stats.total_days} días</h4>
         <div class="stat-grid compact">
           ${stat('Días asistidos', stats.days_present, `de ${stats.total_days}`)}
@@ -402,7 +403,7 @@ const EmployeesPage = {
           ['Fecha', r => new Date(r.event_time).toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short' }), 'cell-date'],
           ['Hora', r => new Date(r.event_time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }), 'cell-time'],
           ['Tipo', r => `${types[r.event_type] || 'Marca'}${r.is_late && r.event_type === 'entry' ? ' <span class="badge badge-yellow">Tarde</span>' : ''}`],
-          ['Medio', r => UI.method(r.auth_method)],
+          ['Medio', r => `${UI.method(r.auth_method)}${r.device_name ? `<div class="cell-note">${UI.esc(r.device_name)}</div>` : ''}`],
         ], records)}`,
         `${isAdmin ? `
           ${button('Registrar huella', `EmployeesPage.enrollFingerprint(${id})`)}
@@ -796,7 +797,7 @@ const EmployeesPage = {
     try {
       const res = await API.post(`/api/employees/${id}/sync-to-device`);
       if (!res.ok) throw new Error(res.message || 'No se pudo enviar al biométrico');
-      Toast.show('Empleado enviado al biométrico', 'success');
+      Toast.show(res.pending?.length ? `Enviado. Pendiente en: ${UI.esc(res.pending.join(', '))}` : 'Empleado enviado al biométrico', res.pending?.length ? 'warning' : 'success');
       this.loadTable();
     } catch (e) {
       button?.classList.remove('btn-loading');
@@ -806,7 +807,9 @@ const EmployeesPage = {
 
   async enrollFingerprint(id) {
     let emp = null;
+    let readers = [];
     try { emp = await API.get(`/api/employees/${id}`); } catch (e) { /* el nombre es opcional */ }
+    try { readers = ((await API.get('/api/device/status')).devices || []).filter(d => d.is_active); } catch (e) { /* se usa el principal */ }
     this._enrollEmpId = id;
     const fingers = ['Pulgar', 'Índice', 'Medio', 'Anular', 'Meñique'];
     const hand = (name, first) => `<optgroup label="${name}">${fingers.map((f, i) => `<option value="${first + i}" ${first + i === 2 ? 'selected' : ''}>${f}</option>`).join('')}</optgroup>`;
@@ -816,6 +819,7 @@ const EmployeesPage = {
         <p class="form-intro">Huella de <strong>${UI.esc(emp?.full_name || 'este empleado')}</strong>. Elige el dedo, inicia la captura y pide que lo ponga en el lector del biométrico.</p>
         <div class="field"><label for="fpFingerSelect">Dedo</label>
           <select id="fpFingerSelect">${hand('Mano derecha', 1)}${hand('Mano izquierda', 6)}</select></div>
+        ${readers.length > 1 ? `<div class="field"><label for="fpDevice">Dónde está la persona</label><select id="fpDevice">${UI.options(readers)}</select><div class="field-hint">La huella se copia después a los demás equipos.</div></div>` : ''}
       </div>
       <div class="fp-progress" id="fpEnrollProgress" hidden>
         <div class="spinner"></div>
@@ -828,7 +832,7 @@ const EmployeesPage = {
 
   async startFingerCapture() {
     const el = id => document.getElementById(id);
-    const finger = parseInt(el('fpFingerSelect').value);
+    const finger = parseInt(el('fpFingerSelect').value), device = el('fpDevice')?.value;
     const waiting = on => {
       if (!el('fpEnrollSetup')) return; // se cerró la ventana
       el('fpEnrollSetup').hidden = on;
@@ -838,9 +842,9 @@ const EmployeesPage = {
     };
     waiting(true);
     try {
-      const res = await API.post(`/api/employees/${this._enrollEmpId}/fingerprint/enroll`, { finger_id: finger });
+      const res = await API.post(`/api/employees/${this._enrollEmpId}/fingerprint/enroll`, { finger_id: finger, ...(device ? { device_id: Number(device) } : {}) });
       Modal.close();
-      Toast.show(`Huella registrada${res?.quality != null ? ` (calidad: ${res.quality})` : ''}`, 'success');
+      Toast.show(`Huella registrada${res?.quality != null ? ` (calidad: ${res.quality})` : ''}${res?.not_copied?.length ? `. No se pudo copiar a: ${UI.esc(res.not_copied.join(', '))}` : ''}`, res?.not_copied?.length ? 'warning' : 'success');
     } catch (e) {
       waiting(false);
       if (el('fpStartBtn')) el('fpStartBtn').textContent = 'Reintentar';

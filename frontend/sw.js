@@ -1,4 +1,4 @@
-const CACHE_NAME = 'asistencia-pwa-v5';
+const CACHE_NAME = 'asistencia-pwa-v6';
 const ASSETS_TO_CACHE = [
   '/',
   '/app',

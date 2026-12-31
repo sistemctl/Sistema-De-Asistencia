@@ -237,7 +237,6 @@ def _serialize(r: AttendanceRecord) -> dict:
         "auth_method": r.auth_method,
         "is_late": r.is_late,
         "temperature": r.temperature,
-        "device_name": r.device.name if r.device else None,
     }
 
 
