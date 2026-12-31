@@ -303,7 +303,7 @@ def _sync_pending_employees_to_device(db: Session, client: HikvisionClient, cfg:
         .filter(
             EmployeeDeviceSync.device_id == cfg.id,
             EmployeeDeviceSync.synced == False,
-            Employee.is_active == True,
+            Employee.id.in_(devices.allowed_ids(db, cfg)),
             (EmployeeDeviceSync.last_error.is_(None)) | (EmployeeDeviceSync.updated_at < retry_before),
         )
         .all()
@@ -673,6 +673,9 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
                 if emp.employee_code:
                     employee_map[str(emp.employee_code)] = emp
 
+    from backend.models import EmployeeDeviceSync
+    blocked = {i for (i,) in db.query(EmployeeDeviceSync.employee_id).filter_by(device_id=cfg.id, blocked=True)} if cfg else set()
+
     new_count = 0
     new_records_data = []
     
@@ -694,9 +697,10 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
         except Exception:
             event_time = get_local_now().replace(tzinfo=None)
 
-        # Un inactivo sigue en el equipo, bloqueado: si lo intenta, la lectura llega rechazada y no es una marca
-        if (not employee.is_active and event.get("minor", 75) not in ACCESS_GRANTED
-                and (not employee.inactive_since or event_time.date() > employee.inactive_since)):
+        # Quien está bloqueado sigue en el equipo: si lo intenta, la lectura llega rechazada y no es una marca
+        if event.get("minor", 75) not in ACCESS_GRANTED and (
+                employee.id in blocked if employee.is_active
+                else not employee.inactive_since or event_time.date() > employee.inactive_since):
             continue
 
         # Determinar tipo de evento (entrada/salida) y tardanza según el tipo de jornada

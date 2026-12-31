@@ -1,4 +1,4 @@
-"""Ciclo del empleado: crear, modificar, accesos, horarios, desactivar, eliminar, reportes y permisos.
+"""Ciclo del empleado: crear, modificar, accesos, biométricos, horarios, desactivar, eliminar, reportes y permisos.
 
 Usa equipos simulados y una base temporal por parte. No toca la base ni los equipos reales.
 Uso: venv/bin/python tests/test_employees.py [parte ...]   Sin partes: todas a la vez.
@@ -9,7 +9,7 @@ from datetime import date, datetime, time as clock, timedelta
 from io import BytesIO
 from pathlib import Path
 
-PARTS = ["crear", "modificar", "accesos", "horarios", "desactivar", "eliminar", "reportes", "permisos"]
+PARTS = ["crear", "modificar", "accesos", "biometricos", "horarios", "desactivar", "eliminar", "reportes", "permisos"]
 
 if len(sys.argv) != 2:
     chosen = sys.argv[1:] or PARTS
@@ -259,7 +259,7 @@ def accesos():
     r = rule(inside, DOOR, "block")
     ok("no deja una puerta activa sin nadie", r.status_code == 409 and "300" in door.users and doors(inside)["UCI"] == ("department", True), r.text)
     ok("una puerta en pausa guarda el permiso sin enviarlo", rule(out, CLOSED, "allow").status_code == 200 and not closed.users and doors(out)["Farmacia"] == ("allow", True))
-    ok("un equipo de asistencia no admite permisos", refused(rule(out, ONE, "block")) and both(301) == (True, True))
+    ok("las puertas no se mezclan con los biométricos", set(doors(out)) == {"UCI", "Farmacia"}, doors(out))
     ok("regla desconocida se rechaza", refused(rule(out, DOOR, "quizas")))
     ok("equipo inexistente se rechaza", refused(rule(out, 999, "allow")))
     ok("empleado inexistente: 404", api.get(f"{EMP}/9999/doors").status_code == 404 and rule(9999, DOOR, "allow").status_code == 404)
@@ -280,6 +280,165 @@ def accesos():
     S.sync_job()
     settle(DOOR)
     ok("borrar el departamento cierra el paso a su personal", not door.users, door.users)
+
+
+def biometricos():
+    door = Fake()
+    DOOR = device(door, "UCI", purpose="access")
+    db.add(M.DeviceAccessDepartment(device_id=DOOR, department_id=UCI))
+    db.commit()
+
+    def rule(emp_id, **rules):
+        ids = dict(one=ONE, two=TWO, door=DOOR)
+        r = api.put(f"{EMP}/{emp_id}/devices", json=dict(rules={str(ids[k]): v for k, v in rules.items()}))
+        for d in ids.values():
+            settle(d)
+        return r
+
+    def shown(emp_id):
+        r = api.get(f"{EMP}/{emp_id}/devices")
+        return {d["name"]: (d["rule"], d["allowed"]) for d in r.json()} if r.status_code == 200 else r.text
+
+    def count(emp_id):
+        return D.SessionLocal().query(M.AttendanceRecord).filter_by(employee_id=emp_id).count()
+
+    def attempt(fake, serial, code, minor, seconds=30):
+        fake.mark(serial, datetime.now().replace(microsecond=0) - timedelta(seconds=seconds), str(code))
+        next(x for x in fake.events if x["serialNo"] == serial)["minor"] = minor
+
+    # Al crear
+    a = new(900, "Marca", card_number="555").json()["id"]
+    ok("al crear queda en todos si nadie cambia nada", enter(900) == (True, True) and shown(a) == {"Principal": ("allow", True), "Lima": ("allow", True), "UCI": ("department", False)}, shown(a))
+    calls = len(two.calls)
+    r = new(901, "Solo", department_id=UCI, device_rules={str(TWO): "block", str(DOOR): "block"})
+    settle(DOOR)
+    ok("al crear sin un equipo nunca se le envía", r.status_code == 201 and both(901) == (True, False) and "901" not in door.users and not any("SetUp" in p for _, p in two.calls[calls:]), (r.text, two.users))
+    ok("y no queda nada pendiente", r.json().get("pending_devices") == [] and r.json().get("synced_to_device") is True, r.text)
+    r = new(902, "Ninguno", device_rules={str(ONE): "block", str(TWO): "block"})
+    ok("al crear exige al menos un biométrico", refused(r, "biométrico") and both(902) == (False, False) and not db.query(M.Employee).filter_by(employee_code="902").first(), r.text)
+    ok("al crear, un equipo inexistente se rechaza", refused(new(903, device_rules={"999": "block"})) and not db.query(M.Employee).filter_by(employee_code="903").first())
+
+    # Desmarcar y volver a marcar
+    api.post(f"{EMP}/{a}/photo", files=picture())
+    api.post(f"{EMP}/{a}/fingerprint/enroll", json=dict(finger_id=2))
+    b = new(904, "Otra").json()["id"]
+    kept = lambda: "900" in two.faces and two.fps.get("900") and two.users["900"].get("card") == "555"  # noqa: E731
+    r = rule(a, two="block")
+    ok("desmarcar un equipo le impide pasar solo ahí", r.status_code == 200 and enter(900) == (True, False) and shown(a)["Lima"] == ("block", False), (r.text, two.users))
+    ok("conserva ahí su rostro, huella y tarjeta", kept(), (two.users, two.faces, two.fps))
+    ok("los demás no cambian", enter(904) == (True, True) and get(a).get("pending_devices") == [])
+    ok("queda en auditoría", db.query(M.AuditLog).filter(M.AuditLog.entity_id == str(a), M.AuditLog.details.like("%Lima%")).count() >= 1)
+    r = rule(a, one="block")
+    ok("no se puede dejar sin ningún biométrico", refused(r, "biométrico") and enter(900) == (True, False) and shown(a)["Principal"] == ("allow", True), r.text)
+    ok("se puede cambiar de uno a otro de una vez", rule(a, one="block", two="allow").status_code == 200 and enter(900) == (False, True), shown(a))
+    rule(a, one="allow", two="block")
+
+    # Ningún otro camino la habilita
+    put(a, phone="1", last_name="Editada")
+    api.post(f"{EMP}/{a}/photo", files=picture())
+    ok("«Enviar» funciona y no la habilita donde no marca", api.post(f"{EMP}/{a}/sync-to-device").status_code == 200)
+    api.post(f"{EMP}/bulk-sync", json=dict(employee_ids=[a, b]))
+    api.post(f"{EMP}/export-all-to-device")
+    api.put(f"{EMP}/bulk-update", json=dict(employee_ids=[a, b], position_id=NURSE))
+    api.post(f"{EMP}/bulk-qr-generate")
+    api.post(f"{EMP}/{a}/fingerprint/enroll", json=dict(finger_id=3))
+    api.post(f"/api/device/devices/{TWO}/send", json={})
+    settle(TWO)
+    api.post(f"/api/device/devices/{TWO}/send", json=dict(employee_ids=[a]))
+    settle(TWO)
+    ok("enviarla sola a ese equipo se explica", "marca" in (devices.job_status(TWO).get("message") or ""), devices.job_status(TWO))
+    S.sync_job()
+    ok("ningún otro cambio la habilita ni la borra", enter(900) == (True, False) and kept() and enter(904) == (True, True), two.users)
+    put(a, is_active=False)
+    ok("al desactivarla no pasa por ninguno", enter(900) == (False, False))
+    put(a, is_active=True)
+    ok("al reactivarla vuelve solo donde marca", enter(900) == (True, False) and shown(a)["Lima"] == ("block", False), (one.users, two.users))
+    r = api.post(f"{EMP}/{a}/fingerprint/enroll", json=dict(finger_id=1, device_id=TWO))
+    ok("registrar la huella donde no marca se explica", r.status_code == 409 and "Lima" in r.text and enter(900) == (True, False), r.text)
+    review = api.post(f"/api/device/devices/{TWO}/review", json={}).json()
+    ok("la revisión del equipo lo cuenta bien", (review["employees"], review["missing"], review["extra"], review["blocked"]) == (1, 0, 0, 1), review)
+
+    # Registrar la huella cuando no marca en el principal
+    rule(a, one="block", two="allow")
+    r = api.post(f"{EMP}/{a}/fingerprint/enroll", json=dict(finger_id=4))
+    ok("la huella se registra en un equipo donde marca", r.status_code == 200 and 4 in two.fps["900"] and 4 not in one.fps["900"] and enter(900) == (False, True), (r.text, one.fps, two.fps))
+    api.delete(f"{EMP}/{a}/fingerprint/2")
+    ok("borrar una huella la quita también donde está bloqueada", 2 not in one.fps["900"] and 2 not in two.fps["900"], (one.fps, two.fps))
+    rule(a, one="allow", two="block")
+
+    # Intentos rechazados
+    before = count(a), count(b)
+    for n, minor in enumerate((8, 104, 76)):
+        attempt(two, 9100 + n, 900, minor, 40 - n)
+    attempt(two, 9110, 904, 104, 20)
+    attempt(one, 9111, 900, 104, 15)
+    S.sync_job()
+    ok("un intento rechazado donde no marca no es una marca", count(a) == before[0] + 1, (before, count(a)))
+    ok("las marcas de los demás no cambian", count(b) == before[1] + 1)
+
+    # Volver a marcarlo
+    prints = dict(two.fps["900"])
+    ok("volver a marcarlo la habilita con la misma huella", rule(a, two="allow").status_code == 200 and enter(900) == (True, True) and two.fps["900"] == prints and kept(), two.users)
+    solo = db.query(M.Employee).filter_by(employee_code="901").first().id
+    api.post(f"{EMP}/{solo}/fingerprint/enroll", json=dict(finger_id=5))
+    rule(solo, two="allow")
+    ok("marcar un equipo donde nunca estuvo lo envía con su huella", enter(901) == (True, True) and 5 in two.fps.get("901", {}), (two.users, two.fps))
+
+    # Con el equipo apagado
+    two.online = False
+    r = rule(a, two="block")
+    row = get(a)
+    ok("apagado: avisa que todavía puede marcar ahí", r.status_code == 200 and enter(900) == (True, True) and row.get("open_devices") == ["Lima"] and row.get("pending_devices") == ["Lima"], row)
+    S.sync_job()
+    two.online = True
+    S.sync_job()
+    ok("al volver se bloquea solo", enter(900) == (True, False) and get(a).get("pending_devices") == get(a).get("open_devices") == [], get(a))
+    two.online = False
+    rule(a, two="allow")
+    row = get(a)
+    ok("apagado: avisa que falta enviarlo", row.get("pending_devices") == ["Lima"] and row.get("open_devices") == [], row)
+    two.online = True
+    S.sync_job()
+    ok("al volver se habilita solo", enter(900) == (True, True) and get(a).get("pending_devices") == [])
+    c = new(905, "Nueva", device_rules={str(TWO): "block"}).json()["id"]
+    two.online = False
+    rule(c, two="allow")
+    two.online = True
+    S.sync_job()
+    settle(TWO)
+    ok("apagado: también llega quien nunca estuvo", enter(905) == (True, True), two.users)
+
+    # En pausa
+    r = api.post(f"/api/device/devices/{TWO}/pause").json()
+    ok("en pausa: nadie depende solo de él", r.get("only_here") == 0, r)
+    ok("un equipo en pausa no basta para marcar", refused(rule(a, one="block"), "biométrico"))
+    rule(a, two="block")
+    ok("en pausa queda pendiente", enter(900) == (True, True) and get(a).get("open_devices") == ["Lima"], get(a))
+    api.post(f"/api/device/devices/{TWO}/activate")
+    S.sync_job()
+    ok("al activarlo se bloquea", enter(900) == (True, False) and get(a).get("open_devices") == [])
+    rule(b, one="block")
+    r = api.post(f"/api/device/devices/{TWO}/pause").json()
+    ok("al pausar dice cuántos solo marcan ahí", r.get("only_here") == 1, r)
+    api.post(f"/api/device/devices/{TWO}/activate")
+
+    # Estado en vivo
+    live = {d["id"]: d for d in api.get(f"{EMP}/{a}/devices/live").json()}
+    ok("muestra lo que hay en cada equipo", (live[ONE]["online"], live[ONE]["present"], live[ONE]["enters"], live[ONE]["face"], live[ONE]["card"]) == (True,) * 5 and live[ONE]["fingerprints"] > 0 and live[TWO]["enters"] is False and live[TWO]["face"], live)
+    ok("en una puerta donde no está lo dice", live[DOOR]["present"] is False, live[DOOR])
+    two.online = False
+    live = {d["id"]: d for d in api.get(f"{EMP}/{a}/devices/live").json()}
+    ok("si un equipo no responde, muestra los demás", live[TWO]["online"] is False and live[ONE]["present"], live)
+    two.online = True
+    options = api.get(f"{EMP}/device-options").json()
+    ok("opciones para un empleado nuevo", [(d["name"], d["purpose"], d["rule"]) for d in options] == [("Principal", "attendance", "allow"), ("Lima", "attendance", "allow"), ("UCI", "access", "department")], options)
+    ok("su ficha separa biométricos y puertas", (lambda s: ([d["name"] for d in s["devices"]], [d["allowed"] for d in s["devices"]], [d["name"] for d in s["doors"]]))(api.get(f"{EMP}/{a}/attendance-summary").json()) == (["Principal", "Lima"], [True, False], ["UCI"]))
+    ok("sin equipos inexistentes ni reglas raras", refused(api.put(f"{EMP}/{a}/devices", json=dict(rules={"999": "block"}))) and refused(rule(a, one="quizas")))
+
+    # Quien no administra equipos
+    app.dependency_overrides[get_current_user] = lambda: M.User(id=ADMIN, role="hr_admin", is_active=True, perm_manage_employees=True, perm_view_employees=True)
+    ok("sin permiso de Dispositivo los ve pero no los cambia", isinstance(shown(a), dict) and api.get(f"{EMP}/device-options").status_code == 200 and rule(a, two="allow").status_code == 403 and enter(900) == (True, False))
+    ok("tampoco los elige al crear, pero sí puede crear", new(906, device_rules={str(TWO): "block"}).status_code == 403 and not db.query(M.Employee).filter_by(employee_code="906").first() and new(907).status_code == 201)
 
 
 def horarios():

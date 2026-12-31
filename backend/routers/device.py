@@ -218,10 +218,11 @@ def pause_device(device_id: int, db: Session = Depends(get_db), user=Depends(man
     others = [d for d in devices.active_devices(db) if d.id != cfg.id and not devices.is_access(d)]
     if not devices.is_access(cfg) and not others:
         raise HTTPException(status_code=409, detail="Es el único equipo de asistencia activo. Activa otro antes de pausarlo.")
+    only_here = 0 if devices.is_access(cfg) else devices.only_here(db, cfg)
     cfg.is_active = False
     db.commit()
     log_action(db, user.id, "UPDATE", "Device", str(cfg.id), f"{devices.device_name(cfg)} en pausa")
-    return {"ok": True}
+    return {"ok": True, "only_here": only_here}
 
 
 @router.delete("/devices/{device_id}", status_code=204)

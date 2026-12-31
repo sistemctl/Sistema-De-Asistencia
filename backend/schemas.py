@@ -287,6 +287,7 @@ class EmployeeCreate(_EmployeeData):
     first_name: _text(100, required=True)
     last_name: _text(100, required=True)
     qr_enabled: bool = False
+    device_rules: dict[int, Literal["department", "allow", "block"]] = {}
     work_start_time: Time = "07:00"
     work_end_time: Time = "18:00"
 
@@ -330,7 +331,8 @@ class EmployeeOut(BaseModel):
     is_active: bool
     inactive_since: Optional[date] = None
     synced_to_device: bool
-    pending_devices: List[str] = []  # Equipos a los que falta enviarlo, o de los que falta retirarlo
+    pending_devices: List[str] = []  # Equipos a los que falta enviarlo, o donde falta impedirle el paso
+    open_devices: List[str] = []  # Solo estos últimos: todavía puede pasar sin permiso
     work_start_time: str
     work_end_time: str
     created_at: datetime

@@ -295,10 +295,14 @@ button.shift:hover { border-color: var(--accent); }
   .perm-matrix th, .perm-matrix td { padding-left: 8px; padding-right: 8px; font-size: .8125rem; }
 }
 
-/* Puertas en la ficha del empleado: el nombre de la regla debe leerse completo */
-#fDoors .rule-control { flex: 0 0 auto; width: auto; max-width: none; }
-#fDoors .rule-control select { width: 232px; margin-right: 0; }
+/* Equipos en la ficha del empleado: el nombre de la regla debe leerse completo */
+#fDevices .rule-control { flex: 0 0 auto; width: auto; max-width: none; }
+#fDevices .rule-control select { width: 232px; margin-right: 0; }
 @media (max-width: 480px) {
-  #fDoors .rule-row { flex-wrap: wrap; }
-  #fDoors .rule-control, #fDoors .rule-control select { width: 100%; }
+  #fDevices .rule-row:has(select) { flex-wrap: wrap; }
+  #fDevices .rule-control:has(select), #fDevices .rule-control select { width: 100%; }
 }
+#fDevices h5 { font-size: .8125rem; font-weight: 600; margin: 18px 0 4px; }
+#fDevices h5 + .field-hint { margin: 0 0 12px; }
+#fReaders { outline: none; }
+#fReaders + .field-error { margin-bottom: 12px; }

@@ -140,6 +140,9 @@ class Fake:
         if "FingerPrintDownload" in path:
             f = data["FingerPrintCfg"]
             self.fps.setdefault(f["employeeNo"], {})[f["fingerPrintID"]] = f["fingerData"]
+        if "FingerPrint/Delete" in path:
+            f = data["FingerPrintDelete"]["EmployeeNoDetail"]
+            self.fps.get(f["employeeNo"], {}).pop(f["fingerPrintID"], None)
         if "CaptureFingerPrint" in path:
             return "<C><fingerData>NUEVA</fingerData><fingerPrintQuality>90</fingerPrintQuality></C>"
         if "AcsEvent" in path:

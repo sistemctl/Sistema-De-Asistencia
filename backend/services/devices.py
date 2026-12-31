@@ -3,16 +3,17 @@
 El equipo principal es el primero que se registró. Los pausados conservan su
 configuración, pero no descargan marcas ni reciben cambios automáticos.
 
-Los de asistencia guardan a todo el personal activo. Los de solo acceso abren una puerta:
-guardan únicamente a las personas autorizadas y sus lecturas no cuentan para la asistencia.
-En los dos casos `allowed_ids` decide quién puede pasar. A un activo sin permiso se lo retira de la puerta;
-a un inactivo se lo bloquea en todos los equipos, sin borrar su rostro ni sus huellas.
+En los de asistencia marca todo el personal activo, menos a quien se le quite ese equipo en su ficha.
+Los de solo acceso abren una puerta: guardan únicamente a las personas autorizadas y sus lecturas no cuentan
+para la asistencia. En los dos casos `allowed_ids` decide quién puede pasar. A un activo sin permiso se lo retira
+de la puerta; en asistencia, y a un inactivo en cualquier equipo, se lo bloquea sin borrar su rostro ni sus huellas.
 """
 import logging
 import re
 import threading
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -90,10 +91,10 @@ def get_rules(db: Session, cfg: DeviceConfig) -> dict:
 
 
 def allowed_ids(db: Session, cfg: DeviceConfig, rules: dict = None) -> set:
-    """Empleados que pueden estar en un equipo: los activos y, en una puerta, solo los autorizados."""
+    """Empleados que pueden pasar por un equipo: los activos que marcan en él o, en una puerta, los autorizados."""
     active = db.query(Employee.id).filter(Employee.is_active == True)  # noqa: E712
     if not is_access(cfg):
-        return {i for (i,) in active}
+        return {i for (i,) in active} - {i for (i,) in db.query(DeviceAccessPerson.employee_id).filter_by(device_id=getattr(cfg, "id", None), allowed=False)}
     rules = rules or get_rules(db, cfg)
     granted = {i for (i,) in active.filter(
         Employee.department_id.in_(rules["department_ids"]) | Employee.id.in_(rules["allowed_ids"]))}
@@ -101,7 +102,15 @@ def allowed_ids(db: Session, cfg: DeviceConfig, rules: dict = None) -> set:
 
 
 def is_allowed(db: Session, cfg: DeviceConfig, emp: Employee) -> bool:
-    return bool(emp.is_active) and (not is_access(cfg) or emp.id in allowed_ids(db, cfg))
+    if not emp.is_active:
+        return False
+    if is_access(cfg):
+        return emp.id in allowed_ids(db, cfg)
+    return not db.query(DeviceAccessPerson.id).filter_by(device_id=cfg.id, employee_id=emp.id, allowed=False).first()
+
+
+def _pending_text(cfg: DeviceConfig, emp: Employee) -> str:
+    return TO_REMOVE if emp.is_active and is_access(cfg) else TO_BLOCK
 
 
 # ── Empleados en los equipos ──────────────────────────────────────────────────
@@ -141,7 +150,7 @@ def photo_file(emp: Employee):
 def push_employee(db: Session, client, cfg: DeviceConfig, emp: Employee, photo=False) -> str | None:
     """Registra o actualiza al empleado en un equipo. Devuelve el error de la foto, si lo hubo."""
     if not is_allowed(db, cfg, emp):
-        raise DeviceError(f"{emp.full_name} no tiene permiso para {device_name(cfg)}" if emp.is_active else f"{emp.full_name} está inactivo")
+        raise DeviceError(f"{emp.full_name} no {'tiene permiso para' if is_access(cfg) else 'marca en'} {device_name(cfg)}" if emp.is_active else f"{emp.full_name} está inactivo")
     code = device_code(emp)
     client.create_user(code, emp.full_name, emp.card_number)
     emp.device_user_id = code
@@ -166,14 +175,15 @@ def push_to_active(db: Session, employees: list[Employee], photo=False, pause: f
     results = []
     for cfg in active_devices(db):
         if is_access(cfg):
-            results += _push_to_access(db, cfg, employees, photo)
+            results += _apply_to_device(db, cfg, employees, photo)
             continue
+        allowed = allowed_ids(db, cfg)
         with connect(cfg) as client:
             online = client.check_online()
             for emp in employees:
                 result = dict(employee_id=emp.id, device_id=cfg.id, device=device_name(cfg), online=online, ok=False, error=None, photo_error=None)
-                if not emp.is_active:
-                    # Un inactivo no debe poder marcar: si está en el equipo, se bloquea
+                if emp.id not in allowed:
+                    # Está inactivo o no marca aquí: si está en el equipo, se bloquea
                     if _row(db, emp.id, cfg.id):
                         result["ok"] = _shut_out(db, client if online else None, cfg, emp)
                         result["error"] = None if result["ok"] else TO_BLOCK
@@ -209,8 +219,8 @@ def push_to_active(db: Session, employees: list[Employee], photo=False, pause: f
     return results
 
 
-def _push_to_access(db: Session, cfg: DeviceConfig, employees: list[Employee], photo: bool) -> list[dict]:
-    """En una puerta: actualiza a los autorizados que ya están, agrega a los nuevos y retira a quien perdió el permiso."""
+def _apply_to_device(db: Session, cfg: DeviceConfig, employees: list[Employee], photo: bool) -> list[dict]:
+    """Aplica los permisos en un equipo: actualiza a quienes ya están, agrega a los nuevos y le impide el paso a quien lo perdió."""
     allowed = allowed_ids(db, cfg)
     known = {r.employee_id: r.blocked for r in db.query(EmployeeDeviceSync).filter_by(device_id=cfg.id)}
     affected = [e for e in employees if e.id in allowed or e.id in known]
@@ -228,7 +238,7 @@ def _push_to_access(db: Session, cfg: DeviceConfig, employees: list[Employee], p
             result = dict(employee_id=emp.id, device_id=cfg.id, device=device_name(cfg), online=online, ok=False, error=None, photo_error=None)
             if emp.id not in allowed:
                 result["ok"] = _shut_out(db, client if online else None, cfg, emp)
-                result["error"] = None if result["ok"] else TO_REMOVE if emp.is_active else TO_BLOCK
+                result["error"] = None if result["ok"] else _pending_text(cfg, emp)
             else:
                 try:
                     if not online:
@@ -244,23 +254,28 @@ def _push_to_access(db: Session, cfg: DeviceConfig, employees: list[Employee], p
             results.append(result)
     if later and online:
         request_job(cfg.id, later)
+    elif later and not is_access(cfg):
+        for emp in affected:
+            if emp.id in later:
+                mark(db, emp, cfg, False)  # A las puertas las completa enforce_access
+        db.commit()
     return results
 
 
 def _mark_paused(db: Session, cfg: DeviceConfig, emp: Employee, allowed: bool):
-    """Deja el cambio pendiente en un equipo en pausa donde esa persona ya está."""
+    """Deja el cambio pendiente en un equipo en pausa donde esa persona ya está. A quien no esté se lo envía «Completar»."""
     row = _row(db, emp.id, cfg.id)
-    if row and not (row.blocked and not emp.is_active):
-        mark(db, emp, cfg, False, None if allowed else TO_REMOVE if emp.is_active else TO_BLOCK)
+    if row and (allowed or not row.blocked):
+        mark(db, emp, cfg, False, None if allowed else _pending_text(cfg, emp))
 
 
 def _shut_out(db: Session, client, cfg: DeviceConfig, emp: Employee) -> bool:
-    """Impide el paso a quien no debe pasar: al inactivo se lo bloquea y al activo sin permiso se lo retira de la puerta."""
-    return _withdraw(db, client, cfg, emp) if emp.is_active else _block(db, client, cfg, emp)
+    """Impide el paso a quien no debe pasar: de una puerta se retira al activo sin permiso; en los demás casos se bloquea."""
+    return _withdraw(db, client, cfg, emp) if emp.is_active and is_access(cfg) else _block(db, client, cfg, emp)
 
 
 def _block(db: Session, client, cfg: DeviceConfig, emp: Employee) -> bool:
-    """Bloquea a un inactivo sin borrar nada de él en el equipo. Si no se puede, queda pendiente: todavía podría entrar."""
+    """Bloquea a una persona sin borrar nada de ella en el equipo. Si no se puede, queda pendiente: todavía podría entrar."""
     row = _row(db, emp.id, cfg.id)
     if row and row.blocked and row.synced:
         return True
@@ -373,79 +388,135 @@ def process_pending_deletions(db: Session, client, cfg: DeviceConfig):
             logger.error(f"No se pudo borrar {code} de {device_name(cfg)}: {e}")
 
 
-def employee_devices(db: Session, emp_id: int) -> list[dict]:
-    rows = {r.device_id: r for r in db.query(EmployeeDeviceSync).filter_by(employee_id=emp_id)}
-    return [dict(id=d.id, name=device_name(d), is_active=d.is_active is not False,
-                 synced=bool(rows.get(d.id) and rows[d.id].synced), error=rows[d.id].last_error if d.id in rows else None)
-            for d in all_devices(db) if not is_access(d)]
+def person_devices(db: Session, emp: Employee = None) -> list[dict]:
+    """Todos los equipos, con la regla de esa persona y si puede pasar. Sin persona: lo que tendrá un empleado nuevo.
 
-
-def employee_doors(db: Session, emp: Employee) -> list[dict]:
-    """Todas las puertas, con la regla de esa persona y si entra. `present`: está guardada en la terminal."""
-    doors = []
+    `present`: está guardada en el equipo. `blocked`: el equipo no la deja pasar."""
+    found = []
     for cfg in all_devices(db):
-        if not is_access(cfg):
-            continue
-        rules, row = get_rules(db, cfg), _row(db, emp.id, cfg.id)
-        rule = "allow" if emp.id in rules["allowed_ids"] else "block" if emp.id in rules["blocked_ids"] else "department"
-        doors.append(dict(id=cfg.id, name=device_name(cfg), is_active=cfg.is_active is not False, department_ids=rules["department_ids"], rule=rule,
-                          allowed=emp.id in allowed_ids(db, cfg, rules), present=bool(row), synced=bool(row and row.synced),
-                          reason="Permiso individual" if rule == "allow" else "Por su departamento"))
-    return doors
+        rules, row = get_rules(db, cfg), _row(db, emp.id, cfg.id) if emp else None
+        default = "department" if is_access(cfg) else "allow"
+        rule = default if not emp else "allow" if emp.id in rules["allowed_ids"] else "block" if emp.id in rules["blocked_ids"] else default
+        found.append(dict(
+            id=cfg.id, name=device_name(cfg), purpose="access" if is_access(cfg) else "attendance", is_active=cfg.is_active is not False, is_online=bool(cfg.is_online),
+            department_ids=rules["department_ids"], rule=rule, allowed=bool(emp) and emp.id in allowed_ids(db, cfg, rules),
+            present=bool(row), synced=bool(row and row.synced), blocked=bool(row and row.blocked), error=row.last_error if row else None,
+            reason="Permiso individual" if rule == "allow" else "Por su departamento"))
+    return found
 
 
-def set_person_rules(db: Session, emp: Employee, rules: dict[int, str]) -> list[str]:
-    """Cambia la excepción de una persona en varias puertas (allow, block o department) y la aplica. Devuelve lo que cambió."""
-    changes = []
+def live_status(db: Session, emp: Employee) -> list[dict]:
+    """Lo que hay de esa persona en cada equipo en este momento. Solo lee."""
+    code = device_code(emp)
+
+    def read(cfg):
+        status = dict(id=cfg["id"], online=False, present=False, enters=False, face=False, fingerprints=0, card=False)
+        try:
+            client = HikvisionClient(*cfg["access"])
+            try:
+                if client.check_online():
+                    user = client.find_user(code)
+                    status["online"] = True
+                    if user:
+                        status.update(present=True, enters=not client.is_expired(user), face=bool(user.get("numOfFace")),
+                                      fingerprints=int(user.get("numOfFP") or 0), card=bool(user.get("numOfCard")))
+            finally:
+                client.close()
+        except Exception as e:
+            logger.warning(f"No se pudo consultar a {code} en {cfg['name']}: {e}")
+            status["online"] = False
+        return status
+
+    found = [dict(id=d.id, name=device_name(d), access=(d.ip_address, d.port, d.username, d.password)) for d in all_devices(db)]
+    if not found:
+        return []
+    with ThreadPoolExecutor(min(8, len(found))) as pool:
+        return list(pool.map(read, found))
+
+
+def only_here(db: Session, cfg: DeviceConfig) -> int:
+    """Cuántos activos no pueden marcar en ningún otro equipo de asistencia activo."""
+    others = [d for d in active_devices(db) if d.id != cfg.id and not is_access(d)]
+    return len(allowed_ids(db, cfg).difference(*(allowed_ids(db, d) for d in others)))
+
+
+def save_person_rules(db: Session, emp: Employee, rules: dict[int, str], new=False) -> tuple[list[DeviceConfig], list[str]]:
+    """Guarda dónde marca una persona (allow o block) y por qué puertas entra (allow, block o department), sin confirmar
+    ni enviar nada. Devuelve los equipos que cambian y el detalle."""
+    changed, changes = [], []
     for device_id, rule in rules.items():
         cfg = get_device(db, device_id)
-        if not cfg or not is_access(cfg):
-            raise DeviceError("Esa puerta no existe")
+        if not cfg:
+            raise DeviceError("Ese equipo ya no existe. Recarga la página.")
+        door = is_access(cfg)
+        if not door and rule == "department":
+            raise DeviceError(f"{device_name(cfg)} es de asistencia: elige si marca ahí o no")
         current = db.query(DeviceAccessPerson).filter_by(device_id=cfg.id, employee_id=emp.id).first()
-        before = "department" if not current else "allow" if current.allowed else "block"
+        before = ("department" if door else "allow") if not current else "allow" if current.allowed else "block"
         if rule == before:
             continue
-        others = bool(allowed_ids(db, cfg) - {emp.id})
+        changed.append(cfg)
+        if not door:
+            if current:
+                db.delete(current)
+            else:
+                db.add(DeviceAccessPerson(device_id=cfg.id, employee_id=emp.id, allowed=False))
+            db.flush()
+            changes.append(f"{device_name(cfg)}: {'marca' if rule == 'allow' else 'no marca'} ahí")
+            continue
+        before = allowed_ids(db, cfg)
         if current:
             db.delete(current)
             db.flush()
         if rule != "department":
             db.add(DeviceAccessPerson(device_id=cfg.id, employee_id=emp.id, allowed=rule == "allow"))
         db.flush()
-        if cfg.is_active is not False and not others and not is_allowed(db, cfg, emp):
-            db.rollback()
+        if cfg.is_active is not False and not new and before == {emp.id} and not is_allowed(db, cfg, emp):
             raise DeviceError(f"Nadie más puede entrar por {device_name(cfg)}. Autoriza antes a otra persona o pausa el equipo.")
         changes.append(f"{device_name(cfg)}: {dict(allow='permiso individual', block='bloqueo', department='según su departamento')[rule]}")
+    if any(not is_access(cfg) for cfg in changed):
+        attendance = [d for d in all_devices(db) if not is_access(d)]
+        usable = [d for d in attendance if d.is_active is not False] or attendance
+        excluded = {i for (i,) in db.query(DeviceAccessPerson.device_id).filter_by(employee_id=emp.id, allowed=False)}
+        if all(d.id in excluded for d in usable):
+            raise DeviceError("Elige al menos un biométrico de asistencia que esté activo: si no, no podrá marcar.")
+    return changed, changes
+
+
+def set_person_rules(db: Session, emp: Employee, rules: dict[int, str]) -> list[str]:
+    """Guarda las reglas de una persona y las lleva a los equipos que cambian. Devuelve lo que cambió."""
+    try:
+        changed, changes = save_person_rules(db, emp, rules)
+    except DeviceError:
+        db.rollback()
+        raise
     db.commit()
-    if changes:
-        apply_doors(db, emp)
-    return changes
-
-
-def apply_doors(db: Session, emp: Employee):
-    """Lleva a las puertas los permisos de una persona, sin tocar los equipos de asistencia."""
-    for cfg in all_devices(db):
-        if not is_access(cfg):
-            continue
+    for cfg in changed:
         if cfg.is_active is not False:
-            _push_to_access(db, cfg, [emp], photo=False)
+            _apply_to_device(db, cfg, [emp], photo=False)
         else:
             _mark_paused(db, cfg, emp, is_allowed(db, cfg, emp))
             db.commit()
+    return changes
 
 
 def fill_pending(db: Session, employees: list[Employee]) -> list[Employee]:
-    """Anota en cada empleado los equipos a los que falta enviarlo o donde todavía puede pasar sin permiso."""
-    ids, found = [e.id for e in employees], {}
+    """Anota en cada empleado los equipos a los que falta enviarlo o donde todavía puede pasar sin permiso.
+    En `open_devices`, solo estos últimos."""
+    ids, found, still_open = [e.id for e in employees], {}, {}
     configs = {d.id: d for d in all_devices(db)}
     allowed = {d.id: allowed_ids(db, d) for d in configs.values()}
     for start in range(0, len(ids), 500):
         for row in db.query(EmployeeDeviceSync).filter(EmployeeDeviceSync.employee_id.in_(ids[start:start + 500])).order_by(EmployeeDeviceSync.device_id):
             cfg = configs[row.device_id]
             # En un equipo en pausa el envío espera, pero quien no tiene permiso todavía puede usarlo
-            if (row.employee_id not in allowed[cfg.id] and not row.blocked) or (not row.synced and cfg.is_active is not False):
+            shut_out = row.employee_id not in allowed[cfg.id]
+            if (shut_out and not row.blocked) or (not row.synced and cfg.is_active is not False):
                 found.setdefault(row.employee_id, []).append(device_name(cfg))
+                if shut_out:
+                    still_open.setdefault(row.employee_id, []).append(device_name(cfg))
     for emp in employees:
+        emp.open_devices = still_open.get(emp.id, [])
         emp.pending_devices = found.get(emp.id, [])
     return employees
 
@@ -528,13 +599,13 @@ def inspect_device(db: Session, cfg) -> dict:
         else:
             conflicts.append(dict(code=code, device_name=u.get("name"), employee_name=emp.full_name))
     present = {str(u.get("employeeNo")): u for u in users}
-    blocked = {e.id for e in employees.values() if not e.is_active and client.is_expired(present.get(device_code(e), {}))}
     # Una puerta que apenas se va a agregar todavía no tiene autorizados
     allowed = set() if is_access(cfg) and not getattr(cfg, "id", None) else allowed_ids(db, cfg)
     active = [e for e in employees.values() if e.id in allowed]
+    blocked = {e.id for e in employees.values() if e.id not in allowed and client.is_expired(present.get(device_code(e), {}))}
     return dict(
         purpose="access" if is_access(cfg) else "attendance",
-        extra=sum(1 for i in matched if i not in allowed and i not in blocked), blocked=len(blocked - allowed),
+        extra=sum(1 for i in matched if i not in allowed and i not in blocked), blocked=len(blocked),
         model=info.get("model"), firmware=info.get("firmwareVersion"), serial=info.get("serialNumber"),
         capacity=capacity, users=len(users), faces=sum(1 for u in users if u.get("numOfFace")),
         fingerprints=sum(1 for u in users if u.get("numOfFP")),
@@ -624,7 +695,7 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None):
                 query = query.filter(Employee.id.in_(employee_ids))
                 if not allowed.intersection(employee_ids):
                     raise DeviceError("Esa persona no tiene permiso para esta puerta. Agrégala en «Quién entra»." if is_access(cfg)
-                                      else "Esa persona está inactiva: no se envía a los equipos.")
+                                      else "Esa persona está inactiva o no marca en este equipo. Cámbialo en su ficha.")
             else:
                 # A quien no debe pasar se lo bloquea o retira antes de enviar a nadie
                 job["step"] = "Bloqueando a quienes no deben pasar…"
@@ -638,8 +709,8 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None):
                             rows[emp.id] = False
                         if not _shut_out(db, client, cfg, emp):
                             job["failed"] += 1
-                            job["errors"].append(f"{emp.full_name}: no se pudo {'retirar' if emp.is_active else 'bloquear'}. Todavía puede entrar")
-                        elif emp.is_active:
+                            job["errors"].append(f"{emp.full_name}: no se pudo {'retirar' if _pending_text(cfg, emp) == TO_REMOVE else 'bloquear'}. Todavía puede entrar")
+                        elif _pending_text(cfg, emp) == TO_REMOVE:
                             job["removed"] += 1
                         elif not rows.get(emp.id):
                             job["blocked"] += 1

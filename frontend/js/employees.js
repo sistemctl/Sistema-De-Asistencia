@@ -204,6 +204,7 @@ const EmployeesPage = {
   syncText(e, isAdmin) {
     const where = UI.esc((e.pending_devices || []).join(', '));
     if (!e.is_active) return where ? `<span class="badge badge-red" title="Todavía puede usar ese equipo">Falta bloquear</span><div class="cell-note">${where}</div>` : '<span class="cell-muted">Bloqueado</span>';
+    if (e.open_devices?.length) return `<span class="badge badge-red" title="Todavía puede marcar o entrar ahí">Falta bloquear</span><div class="cell-note">${UI.esc(e.open_devices.join(', '))}</div>`;
     if (e.synced_to_device && !where) return `<span class="sync-ok">${Icons.check()} Al día</span>`;
     return `${isAdmin
       ? `<button type="button" class="btn btn-secondary btn-sm" id="sync-badge-${e.id}" onclick="EmployeesPage.syncEmployeeToDevice(${e.id})" title="No está en el biométrico, o tiene cambios sin enviar">Enviar</button>`
@@ -391,11 +392,13 @@ const EmployeesPage = {
     }, 'warning', 'Desactivar');
   },
 
-  /* Avisa si un equipo no respondió: un inactivo todavía podría usarlo */
+  /* Avisa si un equipo no respondió: quien ya no debe pasar todavía podría usarlo */
   savedMessage(e, text) {
-    const where = UI.esc((e.pending_devices || []).join(', '));
-    if (!where) Toast.show(text, 'success');
-    else Toast.show(`${text}. ${e.is_active ? `Falta enviarlo a ${where}: se hará cuando el equipo responda` : `Todavía puede usar ${where}: se bloqueará cuando el equipo responda`}`, 'warning', 7000);
+    const open = e.open_devices || [], send = (e.pending_devices || []).filter(name => !open.includes(name));
+    const notes = [send.length && `Falta enviarlo a ${UI.esc(send.join(', '))}: se hará cuando el equipo responda`,
+      open.length && `Todavía puede usar ${UI.esc(open.join(', '))}: se bloqueará cuando el equipo responda`].filter(Boolean);
+    if (notes.length) Toast.show([text, ...notes].join('. '), 'warning', 7000);
+    else Toast.show(text, 'success');
   },
 
   // ── Ficha ──────────────────────────────────────────────────────────────────
@@ -418,7 +421,7 @@ const EmployeesPage = {
             <div class="sheet-tags">${this.status(emp)}<span class="cell-muted">Código <code>${UI.esc(emp.employee_code)}</code></span><span class="cell-muted">Horario: ${UI.esc(emp.schedule)}</span></div>
           </div>
         </div>
-        ${!emp.is_active ? '' : devices.length > 1 ? `<div class="sheet-devices">${devices.map(d => `<span class="badge badge-${d.synced ? 'green' : 'gray'}" ${d.error ? `title="${UI.esc(d.error)}"` : ''}>${UI.esc(d.name)}: ${d.synced ? 'al día' : 'pendiente'}</span>`).join('')}</div>` : ''}
+        ${!emp.is_active ? '' : devices.length > 1 ? `<div class="sheet-devices">${devices.map(d => `<span class="badge badge-${!d.allowed && d.present && !d.blocked ? 'red' : d.allowed && d.synced ? 'green' : 'gray'}" ${d.error ? `title="${UI.esc(d.error)}"` : ''}>${UI.esc(d.name)}: ${d.allowed ? (d.synced ? 'puede marcar' : 'falta enviarlo') : d.present && !d.blocked ? 'falta bloquearlo' : 'no marca aquí'}</span>`).join('')}</div>` : ''}
         ${item?.is_active === false && item.pending_devices?.length ? `<div class="notice">Está inactivo, pero todavía puede usar ${UI.esc(item.pending_devices.join(', '))}. Se bloquea cuando el equipo responda.</div>` : ''}
         ${shown.length ? `<h4 class="sheet-title">Puertas</h4><div class="sheet-devices">${shown.map(d => d.allowed
           ? `<span class="badge badge-${d.synced ? 'green' : 'gray'}">${UI.esc(d.name)}: ${UI.esc(d.reason.toLowerCase())}${d.synced ? '' : ', falta enviar'}</span>`
@@ -451,17 +454,18 @@ const EmployeesPage = {
   // ── Formulario ─────────────────────────────────────────────────────────────
   async openForm(id = null) {
     this.selectedPhotoFile = null;
-    let emp = null, schedules, doors;
+    let emp = null, schedules, devices;
     try {
-      [emp, schedules, doors] = await Promise.all([
+      [emp, schedules, devices] = await Promise.all([
         id ? API.get(`/api/employees/${id}`) : null, API.get('/api/schedules', true),
-        Auth.canManageDevice() ? API.get(id ? `/api/employees/${id}/doors` : '/api/access/doors') : []]);
+        API.get(id ? `/api/employees/${id}/devices` : '/api/employees/device-options')]);
     } catch (e) {
       Toast.show(`No se pudo abrir el formulario: ${e.message}`, 'error');
       return;
     }
     this.editing = emp;
-    this.doors = (doors || []).map(d => ({ rule: 'department', ...d }));
+    this.devices = devices || [];
+    this.live = null;
     const v = field => UI.esc(emp?.[field] ?? '');
     const input = (fieldId, label, field, attrs = '') => `<div class="field"><label for="${fieldId}">${label}</label><input id="${fieldId}" value="${v(field)}" ${attrs} /></div>`;
     const hasPhoto = !!emp?.photo_path;
@@ -505,25 +509,18 @@ const EmployeesPage = {
         <h4>Trabajo</h4>
         <div class="form-row">
           <div class="field"><label for="fPositionId">Cargo</label><select id="fPositionId"><option value="">Sin cargo</option>${UI.options(this.positions, emp?.position_id)}</select></div>
-          <div class="field"><label for="fDept">Departamento</label><select id="fDept" onchange="EmployeesPage.paintDoors()"><option value="">Sin departamento</option>${UI.options(this.depts, emp?.department_id)}</select></div>
+          <div class="field"><label for="fDept">Departamento</label><select id="fDept" onchange="EmployeesPage.paintDevices()"><option value="">Sin departamento</option>${UI.options(this.depts, emp?.department_id)}</select></div>
         </div>
         <div class="form-row">
           <div class="field"><label for="fScheduleId">Horario</label><select id="fScheduleId" onchange="document.getElementById('fScheduleHint').hidden = ${!id} || this.value === '${emp?.schedule_id ?? ''}'"><option value="">Sin horario</option>${UI.options(schedules || [], emp?.schedule_id, UI.scheduleLabel)}</select>
             <div class="field-hint" id="fScheduleHint" hidden>Al cambiarlo se borran sus turnos rotativos y de un solo día desde hoy, y sus días anteriores se calculan con el horario nuevo.</div></div>
-          ${id ? `<div class="field"><label for="fIsActive">Estado</label><select id="fIsActive" onchange="EmployeesPage.paintDoors()"><option value="true">Activo</option><option value="false" ${emp.is_active ? '' : 'selected'}>Inactivo</option></select></div>` : ''}
+          ${id ? `<div class="field"><label for="fIsActive">Estado</label><select id="fIsActive" onchange="EmployeesPage.paintDevices()"><option value="true">Activo</option><option value="false" ${emp.is_active ? '' : 'selected'}>Inactivo</option></select></div>` : ''}
         </div>
         ${id ? `<div class="field" id="fLastDayField" hidden><label for="fInactiveSince">Último día de trabajo</label><input id="fInactiveSince" type="date" max="${UI.isoDate()}" value="${emp.is_active ? UI.isoDate() : emp.inactive_since || ''}" />
           <div class="field-hint">Sale en los reportes hasta ese día.${emp.is_active ? ' Al guardar ya no podrá marcar ni abrir puertas. Su rostro y su huella siguen en los biométricos, por si vuelve.' : emp.inactive_since ? '' : ' Sin esta fecha no aparece en ningún reporte.'}</div></div>` : ''}
       </section>
 
-      ${this.doors.length ? `<section class="form-section" id="fDoors">
-        <h4>Puertas</h4>
-        ${this.doors.map(d => `<div class="rule-row">
-          <div class="rule-text"><strong>${UI.esc(d.name)}</strong><span id="fDoorState${d.id}" aria-live="polite"></span></div>
-          <div class="rule-control"><select id="fDoor${d.id}" class="form-control" aria-label="Acceso a ${UI.esc(d.name)}" onchange="EmployeesPage.paintDoors()">
-            ${UI.options([{ id: 'department', name: 'Según su departamento' }, { id: 'allow', name: 'Permitir' }, { id: 'block', name: 'Bloquear' }], d.rule)}</select></div>
-        </div>`).join('')}
-      </section>` : ''}
+      ${this.devicesSection()}
 
       <section class="form-section">
         <h4>Tarjeta, carné y huella</h4>
@@ -541,19 +538,88 @@ const EmployeesPage = {
       `<button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
        <button class="btn btn-primary" id="btnSaveEmployee" onclick="EmployeesPage.saveEmployee(${id})">Guardar</button>`);
     document.getElementById('modalBox').style.maxWidth = '640px';
-    this.paintDoors();
+    this.paintDevices();
+    if (id && this.devices.length) this.loadLive(id);
   },
 
-  /* Dice si entraría por cada puerta con lo elegido en el formulario, y muestra la fecha de retiro si está inactivo */
-  paintDoors() {
-    const value = field => document.getElementById(field)?.value;
-    const active = value('fIsActive') !== 'false';
+  // ── Dónde marca y por dónde entra ─────────────────────────────────────────
+  devicesSection() {
+    const can = Auth.canManageDevice(), readers = this.devices.filter(d => d.purpose !== 'access'), doors = this.devices.filter(d => d.purpose === 'access');
+    const row = (d, control) => `<div class="rule-row">
+      <div class="rule-text"><strong>${UI.esc(d.name)}</strong><span id="fDeviceState${d.id}" aria-live="polite"></span></div>
+      <div class="rule-control">${control}</div>
+    </div>`;
+    const none = (text, action) => `<p class="field-hint">${text} ${can ? action : ''}</p>`;
+    return `<section class="form-section" id="fDevices">
+      <h4>Dónde marca y por dónde entra</h4>
+      ${can ? '' : '<p class="field-hint">Solo lo cambia quien administra los equipos.</p>'}
+      <h5>Biométricos de asistencia</h5>
+      ${readers.length ? `<p class="field-hint">Marca su entrada y su salida en los equipos elegidos. Al guardar se envían su nombre, foto y tarjeta.</p>
+        <div id="fReaders" tabindex="-1">${readers.map(d => row(d, UI.toggle(`fDevice${d.id}`, `Marca en ${UI.esc(d.name)}`, { checked: d.rule !== 'block', disabled: !can, onchange: 'EmployeesPage.paintDevices()' }))).join('')}</div>`
+        : none('Todavía no hay biométricos registrados.', 'Se agregan en Dispositivo.')}
+      <h5>Puertas</h5>
+      ${doors.length ? `<p class="field-hint">Solo le abren el paso: no cuentan para la asistencia.</p>
+        ${doors.map(d => row(d, `<select id="fDevice${d.id}" class="form-control" aria-label="Acceso a ${UI.esc(d.name)}" onchange="EmployeesPage.paintDevices()" ${can ? '' : 'disabled'}>
+          ${UI.options([{ id: 'department', name: 'Según su departamento' }, { id: 'allow', name: 'Permitir' }, { id: 'block', name: 'Bloquear' }], d.rule)}</select>`)).join('')}`
+        : none('Todavía no hay puertas registradas.', 'Se agregan en Dispositivo, como equipo de solo acceso.')}
+    </section>`;
+  },
+
+  /* Biométricos en los que podrá marcar. Sin equipos o sin permiso para cambiarlos no hay nada que revisar */
+  chosenReaders() {
+    const readers = this.devices.filter(d => d.purpose !== 'access'), active = readers.filter(d => d.is_active !== false);
+    if (!Auth.canManageDevice() || !readers.some(d => this.chosenRule(d) !== d.rule)) return null;
+    return (active.length ? active : readers).filter(d => this.chosenRule(d) === 'allow');
+  },
+
+  chosenRule(d) {
+    const input = document.getElementById(`fDevice${d.id}`);
+    return input.type === 'checkbox' ? (input.checked ? 'allow' : 'block') : input.value;
+  },
+
+  /* Explica qué pasa en cada equipo con lo elegido en el formulario, y muestra la fecha de retiro si está inactivo */
+  paintDevices() {
+    const active = document.getElementById('fIsActive')?.value !== 'false';
     const lastDay = document.getElementById('fLastDayField');
     if (lastDay) lastDay.hidden = active;
-    for (const d of this.doors) {
-      const rule = value(`fDoor${d.id}`), enters = active && (rule === 'allow' || (rule === 'department' && d.department_ids.includes(Number(value('fDept')))));
-      document.getElementById(`fDoorState${d.id}`).textContent = !active ? 'No entra: está inactivo' : enters ? 'Entra' : 'No entra';
-    }
+    for (const d of this.devices) document.getElementById(`fDeviceState${d.id}`).textContent = d.purpose === 'access' ? this.doorState(d, active) : this.readerState(d, active);
+  },
+
+  doorState(d, active) {
+    if (!active) return 'No entra: está inactivo.';
+    const rule = this.chosenRule(d), byDepartment = d.department_ids.includes(Number(document.getElementById('fDept').value));
+    const enters = rule === 'allow' || (rule === 'department' && byDepartment);
+    const text = rule === 'allow' ? 'Entra: tiene permiso individual.' : rule === 'block' ? 'No entra: tiene bloqueo individual.'
+      : byDepartment ? 'Entra: por su departamento.' : 'No entra: su departamento no tiene permiso.';
+    if (enters !== d.allowed || !this.editing) return text;
+    return text + (d.is_active === false ? ' El equipo está en pausa.' : enters && !d.synced ? ' Falta enviarlo al equipo.' : !enters && d.present && !d.blocked ? ' Todavía puede entrar: falta quitarlo del equipo.' : '');
+  },
+
+  readerState(d, active) {
+    const marks = this.chosenRule(d) === 'allow', saved = d.rule !== 'block', live = this.live?.[d.id];
+    if (!active) return 'No puede marcar: está inactivo. Su rostro y su huella se conservan.';
+    if (!this.editing) return marks ? 'Podrá marcar aquí al guardar.' : 'No se enviará a este equipo.';
+    if (marks !== saved || !this.editing.is_active) return marks ? 'Podrá marcar aquí al guardar.' : 'No podrá marcar aquí. Su rostro y su huella se conservan en el equipo.';
+    const wait = d.is_active === false ? ' El equipo está en pausa.' : live && !live.online ? ' El equipo no responde ahora.' : '';
+    if (!marks) return d.present && !d.blocked ? `Todavía puede marcar aquí: se bloquea cuando el equipo responda.${wait}` : `No marca aquí: el equipo no lo deja pasar.${wait}`;
+    if (!d.synced || (live?.online && !live.present)) return `Falta enviarlo a este equipo.${wait}`;
+    if (!live?.online) return `Puede marcar aquí.${wait}`;
+    if (!live.enters) return 'El equipo no lo deja pasar. Usa «Completar» en Dispositivo.';
+    const join = list => list.length > 1 ? `${list.slice(0, -1).join(', ')} y ${list.at(-1)}` : list[0];
+    const has = [live.face && 'rostro', live.fingerprints && 'huella', live.card && 'tarjeta'].filter(Boolean);
+    if (!has.length) return 'Está en el equipo, pero sin rostro, huella ni tarjeta: todavía no puede marcar.';
+    const lacks = [!live.face && 'el rostro', !live.fingerprints && 'la huella'].filter(Boolean);
+    return `Puede marcar con ${join(has)}.${lacks.length ? ` No tiene ${lacks.join(' ni ')} en este equipo.` : ''}`;
+  },
+
+  /* Lo que hay en cada equipo ahora. Llega después de abrir, para no demorar el formulario */
+  async loadLive(id) {
+    try {
+      const live = await API.get(`/api/employees/${id}/devices/live`);
+      if (this.editing?.id !== id || !document.getElementById('fDevices')) return;
+      this.live = Object.fromEntries(live.map(d => [d.id, d]));
+      this.paintDevices();
+    } catch (e) { console.warn('No se pudo consultar a los equipos', e); }
   },
 
   /* Marca el dato rechazado junto a su campo. Sin campo conocido, avisa arriba */
@@ -595,10 +661,13 @@ const EmployeesPage = {
       : !id && !/^\d+$/.test(body.employee_code) ? ['fCode', 'El código debe tener solo números']
       : body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email) ? ['fEmail', 'Revisa el correo: no parece válido']
       : body.inactive_since === null && (this.editing.is_active || this.editing.inactive_since) ? ['fInactiveSince', 'Elige su último día de trabajo']
-      : body.inactive_since > today ? ['fInactiveSince', 'No puede ser un día futuro'] : [];
+      : body.inactive_since > today ? ['fInactiveSince', 'No puede ser un día futuro']
+      : this.chosenReaders()?.length === 0 ? ['fReaders', 'Elige al menos un biométrico de asistencia que no esté en pausa. Si no, no podrá marcar.'] : [];
     this.showProblem(field, problem);
     if (problem) return;
 
+    const rules = Auth.canManageDevice() ? Object.fromEntries(this.devices.filter(d => this.chosenRule(d) !== d.rule).map(d => [d.id, this.chosenRule(d)])) : {};
+    if (!id && Object.keys(rules).length) body.device_rules = rules;
     // Solo lo que cambió: enviar el horario borra los turnos futuros, y enviar el carné
     // desactivado borra la tarjeta, aunque nadie los haya tocado
     if (id) body = Object.fromEntries(Object.entries(body).filter(([k, v]) => v !== (this.editing[k] || (typeof v === 'boolean' ? false : null))));
@@ -607,14 +676,13 @@ const EmployeesPage = {
     button.classList.add('btn-loading');
     try {
       const saved = id ? await API.put(`/api/employees/${id}`, body) : await API.post('/api/employees', body);
-      let photoError = '', doorError = '', current = saved;
-      const rules = Object.fromEntries(this.doors.filter(d => value(`fDoor${d.id}`) !== d.rule).map(d => [d.id, value(`fDoor${d.id}`)]));
-      if (Object.keys(rules).length) {
+      let photoError = '', deviceError = '', current = saved;
+      if (id && Object.keys(rules).length) {
         try {
-          await API.put(`/api/employees/${saved.id}/doors`, { rules });
+          await API.put(`/api/employees/${saved.id}/devices`, { rules });
           current = await API.get(`/api/employees/${saved.id}`) || saved;
         } catch (e) {
-          doorError = e.message;
+          deviceError = e.message;
         }
       }
       if (this.selectedPhotoFile) {
@@ -627,9 +695,9 @@ const EmployeesPage = {
           photoError = e.message;
         }
       }
-      if (doorError) Toast.show(`Se guardó el empleado, pero no sus puertas: ${UI.esc(doorError)}`, 'warning', 7000);
+      if (deviceError) Toast.show(`Se guardó el empleado, pero no dónde marca o entra: ${UI.esc(deviceError)}`, 'warning', 7000);
       if (photoError) Toast.show(`Se guardó el empleado, pero no la foto: ${UI.esc(photoError)}`, 'warning', 7000);
-      if (!doorError && !photoError) this.savedMessage(current, 'Empleado guardado');
+      if (!deviceError && !photoError) this.savedMessage(current, 'Empleado guardado');
       Modal.close();
       this.loadTable();
     } catch (e) {
@@ -899,6 +967,10 @@ const EmployeesPage = {
     let readers = [];
     try { emp = await API.get(`/api/employees/${id}`); } catch (e) { /* el nombre es opcional */ }
     try { readers = ((await API.get('/api/device/status')).devices || []).filter(d => d.is_active && d.purpose !== 'access'); } catch (e) { /* se usa el principal */ }
+    try {
+      const allowed = new Set((await API.get(`/api/employees/${id}/devices`)).filter(d => d.allowed).map(d => d.id));
+      readers = readers.filter(d => allowed.has(d.id));
+    } catch (e) { /* el servidor lo revisa */ }
     this._enrollEmpId = id;
     const fingers = ['Pulgar', 'Índice', 'Medio', 'Anular', 'Meñique'];
     const hand = (name, first) => `<optgroup label="${name}">${fingers.map((f, i) => `<option value="${first + i}" ${first + i === 2 ? 'selected' : ''}>${f}</option>`).join('')}</optgroup>`;
@@ -908,7 +980,7 @@ const EmployeesPage = {
         <p class="form-intro">Huella de <strong>${UI.esc(emp?.full_name || 'este empleado')}</strong>. Elige el dedo, inicia la captura y pide que lo ponga en el lector del biométrico.</p>
         <div class="field"><label for="fpFingerSelect">Dedo</label>
           <select id="fpFingerSelect">${hand('Mano derecha', 1)}${hand('Mano izquierda', 6)}</select></div>
-        ${readers.length > 1 ? `<div class="field"><label for="fpDevice">Dónde está la persona</label><select id="fpDevice">${UI.options(readers)}</select><div class="field-hint">La huella se copia después a los demás equipos.</div></div>` : ''}
+        ${readers.length > 1 ? `<div class="field"><label for="fpDevice">Dónde está la persona</label><select id="fpDevice">${UI.options(readers)}</select><div class="field-hint">La huella se copia después a los demás equipos donde marca o entra.</div></div>` : ''}
       </div>
       <div class="fp-progress" id="fpEnrollProgress" hidden>
         <div class="spinner"></div>

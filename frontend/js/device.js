@@ -306,8 +306,8 @@ const DevicePage = {
         ${item(!r.conflicts.length, r.conflicts.length ? `${n(r.conflicts.length)} números del equipo son de otra persona. Hay que corregirlo en el equipo antes de activarlo.` : 'Ningún número está asignado a otra persona.')}
         ${door ? `${r.employees ? item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} personas autorizadas.` : `Tiene a las ${n(r.employees)} personas autorizadas.`) : item(false, 'Todavía no has elegido quién entra.')}
         ${r.extra ? item(false, `${n(r.extra)} empleados pueden abrir la puerta sin permiso. Se retiran, o se bloquean si están inactivos, al completar o activar.`) : ''}
-        ${r.unknown.length ? item(false, `${n(r.unknown.length)} usuarios no están en el sistema y pueden abrir la puerta.`) : ''}` : item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} empleados activos.` : `Tiene a los ${n(r.employees)} empleados activos.`) + (r.extra ? item(false, `${n(r.extra)} empleados inactivos todavía pueden marcar. Se bloquean al completar o activar.`) : '')}
-        ${r.blocked ? item(true, `${n(r.blocked)} empleados inactivos están bloqueados: no pueden pasar.`) : ''}
+        ${r.unknown.length ? item(false, `${n(r.unknown.length)} usuarios no están en el sistema y pueden abrir la puerta.`) : ''}` : item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} empleados que marcan aquí.` : `Tiene a los ${n(r.employees)} empleados que marcan aquí.`) + (r.extra ? item(false, `${n(r.extra)} empleados inactivos, o que no marcan aquí, todavía pueden marcar. Se bloquean al completar o activar.`) : '')}
+        ${r.blocked ? item(true, `${n(r.blocked)} empleados están bloqueados: están inactivos o no marcan aquí.`) : ''}
         ${r.missing_faces ? item(false, `${n(r.missing_faces)} empleados con foto en el sistema no tienen rostro en el equipo.`) : ''}
         ${item(r.clock_ok, r.clock_ok ? 'La hora es correcta.' : 'La hora o la zona horaria está mal. Se corrige al activarlo.')}
         ${item(true, `${n(r.users)} usuarios: ${n(r.faces)} con rostro y ${n(r.fingerprints)} con huella.`)}
@@ -352,7 +352,7 @@ const DevicePage = {
       <p class="form-intro">Se compara con el equipo y se envía solo lo que falte: empleados, tarjetas, fotos y huellas. Lo que ya tiene no se toca.</p>
       <div class="choices">
         <label class="choice"><input type="radio" name="sendWho" value="one" checked><span>Probar con una persona<small>Recomendado la primera vez.</small></span></label>
-        <label class="choice"><input type="radio" name="sendWho" value="all"><span>${door ? `Las ${employees.length} personas autorizadas<small>También retira del equipo a quienes no tienen permiso.</small>` : 'Todo el personal activo<small>Puede tardar varios minutos. También bloquea a los inactivos. Hazlo fuera de las horas de entrada y salida.</small>'}</span></label>
+        <label class="choice"><input type="radio" name="sendWho" value="all"><span>${door ? `Las ${employees.length} personas autorizadas<small>También retira del equipo a quienes no tienen permiso.</small>` : 'Todo el personal que marca aquí<small>Puede tardar varios minutos. También bloquea a quien no debe marcar. Hazlo fuera de las horas de entrada y salida.</small>'}</span></label>
       </div>
       <div id="sendPicker" class="field"><label for="sendSearch">Empleado</label>${UI.picker('sendSearch', 'sendEmployee', employees)}</div>`, `
       <button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
@@ -389,7 +389,7 @@ const DevicePage = {
         ${running || job.total ? `<div class="progress ${running && !job.total ? 'busy' : ''}"><div ${job.total ? `style="width:${percent}%"` : ''}></div></div>` : ''}
         ${job.total ? `<p class="cell-muted">${job.done} de ${job.total} personas. Enviados: ${job.users} empleados, ${job.photos} fotos y ${job.fingerprints} huellas.</p>` : ''}
         ${job.removed ? `<p class="cell-muted">Retirados del equipo por no tener permiso: ${job.removed}.</p>` : ''}
-        ${job.blocked ? `<p class="cell-muted">Inactivos bloqueados en el equipo: ${job.blocked}.</p>` : ''}
+        ${job.blocked ? `<p class="cell-muted">Bloqueados en el equipo, por estar inactivos o no marcar aquí: ${job.blocked}.</p>` : ''}
         ${job.failed ? `<details class="report-list" ${running ? '' : 'open'}><summary>No se pudo completar: ${job.failed}</summary><ul>${job.errors.slice(0, 200).map(x => `<li>${UI.esc(x)}</li>`).join('')}</ul></details>` : ''}
       </div>`;
     if (running) this.sendTimer = setTimeout(() => this.pollSend(), 1500);
@@ -425,7 +425,7 @@ const DevicePage = {
   pause() {
     const id = this.deviceId;
     this.deviceAction(`Pausar ${this.name(this.current())}`, this.isDoor(this.current()) ? 'La puerta seguirá abriendo a quienes ya están en ella, aunque les quites el permiso, hasta que lo actives de nuevo.' : 'Sus marcas dejarán de descargarse. Quedan guardadas en el equipo y se traen al activarlo de nuevo.',
-      () => API.post(`/api/device/devices/${id}/pause`, {}), 'Equipo en pausa');
+      () => API.post(`/api/device/devices/${id}/pause`, {}), r => r?.only_here ? `Equipo en pausa. ${r.only_here} ${r.only_here === 1 ? 'empleado solo marca' : 'empleados solo marcan'} aquí: elige otro equipo en su ficha` : 'Equipo en pausa');
   },
   remove() {
     const id = this.deviceId;

@@ -238,14 +238,17 @@ def get(path, q):
         return items[skip:skip + int(q.get("limit", 50))]
     if path.startswith("/api/employees/"):
         emp = next((e for e in EMPLOYEES if str(e["id"]) == path.split("/")[3]), None)
-        if emp and path.endswith("/doors"):
-            return [dict(id=d["id"], name=d["name"], is_active=d["is_active"], department_ids=r["department_ids"], allowed=emp["id"] in _allowed(r),
-                         rule="allow" if emp["id"] in r["allowed_ids"] else "block" if emp["id"] in r["blocked_ids"] else "department")
-                    for d in DEVICES if d["purpose"] == "access" for r in [_access(d)]]
+        if path == "/api/employees/device-options" or (emp and path.endswith("/devices")):
+            return [dict(id=d["id"], name=d["name"], purpose=d["purpose"], is_active=d["is_active"], department_ids=r["department_ids"], error=None,
+                         allowed=bool(emp) and (not door or emp["id"] in _allowed(r)), present=bool(emp), synced=True, blocked=False,
+                         rule=("allow" if emp["id"] in r["allowed_ids"] else "block" if emp["id"] in r["blocked_ids"] else "department") if door and emp else "department" if door else "allow")
+                    for d in DEVICES for door in [d["purpose"] == "access"] for r in [_access(d) if door else dict(department_ids=[])]]
+        if emp and path.endswith("/devices/live"):
+            return [dict(id=d["id"], online=True, present=True, enters=True, face=True, fingerprints=1, card=False) for d in DEVICES]
         if emp and path.endswith("/attendance-summary"):
             return dict(employee=dict(id=emp["id"], employee_code=emp["employee_code"], full_name=emp["full_name"], department=emp["department"]["name"],
                                       position=emp["position"]["name"], schedule=(emp["schedule"] or {}).get("name", "Sin horario"), photo_path=None, is_active=emp["is_active"]),
-                        devices=[dict(id=d["id"], name=d["name"], is_active=d["is_active"], synced=True, error=None) for d in DEVICES if d["purpose"] == "attendance"],
+                        devices=[dict(id=d["id"], name=d["name"], is_active=d["is_active"], allowed=True, present=True, blocked=False, synced=True, error=None) for d in DEVICES if d["purpose"] == "attendance"],
                         doors=[dict(id=d["id"], name=d["name"], allowed=True, synced=True, reason="Por su departamento") for d in DEVICES if d["purpose"] == "access" and emp["id"] in _allowed(_access(d))],
                         period=dict(date_from=(TODAY - timedelta(days=29)).isoformat(), date_to=TODAY.isoformat()),
                         stats=dict(total_days=30, days_present=22, days_absent=8, days_late=3, attendance_rate=73.3, total_hours_worked=187.0, avg_hours_per_day=8.5),

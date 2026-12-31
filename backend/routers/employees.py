@@ -145,6 +145,14 @@ def delete_position(pos_id: int, db: Session = Depends(get_db), current_user=Dep
 
 # ── Empleados ─────────────────────────────────────────────────────────────────
 
+def _may_manage_devices(user) -> bool:
+    try:
+        require_device(user)
+        return True
+    except HTTPException:
+        return False
+
+
 def _find(db: Session, emp_id: int) -> Employee:
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
@@ -295,6 +303,12 @@ def capture_photo_from_device(device_id: Optional[int] = None, db: Session = Dep
         raise HTTPException(status_code=503, detail=f"No se pudo conectar con el biométrico: {str(e)}")
 
 
+@router.get("/device-options")
+def device_options(db: Session = Depends(get_db), _=Depends(require_view_employees)):
+    """Los equipos y la regla con la que empieza un empleado nuevo."""
+    return devices.person_devices(db)
+
+
 @router.get("/{emp_id}", response_model=EmployeeOut)
 def get_employee(emp_id: int, db: Session = Depends(get_db), _=Depends(require_view_employees)):
     return _ready(db, _find(db, emp_id))
@@ -304,16 +318,25 @@ def get_employee(emp_id: int, db: Session = Depends(get_db), _=Depends(require_v
 def create_employee(data: EmployeeCreate, db: Session = Depends(get_db), current_user=Depends(require_admin)):
     if db.query(Employee).filter(Employee.employee_code == data.employee_code).first():
         raise HTTPException(status_code=400, detail="El código de empleado ya existe")
-    fields = data.model_dump()
+    fields = data.model_dump(exclude={"device_rules"})
     _check(db, fields)
+    if data.device_rules and not _may_manage_devices(current_user):
+        raise HTTPException(status_code=403, detail="No tienes permiso para elegir en qué equipos queda")
     if data.qr_enabled and not data.card_number:
         fields["card_number"] = _new_card(db)
 
     emp = Employee(**fields)
     db.add(emp)
+    db.flush()
+    try:
+        # Antes de enviarlo: así nunca llega a un equipo donde no debe estar
+        changes = devices.save_person_rules(db, emp, data.device_rules, new=True)[1]
+    except devices.DeviceError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
     db.commit()
     db.refresh(emp)
-    log_action(db, current_user.id, "CREATE", "Employee", str(emp.id), f"Creado empleado {emp.employee_code} ({emp.full_name})")
+    log_action(db, current_user.id, "CREATE", "Employee", str(emp.id), "; ".join([f"Creado empleado {emp.employee_code} ({emp.full_name})", *changes]))
 
     # Enviar a los biométricos activos; si alguno no responde, queda pendiente
     devices.push_to_active(db, [emp])
@@ -433,28 +456,40 @@ def delete_employee(emp_id: int, db: Session = Depends(get_db), current_user=Dep
     log_action(db, current_user.id, "DELETE", "Employee", str(emp_id), f"Eliminado empleado {code} ({name})")
 
 
-# ── Puertas ───────────────────────────────────────────────────────────────────
+# ── Biométricos donde marca y puertas por las que entra ───────────────────────
 
-class PersonDoors(BaseModel):
+class PersonDevices(BaseModel):
     rules: Dict[int, Literal["department", "allow", "block"]]
+
+
+@router.get("/{emp_id}/devices")
+def get_person_devices(emp_id: int, db: Session = Depends(get_db), _=Depends(require_view_employees)):
+    return devices.person_devices(db, _find(db, emp_id))
+
+
+@router.get("/{emp_id}/devices/live")
+def get_live_status(emp_id: int, db: Session = Depends(get_db), _=Depends(require_view_employees)):
+    """Pregunta a cada equipo si la persona está, si puede pasar y qué credenciales tiene. No cambia nada."""
+    return devices.live_status(db, _find(db, emp_id))
 
 
 @router.get("/{emp_id}/doors")
 def get_doors(emp_id: int, db: Session = Depends(get_db), _=Depends(require_device)):
-    return devices.employee_doors(db, _find(db, emp_id))
+    return [d for d in devices.person_devices(db, _find(db, emp_id)) if d["purpose"] == "access"]
 
 
 @router.put("/{emp_id}/doors")
-def set_doors(emp_id: int, data: PersonDoors, db: Session = Depends(get_db), current_user=Depends(require_device)):
-    """Permiso o bloqueo individual en cada puerta. Es la misma excepción que se ve en «Quién entra»."""
+@router.put("/{emp_id}/devices")
+def set_person_devices(emp_id: int, data: PersonDevices, db: Session = Depends(get_db), current_user=Depends(require_device)):
+    """Dónde marca y por qué puertas entra. En una puerta es la misma excepción que se ve en «Quién entra»."""
     emp = _find(db, emp_id)
     try:
         changes = devices.set_person_rules(db, emp, data.rules)
     except devices.DeviceError as e:
         raise HTTPException(status_code=409, detail=str(e))
     if changes:
-        log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"Puertas de {emp.employee_code} ({emp.full_name}). {'; '.join(changes)}")
-    return devices.employee_doors(db, emp)
+        log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"Equipos de {emp.employee_code} ({emp.full_name}). {'; '.join(changes)}")
+    return devices.person_devices(db, emp)
 
 
 # ── Foto ──────────────────────────────────────────────────────────────────────
@@ -545,11 +580,13 @@ class FingerprintEnrollBody(BaseModel):
     device_id: Optional[int] = None
 
 
-def _on_other_devices(db: Session, main_id: int, emp: Employee, action) -> tuple[list, list]:
-    """Repite una acción en los demás equipos activos donde va esa persona. Devuelve (hechos, no hechos)."""
+def _on_other_devices(db: Session, main_id: int, emp: Employee, action, blocked=False) -> tuple[list, list]:
+    """Repite una acción en los demás equipos activos donde va esa persona y, si se pide, donde está bloqueada.
+    Devuelve (hechos, no hechos)."""
     done, failed = [], []
+    present = {i for (i,) in db.query(EmployeeDeviceSync.device_id).filter_by(employee_id=emp.id)} if blocked else set()
     for cfg in devices.active_devices(db):
-        if cfg.id == main_id or not devices.is_allowed(db, cfg, emp):
+        if cfg.id == main_id or not (cfg.id in present or devices.is_allowed(db, cfg, emp)):
             continue
         try:
             with devices.connect(cfg) as client:
@@ -584,6 +621,10 @@ def enroll_fingerprint(
     cfg = devices.get_device(db, body.device_id)
     if not cfg:
         raise HTTPException(status_code=503, detail="No hay configuración de dispositivo")
+    if not devices.is_access(cfg) and not devices.is_allowed(db, cfg, emp):
+        if body.device_id:
+            raise HTTPException(status_code=409, detail=f"{emp.full_name} no marca en {devices.device_name(cfg)}. Elige otro equipo o cámbialo en su ficha.")
+        cfg = next((d for d in devices.active_devices(db) if not devices.is_access(d) and devices.is_allowed(db, d, emp)), cfg)
 
     if devices.is_access(cfg):
         raise HTTPException(status_code=400, detail="La huella se registra en un equipo de asistencia. Desde ahí se copia a las puertas donde tenga permiso.")
@@ -624,7 +665,7 @@ def delete_fingerprint(
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
 
-    done, failed = _on_other_devices(db, None, emp, lambda client, _cfg: client.delete_fingerprint(devices.device_code(emp), finger_id))
+    done, failed = _on_other_devices(db, None, emp, lambda client, _cfg: client.delete_fingerprint(devices.device_code(emp), finger_id), blocked=True)
     if not done:
         raise HTTPException(status_code=502, detail="No se pudo eliminar la huella en ningún biométrico")
 
@@ -904,6 +945,7 @@ def get_employee_attendance_summary(
             "device_name": device_names.get(r.device_id),
         })
 
+    person = devices.person_devices(db, emp)
     return {
         "employee": {
             "id": emp.id,
@@ -916,8 +958,8 @@ def get_employee_attendance_summary(
             "is_active": emp.is_active,
             "inactive_since": emp.inactive_since,
         },
-        "devices": devices.employee_devices(db, emp.id),
-        "doors": devices.employee_doors(db, emp),
+        "devices": [d for d in person if d["purpose"] == "attendance"],
+        "doors": [d for d in person if d["purpose"] == "access"],
         "period": {
             "date_from": date_from.isoformat(),
             "date_to": today.isoformat(),
