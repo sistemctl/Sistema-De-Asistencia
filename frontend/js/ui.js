@@ -280,6 +280,7 @@ const UI = {
   },
 
   method(method) {
+    if (!method) return '—';
     const m = String(method).toLowerCase();
     if (m.includes('face') || m.includes('facial')) return 'Facial';
     if (m.includes('qr')) return 'Código QR';

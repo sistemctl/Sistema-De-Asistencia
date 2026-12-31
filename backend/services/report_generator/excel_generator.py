@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Optional
 from sqlalchemy.orm import Session
 from backend.models import AttendanceRecord, Employee
+from backend.utils import METHODS
 
 def generate_excel_report(
     db: Session,
@@ -71,7 +72,7 @@ def generate_excel_report(
             r.event_time.strftime("%d/%m/%Y"),
             r.event_time.strftime("%H:%M:%S"),
             "Entrada" if r.event_type == "entry" else "Salida",
-            r.auth_method or "-",
+            METHODS.get(r.auth_method, r.auth_method) or "-",
             "Sí" if r.is_late else "No",
         ]
         ws.append(row)

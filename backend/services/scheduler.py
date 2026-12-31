@@ -18,7 +18,7 @@ from backend.services.hikvision import HikvisionClient
 from backend.services.email import notify_attendance_alert, notify_employee_lateness, notify_daily_report
 from backend.services.attendance_processor import process_daily_attendance_bulk
 from backend.config import SYNC_MAX_EVENTS, TIMEZONE
-from backend.utils import get_local_now, to_local_datetime
+from backend.utils import auth_method_of, get_local_now, to_local_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -601,11 +601,10 @@ def _process_access(db: Session, raw_events: list[dict], cfg) -> int:
     for event_id, (code, when, event) in found.items():
         if event_id in known:
             continue
-        emp, minor = people.get(code), event.get("minor", 75)
-        method = "card" if minor in (1, 2) else "fingerprint" if minor == 38 else "face" if minor == 75 else event.get("currentVerifyMode")
+        emp = people.get(code)
         db.add(AccessRecord(
             device_id=cfg.id, employee_id=emp.id if emp else None, device_event_id=event_id, device_user_id=code,
-            person_name=emp.full_name if emp else event.get("name"), event_time=when, auth_method=str(method or "")[:30] or None))
+            person_name=emp.full_name if emp else event.get("name"), event_time=when, auth_method=auth_method_of(event, bool(emp and emp.qr_enabled))))
         new += 1
     db.commit()
     return new
@@ -830,27 +829,13 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
         if employee.schedule and employee.schedule.shift_type == "flexible":
             is_late = False
 
-        raw_verify_mode = event.get("currentVerifyMode")
-        auth_method = raw_verify_mode
-        if raw_verify_mode:
-            vm = str(raw_verify_mode).lower()
-            if "card" in vm:
-                if employee.qr_enabled:
-                    auth_method = "qr"
-                else:
-                    auth_method = "card"
-            elif "face" in vm:
-                auth_method = "face"
-            elif "fprint" in vm or "finger" in vm:
-                auth_method = "fingerprint"
-
         record = AttendanceRecord(
             employee_id=employee.id,
             device_event_id=str(event_id),
             device_user_id=str(device_uid) if device_uid else None,
             event_time=event_time,
             event_type=event_type,
-            auth_method=auth_method,
+            auth_method=auth_method_of(event, employee.qr_enabled),
             is_late=is_late,
             device_id=cfg.id if cfg else None,
             raw_data=json.dumps(event),

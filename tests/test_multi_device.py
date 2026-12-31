@@ -115,6 +115,20 @@ S.sync_historic_job(str(yesterday), str(yesterday))
 day = next(s for s in process_daily_attendance_bulk(D.SessionLocal(), yesterday) if s["employee_id"] == 3)
 ok("entrada en uno y salida en el otro: una sola jornada", bool(day["punches"]["entry_1"] and day["punches"]["exit_1"]) and 9 < day["hours_worked"] <= 10, day)
 
+# Con qué marcó: el equipo informa siempre todos los métodos que permite; el que se usó está en el código de la lectura
+every_mode = "faceOrFpOrCardOrPw"
+db.query(M.Employee).filter_by(employee_code="1002").update(dict(qr_enabled=True, card_number="2883813665"))
+db.commit()
+used = [("1002", 75, "face"), ("1002", 1, "qr"), ("1002", 38, "fingerprint"), ("1003", 1, "card"), ("1003", 75, "face"), ("1003", 101, None)]
+for n, (code, minor, _) in enumerate(used):
+    one.mark(700 + n, TODAY.replace(hour=12) - timedelta(days=1, seconds=n), code)
+    next(e for e in one.events if e["serialNo"] == 700 + n).update(minor=minor, currentVerifyMode=every_mode, cardNo="2883813665" if code == "1002" else "")
+S.sync_historic_job(str(yesterday), str(yesterday))
+found = {json.loads(m.raw_data)["serialNo"]: m.auth_method for m in marks().filter(M.AttendanceRecord.raw_data.contains(every_mode))}
+ok("guarda el método que usó la persona, no los que permite el equipo", found == {700 + n: method for n, (_, _, method) in enumerate(used)}, found)
+db.query(M.Employee).filter_by(employee_code="1002").update(dict(qr_enabled=False, card_number=None))
+db.commit()
+
 # ── Un equipo apagado ─────────────────────────────────────────────────────────
 two.online = False
 db.expire_all()

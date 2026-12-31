@@ -11,12 +11,12 @@ from backend.auth import check_permission_or
 from backend.database import get_db
 from backend.models import AccessRecord, Department, DeviceConfig, Employee
 from backend.services import devices
+from backend.utils import METHODS
 
 router = APIRouter(prefix="/api/access", tags=["access"])
 can_view = check_permission_or("perm_export_reports", "perm_manage_device")
 
 MAX_EXPORT = 50000
-METHODS = dict(face="Facial", card="Tarjeta", qr="QR", fingerprint="Huella")
 
 
 def _filtered(
