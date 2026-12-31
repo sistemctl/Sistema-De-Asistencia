@@ -681,11 +681,9 @@ const EmployeesPage = {
               <div style="font-weight: 800; font-size: 0.95rem; color: #0f172a; line-height: 1.2; margin-bottom: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-overflow: ellipsis; max-height: 36px;">${emp.first_name}<br/>${emp.last_name}</div>
               <div style="font-size: 0.65rem; font-weight: 700; color: ${primaryColor}; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">${emp.position?.name || 'EMPLEADO'}</div>
               
-              <!-- Línea única para Departamento y Tipo de Sangre -->
+              <!-- Departamento -->
               <div style="display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 0.62rem; color: #64748b; font-weight: 600; margin-bottom: 8px; line-height: 1;">
                 ${settings.qr_badge_show_department && emp.department?.name ? `<span>${emp.department.name}</span>` : ''}
-                ${settings.qr_badge_show_department && emp.department?.name && settings.qr_badge_show_blood_type ? `<span style="opacity: 0.4;">|</span>` : ''}
-                ${settings.qr_badge_show_blood_type ? `<span style="color: #ef4444; font-weight: 800;">O+</span>` : ''}
               </div>
               
               <!-- Contenedor del QR -->
