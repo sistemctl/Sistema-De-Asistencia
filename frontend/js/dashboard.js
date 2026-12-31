@@ -194,7 +194,7 @@ const DashboardPage = {
           info.textContent = 'En línea';
         } else {
           indicator.className = 'biometric-indicator offline';
-          info.textContent = 'Modo simulado';
+          info.textContent = 'Sin conexión';
         }
       }
     } catch (e) {

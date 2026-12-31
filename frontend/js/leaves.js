@@ -174,11 +174,11 @@ const LeavesPage = {
       }
 
       const typeLabels = {
-        vacation: { text: "Vacaciones", class: "badge-teal", color: "#0f766e" },
-        medical: { text: "Incapacidad Médica", class: "badge-purple", color: "#7c3aed" },
-        paid_leave: { text: "Licencia Remunerada", class: "badge-blue", color: "#2563eb" },
-        unpaid_leave: { text: "Licencia No Remunerada", class: "badge-indigo", color: "#4f46e5" },
-        suspension: { text: "Suspensión", class: "badge-danger", color: "#b91c1c" }
+        vacation: { text: "Vacaciones", class: "badge-teal", color: "success" },
+        medical: { text: "Incapacidad Médica", class: "badge-purple", color: "purple" },
+        paid_leave: { text: "Licencia Remunerada", class: "badge-blue", color: "accent" },
+        unpaid_leave: { text: "Licencia No Remunerada", class: "badge-indigo", color: "warning" },
+        suspension: { text: "Suspensión", class: "badge-danger", color: "danger" }
       };
 
       tbody.innerHTML = leaves.map(l => {
@@ -187,7 +187,7 @@ const LeavesPage = {
         const empCode = emp ? emp.employee_code : '-';
         const empPhoto = emp && emp.photo_path ? emp.photo_path : null;
 
-        const info = typeLabels[l.leave_type] || { text: l.leave_type, class: "badge-gray", color: "#64748b" };
+        const info = typeLabels[l.leave_type] || { text: l.leave_type, class: "badge-gray", color: "accent" };
 
         const start = new Date(l.start_date + 'T00:00:00');
         const end = new Date(l.end_date + 'T00:00:00');
@@ -222,7 +222,7 @@ const LeavesPage = {
               </div>
             </td>
             <td>
-              <span class="badge" style="background: ${info.color}15; color: ${info.color}; border: 1px solid ${info.color}30; font-weight: 600; padding: 4px 8px; border-radius: 6px; font-size: 0.78rem;">
+              <span class="badge" style="background: rgba(var(--${info.color}-rgb), .09); color: var(--${info.color}); font-weight: 600; padding: 4px 8px; border-radius: 6px; font-size: 0.78rem;">
                 ${info.text}
               </span>
             </td>

@@ -1,95 +1,134 @@
-@import url('https://api.fontshare.com/v2/css?f[]=satoshi@300,400,500,700,900&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+/* Tokens de diseño. js/theme.js sobrescribe --accent* y los fondos con los colores de marca. */
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('fonts/ibm-plex-sans-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/ibm-plex-mono-latin-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 500 700;
+  font-display: swap;
+  src: url('fonts/ibm-plex-mono-latin-500.woff2') format('woff2');
+}
 
 :root {
-  /* Industrial / Hardware Terminal */
-  --bg-base:     #e8ecf0; /* Titanio frío — base de toda la shell */
-  --bg-raised:   #f4f6f8;
-  --surface-1:   #f4f6f8; /* Contenido principal — ligeramente elevado */
-  --surface-2:   #ffffff; /* Sidebar y modales — blanco puro */
-  --surface-3:   #dde1e8;
-  --border:      #c8cdd5; /* Bordes metálicos fuertes */
-  --border-light:#d8dce4;
-  --border-glow: rgba(0, 85, 255, 0.15);
+  color-scheme: light;
 
-  --accent:      #0055ff; /* Terminal Blue */
-  --accent-rgb:  0, 85, 255;
-  --accent-2:    #111827; /* Dark slate */
-  --accent-2-rgb: 17, 24, 39;
-  --accent-3:    #f59e0b; /* Amber */
+  /* Superficies: base (fondo) < 1 (tarjetas, campos, menús) ; 2 y 3 son rellenos sutiles */
+  --bg-base:      #f8fafc;
+  --surface-1:    #ffffff;
+  --surface-2:    #f4f6f9;
+  --surface-3:    #e8ecf1;
+  --bg-raised:    var(--surface-1);
 
-  --danger:      #ef4444; /* Hardware Red */
-  --warning:     #f59e0b; /* Hardware Amber */
-  --success:     #10b981; /* Hardware Green */
+  --border:       #e2e7ee;
+  --border-light: #d3dae4;
+  --border-strong:#c3ccd8;
 
-  --text-1:      #111827;
-  --text-2:      #374151;
-  --text-3:      #6b7280;
+  --text-1:       #17212f;
+  --text-2:       #435064;
+  --text-3:       #5f6c80;
 
-  --sidebar-w:   248px;
-  
-  /* Precision Hardware - almost no radius */
-  --radius:      0px;
-  --radius-sm:   0px;
-  --radius-inner: 0px;
+  /* Marca: solo acción principal, selección y foco */
+  --accent:       #2563eb;
+  --accent-rgb:   37, 99, 235;
+  --accent-hover: #1d4fbf;
+  --on-accent:    #ffffff;
+  --accent-2:     #475569;
+  --accent-2-rgb: 71, 85, 105;
 
-  /* No soft shadows. Only hard borders and structural shadows */
-  --shadow:      none;
-  --shadow-elevated: 0 4px 12px -2px rgba(17, 24, 39, 0.08), 0 0 0 1px rgba(17, 24, 39, 0.05);
+  /* Estados: legibles como texto sobre surface-1 y surface-2 */
+  --success:      #0a7044;
+  --success-rgb:  10, 112, 68;
+  --warning:      #9a5b00;
+  --warning-rgb:  180, 110, 0;
+  --danger:       #c42b2b;
+  --danger-rgb:   196, 43, 43;
+  --purple:       #6b46c1;
+  --purple-rgb:   107, 70, 193;
 
-  --font-display:'Satoshi', sans-serif;
-  --font-body:   'IBM Plex Sans', sans-serif;
-  --font-mono:   'JetBrains Mono', monospace;
+  --radius:       10px;
+  --radius-sm:    6px;
+  --radius-inner: 8px;
 
-  --punch-w:     3px; /* Slightly thicker for hardware feel */
-  --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow:          none;
+  --shadow-elevated: 0 12px 32px -8px rgba(23, 33, 47, .22), 0 2px 6px rgba(23, 33, 47, .08);
+  --focus-ring:      0 0 0 3px rgba(var(--accent-rgb), .2);
+  --scrim:           rgba(23, 33, 47, .42);
+
+  --font-body:    'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: var(--font-body);
+  --font-mono:    'IBM Plex Mono', ui-monospace, Consolas, monospace;
+
+  --control-h:    36px;
+  --sidebar-w:    244px;
+  --topbar-h:     60px;
+  --ease-out:     cubic-bezier(.2, .8, .2, 1);
+
+  /* Alias de nombres que usan algunas pantallas */
+  --bg-body:       var(--bg-base);
+  --bg-card:       var(--surface-1);
+  --border-color:  var(--border);
+  --primary-color: var(--accent);
+  --accent-glow:   rgba(var(--accent-rgb), .15);
+  --error:         var(--danger);
+  --text-4:        var(--text-3);
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 html {
   font-size: 16px;
-  scroll-behavior: smooth;
-  overflow: hidden;
   scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 body {
   font-family: var(--font-body);
   background: var(--bg-base);
   color: var(--text-1);
-  min-height: 100vh;
-  line-height: 1.55;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow: hidden;
 }
 
-a { color: var(--accent); text-decoration: none; transition: color .15s linear; }
-a:hover { color: #0044cc; }
-button { cursor: pointer; font-family: inherit; border: none; background: none; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { color: var(--accent-hover); }
+button { cursor: pointer; font-family: inherit; border: none; background: none; color: inherit; }
 input, select, textarea { font-family: inherit; }
 img { max-width: 100%; height: auto; }
 
-code, kbd, samp, pre,
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Monoespaciada solo para códigos. Las horas van en la fuente general con cifras alineadas. */
+code, kbd, samp, pre { font-family: var(--font-mono); font-size: .92em; }
 [style*="font-family"][style*="mono"] {
-  font-family: var(--font-mono) !important;
+  font-family: var(--font-body) !important;
+  font-variant-numeric: tabular-nums;
 }
 
-::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 0; /* Hardware square scrollers */
+  background: var(--border-strong);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 99px;
 }
-::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--text-3); }
 
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: .01ms !important;
   }
 }

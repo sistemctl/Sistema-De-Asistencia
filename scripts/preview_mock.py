@@ -1,0 +1,226 @@
+"""Datos ficticios para `preview_frontend.py --mock`. Ningún nombre corresponde a personas reales."""
+import json
+from datetime import date, datetime, timedelta
+
+NOW = datetime.now().replace(microsecond=0)
+TODAY = NOW.date()
+CREATED = "2026-01-15T08:00:00"
+
+DEPTS = [{"id": i + 1, "name": n, "description": d, "created_at": CREATED} for i, (n, d) in enumerate([
+    ("Urgencias", "Atención 24 horas"), ("Enfermería", None), ("Administración", "Oficinas y contabilidad"),
+    ("Laboratorio clínico", "Toma de muestras"), ("Servicios generales", None)])]
+POSITIONS = [{"id": i + 1, "name": n, "description": d, "created_at": CREATED} for i, (n, d) in enumerate([
+    ("Auxiliar de enfermería", None), ("Médico general", None), ("Analista contable", "Área financiera"),
+    ("Bacteriólogo", None), ("Auxiliar de servicios generales", None)])]
+
+
+def _sched(i, name, kind, start, end, ls=None, le=None, days="1,2,3,4,5", late=False, cut=None):
+    return dict(id=i, name=name, shift_type=kind, work_start_time=start, work_end_time=end,
+                lunch_start_time=ls, lunch_end_time=le, work_days=days, mark_late_entries=late,
+                late_tolerance_minutes=5 if late else 0, entry_cutoff_time=cut, created_at=CREATED)
+
+
+SCHEDULES = [
+    _sched(1, "Administrativo", "split", "07:30", "18:00", "12:00", "14:00", late=True, cut="10:00"),
+    _sched(2, "Corrido", "continuous", "06:00", "18:00", days="1,2,3,4,5,6,7"),
+    _sched(3, "Noche", "continuous", "18:00", "06:00", days="1,2,3,4,5,6,7"),
+    _sched(4, "Por marcación", "flexible", "00:00", "00:00", days="1,2,3,4,5,6,7"),
+]
+NAMES = [("Ana", "Ejemplo Prueba"), ("Bruno", "Muestra Demo"), ("Carla", "Ficticia Modelo"), ("Diego", "Prueba Ensayo"),
+         ("Elena", "Demo Ejemplo"), ("Fabio", "Modelo Muestra"), ("Gloria Patricia", "Ensayo de la Demostración"),
+         ("Hugo", "Ejemplo Demo"), ("Irene", "Prueba Muestra"), ("Jaime", "Demo Ficticio"), ("Karen", "Muestra Ejemplo"),
+         ("Luis", "Ensayo Prueba"), ("Marta", "Modelo Demo"), ("Nicolás", "Ejemplo Ensayo")]
+EMPLOYEES = []
+for _i, (_f, _l) in enumerate(NAMES):
+    EMPLOYEES.append(dict(
+        id=_i + 1, employee_code=str(100001 + _i * 37), device_user_id=str(100001 + _i * 37), first_name=_f, last_name=_l,
+        full_name=f"{_f} {_l}", email=f"demo{_i + 1}@example.com" if _i % 3 else None, phone="3000000000" if _i % 2 else None,
+        position_id=_i % 5 + 1, position=POSITIONS[_i % 5], department_id=_i % 5 + 1, department=DEPTS[_i % 5],
+        schedule_id=None if _i == 9 else _i % 4 + 1, schedule=None if _i == 9 else SCHEDULES[_i % 4], photo_path=None,
+        card_number=str(9000 + _i) if _i % 4 == 0 else None, qr_enabled=_i % 4 == 0, is_active=_i != 12,
+        synced_to_device=_i % 5 != 3, work_start_time="07:00", work_end_time="18:00", created_at=CREATED))
+
+SETTINGS = dict(
+    system_name="Control de Asistencia", company_name="Clínica Demostración", logo_path=None, primary_color="#2563eb",
+    accent_color="#475569", bg_base_color="#f8fafc", bg_surface_color="#ffffff", work_days="1,2,3,4,5", time_format="24h",
+    tolerance_enable=True, entry_tolerance_minutes=10, exit_tolerance_minutes=10, require_checkin=True, require_checkout=True,
+    mark_late_enable=True, mark_late_limit_minutes=5, mark_absent_if_late_enable=False, mark_absent_if_late_limit_minutes=60,
+    mark_early_departure_enable=True, mark_early_departure_limit_minutes=0, mark_absent_if_early_checkout_enable=False,
+    mark_absent_if_early_checkout_limit_minutes=60, no_checkin_enable=True, no_checkin_status="Absent",
+    no_checkout_enable=True, no_checkout_status="Absent", flexible_shift_enable=True, flexible_shift_start="09:00:00",
+    flexible_shift_end="18:00:00", smtp_host="smtp.example.com", smtp_port=587, smtp_username="demo@example.com",
+    smtp_password="", smtp_use_tls=True, email_notifications_enabled=False, email_alerts_recipients="demo@example.com",
+    alert_device_offline=True, alert_employee_lateness=True, alert_admin_daily_report=True, cleanup_enabled=False,
+    cleanup_time="02:00", retention_attendance_days=1825, retention_audit_logs_days=365, retention_sync_logs_days=30,
+    cleanup_attendance_enabled=True, cleanup_audit_enabled=True, cleanup_sync_enabled=True, qr_badge_show_blood_type=True,
+    qr_badge_show_department=True, mobile_qr_portal_enabled=False, daily_report_time="19:00", absences_check_time="11:00",
+    backup_dir="backups", backup_retention_days=7, button_style="rounded", sidebar_style="dark", theme_preset="light",
+    card_style="glass", enable_mesh_bg=True)
+
+PERMS = ["users", "device", "settings", "employees", "schedules", "attendance"]
+
+
+def _user(i, name, username, role, on):
+    u = dict(id=i, username=username, full_name=name, role=role, is_active=i != 4, force_password_change=False,
+             created_at=CREATED, last_login=None if i == 4 else (NOW - timedelta(hours=i * 5)).isoformat())
+    u.update({f"perm_manage_{p}": on for p in PERMS})
+    u.update(perm_export_reports=True, perm_sync_device=on, perm_view_employees=True)
+    return u
+
+
+USERS = [_user(1, "Usuario Demostración", "admin", "admin", True), _user(2, "Gestor de Prueba", "gestor", "hr_admin", True),
+         _user(3, "Auditor de Prueba", "auditor", "viewer", False), _user(4, "Usuario Inactivo", "inactivo", "viewer", False)]
+
+
+def _summary(emp, d, k):
+    s = emp["schedule"]
+    kind = s["shift_type"] if s else "off"
+    absent, late, missing = k % 7 == 3, k % 5 == 1, k % 11 == 6
+    leave = "vacation" if k % 13 == 9 else None
+    at = lambda hm: f"{d.isoformat()}T{hm}:00"
+    p = dict(entry_1=None, exit_1=None, entry_2=None, exit_2=None)
+    l1 = l2 = 0
+    if not absent and not leave:
+        if kind == "split":
+            p.update(entry_1=None if missing else at("07:52" if late else "07:26"), exit_1=at("12:03"),
+                     entry_2=at("14:18" if late else "13:57"), exit_2=at("18:04"))
+            if late:
+                l1, l2 = 22, 18
+        else:
+            p.update(entry_1=at("06:41" if late else "05:55"), exit_1=None if missing else at("18:02"))
+    present = any(p.values())
+    just = None
+    if absent and k % 2:
+        just = dict(id=1, justification_type="absence", reason="Cita médica de prueba", override_status="present", document_path=None)
+    return dict(employee_id=emp["id"], employee_name=emp["full_name"], employee_code=emp["employee_code"],
+                department=emp["department"]["name"], photo_path=None, date=d.isoformat(), schedule_type=kind, punches=p,
+                auth_methods={a: ("face" if v else None) for a, v in p.items()}, total_raw_events=sum(map(bool, p.values())),
+                is_present=present or bool(just), is_late=late and present, missing_punches=missing and present,
+                hours_worked=8.5 if present else None, hours_worked_str="8 h 30 min" if present else "-", is_holiday=False,
+                leave_type=leave, is_early_exit=False, is_off=False, mark_late_entries=kind == "split",
+                missing_entry_1=kind == "split" and missing and present, late_entry_1_minutes=l1, late_entry_2_minutes=l2,
+                justification=just)
+
+
+def _page(items, q, size_key="page_size"):
+    page, size = int(q.get("page", 1)), int(q.get(size_key, 50))
+    return dict(total=len(items), page=page, page_size=size, pages=max(1, -(-len(items) // size)),
+                items=items[(page - 1) * size:page * size])
+
+
+def _summaries():
+    return [_summary(e, TODAY - timedelta(days=d), i + d * 3) for d in range(6) for i, e in enumerate(EMPLOYEES)]
+
+
+def _details(kind):
+    base = [dict(employee_code=e["employee_code"], full_name=e["full_name"], department=e["department"]["name"],
+                 position=e["position"]["name"]) for e in EMPLOYEES[:8]]
+    for i, r in enumerate(base):
+        r.update(check_in="07:26 AM", delay=f"{12 + i} min tarde", leave_type="Vacaciones", status="Activo", total_entries=22,
+                 ontime_entries=22 - i, late_entries=i, rate=f"{100 - i * 4.5:.1f}%", sort_rate=100 - i, date=TODAY.isoformat(),
+                 schedule_time="07:30", entry_time="07:42 AM", avg_entry="07:28 AM", days_worked=21, total_hours=178.5,
+                 avg_daily_hours=8.5, exit_time="05:20 PM", detail="Inasistencia injustificada")
+    if kind == "critical_day":
+        return [dict(day_name=n, total_entries=60, ontime_entries=52 - i, late_entries=8 + i, rate=f"{86 - i}%")
+                for i, n in enumerate(["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"])]
+    return base
+
+
+def get(path, q):
+    if path == "/api/settings/public" or path == "/api/settings":
+        return SETTINGS
+    if path == "/api/auth/users":
+        return USERS
+    if path == "/api/auth/me":
+        return USERS[0]
+    if path == "/api/device/status":
+        return dict(is_online=True, ip_address="192.0.2.10", last_check=NOW.isoformat(), last_successful_sync=NOW.isoformat(),
+                    total_events_synced=48210, is_mock_mode=False,
+                    device_info=dict(deviceName="Terminal de prueba", model="DS-K1T323MBWX", serialNumber="DEMO-0001", firmwareVersion="V0.0.0"))
+    if path == "/api/device/config":
+        return dict(id=1, ip_address="192.0.2.10", port=80, username="demo", sync_interval_minutes=5, automatic_sync_enabled=True,
+                    is_online=True, last_check=NOW.isoformat(), last_successful_sync=NOW.isoformat(), total_events_synced=48210,
+                    entry_tolerance_minutes=10, exit_tolerance_minutes=10)
+    if path == "/api/device/security":
+        return dict(mode="faceOrCard", voice_prompt=True, volume=50, offline=False)
+    if path == "/api/device/logs":
+        return [dict(id=i, started_at=(NOW - timedelta(minutes=5 * i)).isoformat(), finished_at=(NOW - timedelta(minutes=5 * i - 1)).isoformat(),
+                     status="error" if i == 4 else "success", events_fetched=i % 3, events_new=i % 2,
+                     error_message="Tiempo de espera agotado" if i == 4 else None, is_mock=False) for i in range(1, 13)]
+    if path == "/api/dashboard/kpis":
+        return dict(target_date=q.get("date", TODAY.isoformat()), today_present=287, today_absent=59, today_late=18, today_leaves=6,
+                    today_unmarked_count=12, total_employees=346, attendance_rate=82.9, last_sync=NOW.isoformat(), device_online=True)
+    if path == "/api/dashboard/weekly":
+        days = [TODAY - timedelta(days=i) for i in range(6, -1, -1)]
+        return dict(labels=[d.strftime("%a %d/%m") for d in days], present=[291, 288, 301, 279, 142, 96, 287],
+                    absent=[55, 58, 45, 67, 204, 250, 59], late=[21, 14, 19, 25, 6, 3, 18])
+    if path == "/api/dashboard/recent-events":
+        return [dict(employee_name=e["full_name"], employee_code=e["employee_code"], event_time=(NOW - timedelta(minutes=4 * i)).isoformat(),
+                     event_type="exit" if i % 3 == 2 else "entry", auth_method=["face", "fingerprint", "card"][i % 3], photo_path=None, is_late=i == 1,
+                     department=e["department"]["name"]) for i, e in enumerate(EMPLOYEES[:int(q.get("limit", 8))])]
+    if path == "/api/dashboard/kpis/details" or path == "/api/reports/analytics/details":
+        return _details(q.get("type"))
+    if path == "/api/employees/departments":
+        return DEPTS
+    if path == "/api/employees/positions":
+        return POSITIONS
+    if path == "/api/employees/daily-schedules":
+        start = date.fromisoformat(q["start_date"])
+        return [dict(id=i * 10 + d, employee_id=i + 1, date=(start + timedelta(days=d)).isoformat(), schedule_id=None if d == 6 else (i + d) % 3 + 1,
+                     is_off=d == 6, schedule=None if d == 6 else SCHEDULES[(i + d) % 3]) for i in range(5) for d in range(7)]
+    if path == "/api/employees":
+        items = [e for e in EMPLOYEES if q.get("search", "").lower() in (e["full_name"] + e["employee_code"]).lower()]
+        skip = int(q.get("skip", 0))
+        return items[skip:skip + int(q.get("limit", 50))]
+    if path.startswith("/api/employees/"):
+        emp = next((e for e in EMPLOYEES if str(e["id"]) == path.split("/")[3]), None)
+        if emp and path.endswith("/attendance-summary"):
+            return dict(employee=dict(id=emp["id"], employee_code=emp["employee_code"], full_name=emp["full_name"], department=emp["department"]["name"],
+                                      position=emp["position"]["name"], schedule=(emp["schedule"] or {}).get("name", "Sin horario"), photo_path=None, is_active=emp["is_active"]),
+                        period=dict(date_from=(TODAY - timedelta(days=29)).isoformat(), date_to=TODAY.isoformat()),
+                        stats=dict(total_days=30, days_present=22, days_absent=8, days_late=3, attendance_rate=73.3, total_hours_worked=187.0, avg_hours_per_day=8.5),
+                        recent_records=[dict(event_time=(NOW - timedelta(hours=6 * i)).isoformat(), event_type="exit" if i % 2 else "entry",
+                                             auth_method=["face", "fingerprint", "card"][i % 3], is_late=i == 2) for i in range(10)])
+        return emp
+    if path == "/api/schedules":
+        return SCHEDULES
+    if path.startswith("/api/schedules/"):
+        return next((s for s in SCHEDULES if str(s["id"]) == path.split("/")[3]), None)
+    if path == "/api/holidays":
+        y = q.get("year", str(TODAY.year))
+        return [dict(id=i, date=f"{y}-{md}", name=n, is_active=i != 3, is_custom=i == 4) for i, (md, n) in enumerate(
+            [("01-01", "Año Nuevo"), ("05-01", "Día del Trabajo"), ("07-20", "Día de la Independencia"), ("12-08", "Inmaculada Concepción"), ("12-31", "Cierre de prueba")])]
+    if path == "/api/leaves":
+        kinds = ["vacation", "medical", "paid_leave", "unpaid_leave", "suspension"]
+        return [dict(id=i + 1, employee_id=e["id"], leave_type=kinds[i], start_date=(TODAY - timedelta(days=i * 4)).isoformat(),
+                     end_date=(TODAY + timedelta(days=6 - i * 3)).isoformat(), description="Registro de prueba" if i % 2 else None,
+                     created_at=CREATED, updated_at=CREATED, employee=e) for i, e in enumerate(EMPLOYEES[:5])]
+    if path == "/api/attendance/daily-summary":
+        return _page([_summary(e, TODAY, i) for i, e in enumerate(EMPLOYEES)], q)
+    if path == "/api/reports/report":
+        return _page(_summaries(), q)
+    if path == "/api/reports/analytics/batch":
+        kind = q.get("entity_type")
+        src = dict(departments=DEPTS, positions=POSITIONS, schedules=SCHEDULES).get(kind, EMPLOYEES)
+        return [dict(id=e["id"], name=e.get("full_name") or e["name"], code=e.get("employee_code"), punctuality=f"{97 - i * 3:.1f}%",
+                     lates=i * 2, avg_entry="07:28", critical="Lunes" if i % 2 else "Ninguno") for i, e in enumerate(src)]
+    if path == "/api/reports/analytics":
+        labels = [(TODAY - timedelta(days=i)).strftime("%d/%m") for i in range(29, -1, -1)]
+        return dict(kpis=dict(punctuality_rate="91.4%", punctuality_rate_trend=2.3, total_lates=142, total_lates_trend=-11, avg_entry_time="07:28",
+                              avg_entry_time_trend=-95, critical_day="Lunes", absence_rate="6.2%", absence_rate_trend=0.8, hours_worked="24310.5h",
+                              hours_worked_trend=310.2, early_exits=37, early_exits_trend=4),
+                    distribution=dict(ontime=5210, late=142, absent=388, leaves=64),
+                    trend=dict(labels=labels, present=[270 + (i * 7) % 30 - (150 if i % 7 > 4 else 0) for i in range(30)], late=[8 + i % 9 for i in range(30)]))
+    if path == "/api/audit":
+        acts = [("CREATE_EMPLOYEE", "Employee"), ("UPDATE_SETTINGS", "SystemConfig"), ("DELETE_LEAVE", "EmployeeLeave"), ("LOGIN", "User")]
+        return _page([dict(id=i, user_id=1, action=acts[i % 4][0], entity=acts[i % 4][1], entity_id=str(i), details=json.dumps({"campo": "valor de prueba"}),
+                           ip_address="192.0.2.25", created_at=(NOW - timedelta(hours=i)).isoformat(), user=USERS[0]) for i in range(1, 31)], q, "limit")
+    if path == "/api/backup/browse-directories":
+        return dict(current_path="/demo", parent_path="/", directories=[dict(name="respaldos", path="/demo/respaldos")])
+    return None
+
+
+def write(method, path, body):
+    if path == "/api/auth/login":
+        return dict(access_token="demo", token_type="bearer", user=USERS[0])
+    return dict(status="ok", message="Respuesta ficticia", id=1)

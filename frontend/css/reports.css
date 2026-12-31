@@ -5,19 +5,13 @@
   background: var(--bg-base);
 }
 .corp-card {
-  background: var(--bg-base);
+  background: var(--surface-1);
   border: 1px solid var(--border);
-  border-radius: 0;
-  padding: 24px;
+  border-radius: var(--radius);
+  padding: 20px;
   box-shadow: none;
   transition: background 0.2s ease, border-color 0.2s ease;
   position: relative;
-}
-.corp-card::before {
-  display: none;
-}
-.corp-card:hover {
-  background: var(--surface-1);
 }
 
 /* Segmented Controls (Tabs) */
@@ -25,7 +19,7 @@
   display: inline-flex;
   background: var(--bg-base);
   padding: 0;
-  border-radius: 0;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
 .segmented-btn {
@@ -35,12 +29,11 @@
   padding: 10px 24px;
   background: transparent;
   border: none;
-  border-radius: 0;
+  border-radius: var(--radius-sm);
   border-right: 1px solid var(--border);
   color: var(--text-2);
   font-size: 0.8rem;
-  font-family: var(--font-mono);
-  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
   cursor: pointer;
   outline: none;
@@ -58,8 +51,8 @@
   background: var(--surface-1);
 }
 .segmented-btn.active {
-  background: var(--text-1);
-  color: var(--bg-base);
+  background: rgba(var(--accent-rgb), .1);
+  color: var(--accent);
   box-shadow: none;
   font-weight: 700;
 }
@@ -68,8 +61,6 @@
   font-size: 11px;
   font-weight: 700;
   line-height: 16px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 .corp-display-lg {
@@ -88,7 +79,6 @@
   font-size: 18px;
   font-weight: 600;
   line-height: 26px;
-  letter-spacing: 0.01em;
 }
 .corp-title-sm {
   font-family: var(--font-display);
@@ -109,16 +99,13 @@
   border-collapse: collapse;
 }
 .corp-zebra-table thead tr {
-  background: var(--accent);
-  color: var(--bg-raised);
+  background: var(--surface-2);
 }
 .corp-zebra-table th {
   padding: 14px 24px;
   font-family: var(--font-display);
   font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   position: sticky;
   top: 0;
   z-index: 2;
@@ -146,32 +133,28 @@
   font-family: var(--font-display);
   font-size: 10px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   display: inline-block;
 }
-.corp-badge-present { background: rgba(0, 230, 118, 0.15); color: var(--success); }
-.corp-badge-absent { background: rgba(255, 61, 0, 0.12); color: var(--danger); }
-.corp-badge-late { background: rgba(255, 179, 0, 0.15); color: var(--warning); }
+.corp-badge-present { background: rgba(var(--success-rgb), .12); color: var(--success); }
+.corp-badge-absent { background: rgba(var(--danger-rgb), .12); color: var(--danger); }
+.corp-badge-late { background: rgba(var(--warning-rgb), .12); color: var(--warning); }
 .corp-badge-rest { background: var(--surface-3); color: var(--text-3); }
-.corp-badge-holiday { background: rgba(147, 51, 234, 0.15); color: #a855f7; }
+.corp-badge-holiday { background: rgba(var(--purple-rgb), .12); color: var(--purple); }
 .corp-btn-primary {
   background: var(--accent);
-  color: var(--bg-raised);
+  color: var(--on-accent);
   padding: 8px 20px;
   border-radius: var(--radius);
   font-family: var(--font-display);
   font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   border: 1px solid var(--accent);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 .corp-btn-primary:hover {
-  background: #0044cc;
-  border-color: #0044cc;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .chart-container { position: relative; height: 230px; }
@@ -191,7 +174,7 @@
   box-shadow: 0 4px 15px rgba(0,0,0,0.15);
   transform: translateX(4px);
 }
-.event-time { font-size: .72rem; color: var(--text-3); white-space: nowrap; min-width: 55px; text-align: right; font-family: var(--font-mono); font-weight: 500; }
+.event-time { font-size: .72rem; color: var(--text-3); white-space: nowrap; min-width: 55px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
 .event-name { font-size: .88rem; font-weight: 700; color: var(--text-1); }
 .event-sub  { font-size: .76rem; color: var(--text-3); font-weight: 500; margin-top: 2px; }
 

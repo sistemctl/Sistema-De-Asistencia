@@ -64,250 +64,115 @@ const SystemConfigPage = {
         await UsersPage.render('list');
       } else if (tab === 'branding') {
       contentEl.innerHTML = `
-        <div class="section-header" style="margin-top: 10px;">
-          <div class="section-title">Apariencia y Marca del Sistema</div>
-        </div>
-        
-        <div style="max-width: 600px; margin-top: 16px;">
-          <div class="card">
-            <div style="font-size: 1.05rem; font-weight: 700; color: var(--accent); margin-bottom: 20px; display: flex; align-items: center; gap: 8px;">
-              <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-              Apariencia y Estilos Visuales
+        <div class="card settings-panel">
+          <section class="settings-group">
+            <h3>Identidad</h3>
+            <div class="field">
+              <label for="sysSystemName">Nombre del sistema</label>
+              <input id="sysSystemName" type="text" placeholder="Ej. Control de Asistencia" />
             </div>
-            
-            <div class="field" style="margin-bottom: 16px;">
-              <label>Nombre del Sistema</label>
-              <input id="sysSystemName" type="text" placeholder="Ej. Control de Asistencia" style="width: 100%; box-sizing: border-box;" />
+            <div class="field">
+              <label for="sysCompanyName">Nombre de la empresa o sede</label>
+              <input id="sysCompanyName" type="text" placeholder="Ej. Mi Empresa S.A.C." />
             </div>
-            
-            <div class="field" style="margin-bottom: 16px;">
-              <label>Nombre de la Empresa / Sede</label>
-              <input id="sysCompanyName" type="text" placeholder="Ej. Mi Empresa S.A.C." style="width: 100%; box-sizing: border-box;" />
-            </div>
-
-            <!-- Selector de Paletas de Colores Predefinidas -->
-            <div class="field" style="margin-bottom: 20px;">
-              <label>Paleta de Colores Predefinida</label>
-              <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px;">
-                <button class="preset-btn" onclick="SystemConfigPage.applyPreset('default')" style="display: flex; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text-1); font-size: 0.72rem; text-align: left; cursor: pointer;">
-                  <span style="display: flex; gap: 2px;">
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #3b82f6;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #00e676;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #060912; border: 1px solid #333;"></span>
-                  </span>
-                  Glow Nocturno
-                </button>
-                <button class="preset-btn" onclick="SystemConfigPage.applyPreset('emerald')" style="display: flex; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text-1); font-size: 0.72rem; text-align: left; cursor: pointer;">
-                  <span style="display: flex; gap: 2px;">
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #10b981;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #34d399;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #030712; border: 1px solid #333;"></span>
-                  </span>
-                  Esmeralda Cyber
-                </button>
-                <button class="preset-btn" onclick="SystemConfigPage.applyPreset('ocean')" style="display: flex; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text-1); font-size: 0.72rem; text-align: left; cursor: pointer;">
-                  <span style="display: flex; gap: 2px;">
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #0ea5e9;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #0f172a; border: 1px solid #333;"></span>
-                  </span>
-                  Océano Profundo
-                </button>
-                <button class="preset-btn" onclick="SystemConfigPage.applyPreset('sunset')" style="display: flex; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text-1); font-size: 0.72rem; text-align: left; cursor: pointer;">
-                  <span style="display: flex; gap: 2px;">
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #f43f5e;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #fb7185;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #09050d; border: 1px solid #333;"></span>
-                  </span>
-                  Lava Neon
-                </button>
-                <button class="preset-btn" onclick="SystemConfigPage.applyPreset('light')" style="display: flex; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text-1); font-size: 0.72rem; text-align: left; cursor: pointer;">
-                  <span style="display: flex; gap: 2px;">
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #2563eb;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #475569;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #f8fafc; border: 1px solid #ddd;"></span>
-                  </span>
-                  Minimalista Claro
-                </button>
-                <button class="preset-btn" onclick="SystemConfigPage.applyPreset('steel')" style="display: flex; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text-1); font-size: 0.72rem; text-align: left; cursor: pointer;">
-                  <span style="display: flex; gap: 2px;">
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #a1a1aa;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #facc15;"></span>
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #0f0f11; border: 1px solid #333;"></span>
-                  </span>
-                  Acero Industrial
-                </button>
-              </div>
-              <input type="hidden" id="sysThemePreset" value="default" />
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
-              <div class="field">
-                <label>Color Primario (Tema)</label>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <input id="sysPrimaryColor" type="color" style="width: 40px; height: 40px; border: none; padding: 0; background: none; cursor: pointer; border-radius: 8px;" />
-                  <span id="sysPrimaryColorHex" style="font-family: monospace; font-size: 0.85rem; color: var(--text-2);">#1E3A5F</span>
+            <div class="field">
+              <label>Logotipo</label>
+              <div class="logo-field">
+                <div id="sysLogoPreviewContainer" class="logo-preview">
+                  <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" id="sysLogoSvgDefault"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                  <img id="sysLogoImgPreview" alt="Logotipo actual" style="display: none; width: 100%; height: 100%; object-fit: contain;" />
                 </div>
-              </div>
-              <div class="field">
-                <label>Color de Acento / Realce</label>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <input id="sysAccentColor" type="color" style="width: 40px; height: 40px; border: none; padding: 0; background: none; cursor: pointer; border-radius: 8px;" />
-                  <span id="sysAccentColorHex" style="font-family: monospace; font-size: 0.85rem; color: var(--text-2);">#00E676</span>
-                </div>
-              </div>
-            </div>
-            
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
-              <div class="field">
-                <label>Color de Fondo (Afuera)</label>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <input id="sysBgBaseColor" type="color" style="width: 40px; height: 40px; border: none; padding: 0; background: none; cursor: pointer; border-radius: 8px;" />
-                  <span id="sysBgBaseColorHex" style="font-family: monospace; font-size: 0.85rem; color: var(--text-2);">#F8FAFC</span>
-                </div>
-              </div>
-              <div class="field">
-                <label>Color de Tarjeta (Fondo)</label>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <input id="sysBgSurfaceColor" type="color" style="width: 40px; height: 40px; border: none; padding: 0; background: none; cursor: pointer; border-radius: 8px;" />
-                  <span id="sysBgSurfaceColorHex" style="font-family: monospace; font-size: 0.85rem; color: var(--text-2);">#FFFFFF</span>
-                </div>
-              </div>
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
-              <div class="field">
-                <label>Bordes de Botones y Tarjetas</label>
-                <select id="sysButtonStyle" style="width: 100%; box-sizing: border-box;">
-                  <option value="rounded">Redondeado / Moderno</option>
-                  <option value="compact">Compacto / Profesional</option>
-                  <option value="sharp">Recto / Industrial</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>Tema de la Barra Lateral</label>
-                <select id="sysSidebarStyle" style="width: 100%; box-sizing: border-box;">
-                  <option value="dark">Oscuro Clásico</option>
-                  <option value="light">Claro Limpio</option>
-                  <option value="glass">Vidriado (Glassmorphism)</option>
-                </select>
-              </div>
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
-              <div class="field">
-                <label>Estilo de Tarjetas</label>
-                <select id="sysCardStyle" style="width: 100%; box-sizing: border-box;">
-                  <option value="glass">Vidriado (Glassmorphism)</option>
-                  <option value="raised">Sólido Elevado (Sombra)</option>
-                  <option value="flat">Plano Extra Minimalista</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>Fondo Mesh Gradient</label>
-                <div style="display: flex; align-items: center; height: 38px;">
-                  <label class="toggle-switch" style="margin-top: 0; margin-bottom: 0;">
-                    <input type="checkbox" id="sysEnableMeshBg" checked />
-                    <span class="slider"></span>
-                  </label>
-                  <span style="font-size: 0.82rem; margin-left: 10px; color: var(--text-2);">Orbes animados de fondo</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="field" style="margin-bottom: 16px;">
-              <label>Logotipo del Sistema (PNG, JPG o SVG)</label>
-              <div style="display: flex; gap: 16px; align-items: center; background: var(--surface-2); padding: 12px; border-radius: 12px; border: 1px dashed var(--border);">
-                <div id="sysLogoPreviewContainer" style="width: 60px; height: 60px; border-radius: 8px; background: rgba(0,0,0,0.2); display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--border);">
-                  <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" id="sysLogoSvgDefault"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><circle cx="12" cy="7" r="2"></circle></svg>
-                  <img id="sysLogoImgPreview" style="display: none; width: 100%; height: 100%; object-fit: contain;" />
-                </div>
-                <div style="flex: 1;">
+                <div>
                   <input id="sysLogoFileInput" type="file" accept=".png,.jpg,.jpeg,.svg" style="display: none;" />
-                  <button class="btn btn-secondary btn-sm" onclick="document.getElementById('sysLogoFileInput').click()" style="margin-bottom: 4px;">Seleccionar archivo</button>
-                  <div style="font-size: 0.72rem; color: var(--text-3);">Formato recomendado: PNG transparente o SVG. Máx. 2MB</div>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('sysLogoFileInput').click()">Seleccionar archivo</button>
+                  <div class="field-hint">PNG transparente o SVG, máximo 2 MB. Se guarda al elegirlo.</div>
                 </div>
               </div>
             </div>
+          </section>
 
-            <div style="text-align: right; padding-top: 16px; border-top: 1px solid var(--border); margin-top: 24px;">
-              <button class="btn btn-primary" id="btnSaveBranding" style="width: 100%; padding: 12px; font-weight: bold;">
-                Guardar cambios de apariencia
+          <section class="settings-group">
+            <h3>Paleta</h3>
+            <div class="preset-grid">
+              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('light')">
+                <span class="preset-swatches"><span style="background:#2563eb"></span><span style="background:#475569"></span><span style="background:#f8fafc"></span></span>
+                Azul claro
+              </button>
+              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('default')">
+                <span class="preset-swatches"><span style="background:#3b82f6"></span><span style="background:#00e676"></span><span style="background:#060912"></span></span>
+                Azul noche
+              </button>
+              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('emerald')">
+                <span class="preset-swatches"><span style="background:#10b981"></span><span style="background:#34d399"></span><span style="background:#030712"></span></span>
+                Esmeralda
+              </button>
+              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('ocean')">
+                <span class="preset-swatches"><span style="background:#0ea5e9"></span><span style="background:#38bdf8"></span><span style="background:#0f172a"></span></span>
+                Océano
+              </button>
+              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('sunset')">
+                <span class="preset-swatches"><span style="background:#f43f5e"></span><span style="background:#fb7185"></span><span style="background:#09050d"></span></span>
+                Coral
+              </button>
+              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('steel')">
+                <span class="preset-swatches"><span style="background:#a1a1aa"></span><span style="background:#facc15"></span><span style="background:#0f0f11"></span></span>
+                Acero
               </button>
             </div>
+            <input type="hidden" id="sysThemePreset" value="default" />
+          </section>
+
+          <section class="settings-group">
+            <h3>Colores personalizados</h3>
+            <div class="form-row">
+            <div class="field">
+              <label for="sysPrimaryColor">Color principal</label>
+              <div class="color-field"><input id="sysPrimaryColor" type="color" /><span id="sysPrimaryColorHex"></span></div>
+              <div class="field-hint">Botones, selección y enlaces. Se ajusta si no se lee bien sobre el fondo.</div>
+            </div>
+            <div class="field">
+              <label for="sysAccentColor">Color secundario</label>
+              <div class="color-field"><input id="sysAccentColor" type="color" /><span id="sysAccentColorHex"></span></div>
+              <div class="field-hint">Detalles e indicadores.</div>
+            </div>
+            <div class="field">
+              <label for="sysBgBaseColor">Fondo de la página</label>
+              <div class="color-field"><input id="sysBgBaseColor" type="color" /><span id="sysBgBaseColorHex"></span></div>
+              <div class="field-hint">Con un fondo oscuro, todo el sistema usa colores oscuros.</div>
+            </div>
+            <div class="field">
+              <label for="sysBgSurfaceColor">Fondo de las tarjetas</label>
+              <div class="color-field"><input id="sysBgSurfaceColor" type="color" /><span id="sysBgSurfaceColorHex"></span></div>
+              <div class="field-hint">También se usa en el menú y las ventanas.</div>
+            </div>
+            </div>
+          </section>
+
+          <!-- Opciones retiradas del diseño. Se conservan sus valores porque el
+               PUT /api/settings reemplaza por defecto lo que no recibe. -->
+          <div hidden>
+            <input id="sysButtonStyle" type="hidden" />
+            <input id="sysSidebarStyle" type="hidden" />
+            <input id="sysCardStyle" type="hidden" />
+            <input id="sysEnableMeshBg" type="checkbox" />
+          </div>
+
+          <div class="modal-footer">
+            <button class="btn btn-primary" id="btnSaveBranding">Guardar cambios</button>
           </div>
         </div>
       `;
 
-      // Setup color picker and visual options sync
-      const pColor = document.getElementById('sysPrimaryColor');
-      const aColor = document.getElementById('sysAccentColor');
-      const bColor = document.getElementById('sysBgBaseColor');
-      const sColor = document.getElementById('sysBgSurfaceColor');
-      const bStyle = document.getElementById('sysButtonStyle');
-      const sStyle = document.getElementById('sysSidebarStyle');
-      const cStyle = document.getElementById('sysCardStyle');
-      const mBg = document.getElementById('sysEnableMeshBg');
-
-      if (pColor && aColor && bColor && sColor && bStyle && sStyle && cStyle && mBg) {
-        const updatePreview = () => {
-          if (typeof window.applyThemeColors === 'function') {
-            window.applyThemeColors(
-              pColor.value,
-              aColor.value,
-              bColor.value,
-              sColor.value,
-              bStyle.value,
-              sStyle.value,
-              cStyle.value,
-              mBg.checked
-            );
-          }
-        };
-
-        pColor.addEventListener('input', (e) => {
-          document.getElementById('sysPrimaryColorHex').textContent = e.target.value.toUpperCase();
+      // Vista previa inmediata al cambiar un color
+      const colorIds = ['sysPrimaryColor', 'sysAccentColor', 'sysBgBaseColor', 'sysBgSurfaceColor'];
+      colorIds.forEach(id => {
+        document.getElementById(id).addEventListener('input', (e) => {
+          document.getElementById(`${id}Hex`).textContent = e.target.value.toUpperCase();
           document.getElementById('sysThemePreset').value = 'custom';
-          // Desmarcar presets
-          document.querySelectorAll('.preset-btn').forEach(btn => {
-            btn.style.borderColor = 'var(--border)';
-            btn.style.boxShadow = 'none';
-          });
-          updatePreview();
+          this.markPreset(null);
+          window.applyThemeColors(...colorIds.map(i => document.getElementById(i).value));
         });
-        aColor.addEventListener('input', (e) => {
-          document.getElementById('sysAccentColorHex').textContent = e.target.value.toUpperCase();
-          document.getElementById('sysThemePreset').value = 'custom';
-          document.querySelectorAll('.preset-btn').forEach(btn => {
-            btn.style.borderColor = 'var(--border)';
-            btn.style.boxShadow = 'none';
-          });
-          updatePreview();
-        });
-        bColor.addEventListener('input', (e) => {
-          document.getElementById('sysBgBaseColorHex').textContent = e.target.value.toUpperCase();
-          document.getElementById('sysThemePreset').value = 'custom';
-          document.querySelectorAll('.preset-btn').forEach(btn => {
-            btn.style.borderColor = 'var(--border)';
-            btn.style.boxShadow = 'none';
-          });
-          updatePreview();
-        });
-        sColor.addEventListener('input', (e) => {
-          document.getElementById('sysBgSurfaceColorHex').textContent = e.target.value.toUpperCase();
-          document.getElementById('sysThemePreset').value = 'custom';
-          document.querySelectorAll('.preset-btn').forEach(btn => {
-            btn.style.borderColor = 'var(--border)';
-            btn.style.boxShadow = 'none';
-          });
-          updatePreview();
-        });
-
-        bStyle.addEventListener('change', updatePreview);
-        sStyle.addEventListener('change', updatePreview);
-        cStyle.addEventListener('change', updatePreview);
-        mBg.addEventListener('change', updatePreview);
-      }
+      });
 
       // Setup file upload listener
       const logoInput = document.getElementById('sysLogoFileInput');
@@ -745,17 +610,17 @@ const SystemConfigPage = {
 
   // ── Branding ─────────────────────────────────────────────────────────────────
 
-  applyPreset(preset) {
-    const presets = {
-      default:  { p: '#3b82f6', a: '#00e676', b: '#060912', s: '#0c101e' },
-      emerald:  { p: '#10b981', a: '#34d399', b: '#030712', s: '#0f172a' },
-      ocean:    { p: '#0ea5e9', a: '#38bdf8', b: '#0f172a', s: '#1e293b' },
-      sunset:   { p: '#f43f5e', a: '#fb7185', b: '#09050d', s: '#150d22' },
-      light:    { p: '#2563eb', a: '#475569', b: '#f8fafc', s: '#ffffff' },
-      steel:    { p: '#a1a1aa', a: '#facc15', b: '#0f0f11', s: '#18181b' }
-    };
+  presets: {
+    default:  { p: '#3b82f6', a: '#00e676', b: '#060912', s: '#0c101e' },
+    emerald:  { p: '#10b981', a: '#34d399', b: '#030712', s: '#0f172a' },
+    ocean:    { p: '#0ea5e9', a: '#38bdf8', b: '#0f172a', s: '#1e293b' },
+    sunset:   { p: '#f43f5e', a: '#fb7185', b: '#09050d', s: '#150d22' },
+    light:    { p: '#2563eb', a: '#475569', b: '#f8fafc', s: '#ffffff' },
+    steel:    { p: '#a1a1aa', a: '#facc15', b: '#0f0f11', s: '#18181b' }
+  },
 
-    const colors = presets[preset];
+  applyPreset(preset) {
+    const colors = this.presets[preset];
     if (!colors) return;
 
     document.getElementById('sysPrimaryColor').value = colors.p;
@@ -768,26 +633,17 @@ const SystemConfigPage = {
     document.getElementById('sysBgSurfaceColorHex').textContent = colors.s.toUpperCase();
     document.getElementById('sysThemePreset').value = preset;
 
-    // Trigger preview update
-    if (typeof window.applyThemeColors === 'function') {
-      const bStyle = document.getElementById('sysButtonStyle').value;
-      const sStyle = document.getElementById('sysSidebarStyle').value;
-      const cStyle = document.getElementById('sysCardStyle').value;
-      const mBg = document.getElementById('sysEnableMeshBg').checked;
-      window.applyThemeColors(colors.p, colors.a, colors.b, colors.s, bStyle, sStyle, cStyle, mBg);
-    }
+    window.applyThemeColors(colors.p, colors.a, colors.b, colors.s);
+    this.markPreset(preset);
+  },
 
-    // Highlight active preset button visually
+  // Resalta la paleta activa (null = colores personalizados)
+  markPreset(preset) {
     document.querySelectorAll('.preset-btn').forEach(btn => {
-      btn.style.borderColor = 'var(--border)';
-      btn.style.boxShadow = 'none';
+      const active = !!preset && btn.getAttribute('onclick').includes(`'${preset}'`);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
-    // Set border of clicked button
-    const clickedBtn = event.currentTarget;
-    if (clickedBtn) {
-      clickedBtn.style.borderColor = 'var(--accent)';
-      clickedBtn.style.boxShadow = '0 0 0 2px rgba(var(--accent-rgb), 0.2)';
-    }
   },
 
   async loadBranding() {
@@ -813,20 +669,9 @@ const SystemConfigPage = {
       document.getElementById('sysEnableMeshBg').checked = data.enable_mesh_bg ?? true;
       document.getElementById('sysThemePreset').value = data.theme_preset || 'default';
 
-      // Marcar visualmente el botón del preset correspondiente
-      const currentPreset = data.theme_preset || 'default';
-      document.querySelectorAll('.preset-btn').forEach(btn => {
-        btn.style.borderColor = 'var(--border)';
-        btn.style.boxShadow = 'none';
-      });
-      // Buscar botón por onclick que contiene el preset
-      const presetButtons = document.querySelectorAll('.preset-btn');
-      presetButtons.forEach(btn => {
-        if (btn.getAttribute('onclick') && btn.getAttribute('onclick').includes(currentPreset)) {
-          btn.style.borderColor = 'var(--accent)';
-          btn.style.boxShadow = '0 0 0 2px rgba(var(--accent-rgb), 0.2)';
-        }
-      });
+      // Solo se resalta la paleta si los colores guardados siguen siendo los suyos
+      const saved = this.presets[data.theme_preset];
+      this.markPreset(saved && saved.p === data.primary_color && saved.b === data.bg_base_color ? data.theme_preset : null);
 
       const svgDef = document.getElementById('sysLogoSvgDefault');
       const imgPrev = document.getElementById('sysLogoImgPreview');

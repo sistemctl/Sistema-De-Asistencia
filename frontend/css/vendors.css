@@ -2,15 +2,15 @@
 
 /* Increased specificity using 'body' to remove !important */
 body .flatpickr-calendar {
-  background: #ffffff;
+  background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05), 0 8px 10px -6px rgba(0,0,0,0.05);
+  box-shadow: var(--shadow-elevated);
   font-family: var(--font-body);
   color: var(--text-1);
   padding: 8px;
   width: 310px;
-  animation: modalFadeIn 0.3s ease;
+  animation: modalFadeIn .15s ease;
 }
 
 body .flatpickr-months {
@@ -19,7 +19,7 @@ body .flatpickr-months {
 body .flatpickr-months .flatpickr-month {
   color: var(--text-1);
   fill: var(--text-1);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 1.05rem;
 }
 body .flatpickr-current-month .numInputWrapper span.arrowUp::after {
@@ -48,9 +48,9 @@ body .flatpickr-months .flatpickr-next-month svg {
 /* Días de la semana */
 body span.flatpickr-weekday {
   color: var(--text-3);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.8rem;
-  text-transform: uppercase;
+  
 }
 
 /* Celdas de días */
@@ -60,7 +60,6 @@ body .flatpickr-day {
   font-weight: 500;
   font-size: 0.88rem;
   border: 1px solid transparent;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   max-width: 38px;
   height: 38px;
   line-height: 36px;
@@ -69,7 +68,8 @@ body .flatpickr-day {
 
 body .flatpickr-day.prevMonthDay,
 body .flatpickr-day.nextMonthDay {
-  color: #cbd5e1;
+  color: var(--text-3);
+  opacity: .6;
 }
 body .flatpickr-day.prevMonthDay:hover,
 body .flatpickr-day.nextMonthDay:hover {
@@ -80,16 +80,15 @@ body .flatpickr-day.nextMonthDay:hover {
 body .flatpickr-day:hover,
 body .flatpickr-day:focus {
   background: var(--surface-3);
-  border-color: rgba(255, 255, 255, 0.15);
+  border-color: transparent;
   color: var(--text-1);
-  transform: translateY(-1px);
 }
 
 body .flatpickr-day.today {
   border-color: var(--accent);
   color: var(--accent);
   background: rgba(var(--accent-rgb), 0.08);
-  font-weight: 700;
+  font-weight: 600;
 }
 body .flatpickr-day.today:hover {
   background: rgba(var(--accent-rgb), 0.15);
@@ -114,11 +113,10 @@ body .flatpickr-day.endRange.prevMonthDay,
 body .flatpickr-day.selected.nextMonthDay,
 body .flatpickr-day.startRange.nextMonthDay,
 body .flatpickr-day.endRange.nextMonthDay {
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   border-color: transparent;
-  color: #fff;
-  font-weight: 700;
-  box-shadow: 0 4px 15px rgba(var(--accent-rgb), 0.3);
+  color: var(--on-accent);
+  font-weight: 600;
 }
 
 body .flatpickr-day.inRange,
@@ -135,26 +133,32 @@ body .flatpickr-day.inRange:focus {
 
 body .flatpickr-day.flatpickr-disabled,
 body .flatpickr-day.flatpickr-disabled:hover {
-  color: #e2e8f0;
+  color: var(--text-3);
+  opacity: .4;
   background: transparent;
   border-color: transparent;
   cursor: not-allowed;
 }
 
 body .flatpickr-calendar.arrowUp:after {
-  border-bottom-color: rgba(10, 16, 36, 0.88);
+  border-bottom-color: var(--surface-1);
 }
 body .flatpickr-calendar.arrowUp:before {
-  border-bottom-color: rgba(255, 255, 255, 0.12);
+  border-bottom-color: var(--border);
 }
 body .flatpickr-calendar.arrowDown:after {
-  border-top-color: rgba(10, 16, 36, 0.88);
+  border-top-color: var(--surface-1);
 }
 body .flatpickr-calendar.arrowDown:before {
-  border-top-color: rgba(255, 255, 255, 0.12);
+  border-top-color: var(--border);
 }
 
 body .section-actions input.flatpickr-input {
   min-width: 240px;
   flex-shrink: 0;
 }
+
+body .flatpickr-current-month .flatpickr-monthDropdown-months { background: var(--surface-1); color: var(--text-1); }
+
+/* El calendario de turnos es una hoja blanca (así se exporta a PDF), también en modo oscuro */
+#fullCalendarDiv { --text-1: #17212f; --text-2: #3f4c5e; --text-3: #5b687a; --accent: #1d4ed8; --surface-1: #fff; --surface-2: #f4f6f9; --surface-3: #e8ecf1; --border: #e2e7ed; color: #17212f; }

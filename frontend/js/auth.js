@@ -90,7 +90,7 @@ const Toast = {
     t.className = `toast ${type}`;
     t.innerHTML = `<span>${icons[type] || 'ℹ'}</span><span>${message}</span>`;
     c.appendChild(t);
-    setTimeout(() => { t.style.opacity = '0'; t.style.transform = 'translateX(20px)'; t.style.transition = '.3s'; setTimeout(() => t.remove(), 300); }, duration);
+    setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .2s'; setTimeout(() => t.remove(), 200); }, duration);
   },
 };
 
@@ -124,59 +124,27 @@ const Modal = {
     }
   },
   confirm(title, message, onConfirm, type = 'danger') {
-    const colors = {
-      danger: {
-        iconColor: 'var(--danger)',
-        btnClass: 'btn-danger',
-        bgLight: 'rgba(220, 38, 38, 0.08)',
-        pulseClass: 'confirm-icon-pulse'
-      },
-      warning: {
-        iconColor: 'var(--warning)',
-        btnClass: 'btn-primary',
-        bgLight: 'rgba(255, 179, 0, 0.08)',
-        pulseClass: 'confirm-icon-pulse warning'
-      }
-    };
-    const style = colors[type] || colors.danger;
+    const isDanger = type !== 'warning';
     const modalBox = document.getElementById('modalBox');
-    
-    // Configurar tamaño
     modalBox.classList.add('modal-sm');
-    
-    const iconHTML = `
-      <div style="display:flex; justify-content:center; margin-bottom:20px;">
-        <div class="${style.pulseClass}" style="width:64px; height:64px; border-radius:50%; background:${style.bgLight}; display:flex; align-items:center; justify-content:center; color:${style.iconColor}; border: 1px solid rgba(255, 255, 255, 0.1);">
-          ${type === 'danger' ? `
-            <svg viewBox="0 0 24 24" width="32" height="32" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="3 6 5 6 21 6"></polyline>
-              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-              <line x1="10" y1="11" x2="10" y2="17"></line>
-              <line x1="14" y1="11" x2="14" y2="17"></line>
-            </svg>
-          ` : `
-            <svg viewBox="0 0 24 24" width="32" height="32" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-              <line x1="12" y1="9" x2="12" y2="13"></line>
-              <line x1="12" y1="17" x2="12.01" y2="17"></line>
-            </svg>
-          `}
-        </div>
+
+    const icon = isDanger
+      ? '<polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line>'
+      : '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line>';
+    const bodyHTML = `
+      <div class="confirm-icon ${isDanger ? '' : 'warning'}">
+        <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>
       </div>
+      <h3 class="confirm-title">${title}</h3>
+      <p class="confirm-text">${message}</p>
     `;
 
-    const bodyHTML = `
-      ${iconHTML}
-      <h3 style="font-size:1.25rem; font-weight:800; color:var(--text-1); text-align:center; margin-bottom:12px;">${title}</h3>
-      <p style="font-size:0.88rem; color:var(--text-2); text-align:center; line-height:1.5; margin:0;">${message}</p>
-    `;
-    
     const modalHeader = document.querySelector('.modal-header');
     if (modalHeader) modalHeader.style.display = 'none';
 
     const footerHTML = `
       <button class="btn btn-secondary" id="btnConfirmCancel" style="flex:1;">Cancelar</button>
-      <button class="btn ${style.btnClass}" id="btnConfirmAccept" style="flex:1;">Aceptar</button>
+      <button class="btn ${isDanger ? 'btn-danger' : 'btn-primary'}" id="btnConfirmAccept" style="flex:1;">Aceptar</button>
     `;
 
     this.open('', bodyHTML, footerHTML);
@@ -209,30 +177,13 @@ const Modal = {
   },
 };
 
-// ── Avatar color helper ───────────────────────────────────────────────────────
-// Genera un color bg+text consistente a partir del nombre del empleado
-function avatarColor(name) {
-  const palettes = [
-    { bg: 'rgba(99,102,241,0.14)',  color: '#6366f1' },  // indigo
-    { bg: 'rgba(14,165,233,0.14)',  color: '#0ea5e9' },  // sky
-    { bg: 'rgba(16,185,129,0.14)', color: '#059669' },   // emerald
-    { bg: 'rgba(245,158,11,0.14)', color: '#d97706' },   // amber
-    { bg: 'rgba(239,68,68,0.14)',  color: '#dc2626' },   // red
-    { bg: 'rgba(168,85,247,0.14)', color: '#9333ea' },   // purple
-    { bg: 'rgba(236,72,153,0.14)', color: '#db2777' },   // pink
-    { bg: 'rgba(20,184,166,0.14)', color: '#0d9488' },   // teal
-  ];
-  let hash = 0;
-  const str = (name || '?').toUpperCase();
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return palettes[Math.abs(hash) % palettes.length];
+// ── Avatar con inicial ────────────────────────────────────────────────────────
+// Neutro a propósito: en las tablas el color queda reservado para los estados
+function avatarColor() {
+  return { bg: 'var(--surface-3)', color: 'var(--text-2)' };
 }
 
-// Helper para generar el HTML del avatar con color dinámico
 function avatarHtml(name, extraStyle = '') {
-  const c = avatarColor(name);
   const initial = (name || '?').charAt(0).toUpperCase();
-  return `<div class="emp-avatar" aria-hidden="true" style="background:${c.bg};color:${c.color};font-weight:700;${extraStyle}">${initial}</div>`;
+  return `<div class="emp-avatar" aria-hidden="true" style="${extraStyle}">${initial}</div>`;
 }

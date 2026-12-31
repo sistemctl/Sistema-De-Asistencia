@@ -1,116 +1,35 @@
-:root.dark-theme {
-  --bg-base:     #060912;
-  --bg-raised:   #0c101e;
-  --surface-1:   #0c101e;
-  --surface-2:   #111827;
-  --surface-3:   #1a2236;
+/* Esquema oscuro. js/theme.js pone data-scheme="dark" si el usuario lo elige
+   o si la paleta de marca guardada tiene fondo oscuro. */
+:root[data-scheme="dark"] {
+  color-scheme: dark;
 
-  --border:      rgba(255, 255, 255, 0.06);
-  --border-light:rgba(255, 255, 255, 0.10);
+  --bg-base:      #10151c;
+  --surface-1:    #181f29;
+  --surface-2:    #1f2834;
+  --surface-3:    #2b3644;
 
-  --accent:      #3b82f6;
-  --accent-rgb:  59, 130, 246;
-  --accent-2:    #94a3b8;
-  --accent-2-rgb: 148, 163, 184;
-  --accent-3:    #34d399;
+  --border:       #2b3542;
+  --border-light: #384453;
+  --border-strong:#4a586a;
 
-  --text-1:      #f1f5f9;
-  --text-2:      #cbd5e1;
-  --text-3:      #7c8da8;
+  --text-1:       #e9eef4;
+  --text-2:       #bac5d2;
+  --text-3:       #94a1b2;
 
-  --shadow:
-    0 1px 2px rgba(0, 0, 0, 0.2),
-    0 8px 24px -6px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --shadow-elevated:
-    0 4px 8px rgba(0, 0, 0, 0.25),
-    0 16px 40px -8px rgba(0, 0, 0, 0.55);
+  --accent:       #7ba5f7;
+  --accent-rgb:   123, 165, 247;
+  --accent-hover: #9bbcfa;
+  --on-accent:    #10151c;
 
-  --danger:      #fb923c;
-  --warning:     #fbbf24;
-  --success:     #34d399;
+  --success:      #55c493;
+  --success-rgb:  85, 196, 147;
+  --warning:      #e8ad4c;
+  --warning-rgb:  232, 173, 76;
+  --danger:       #f58585;
+  --danger-rgb:   245, 133, 133;
+  --purple:       #b39cf0;
+  --purple-rgb:   179, 156, 240;
+
+  --shadow-elevated: 0 16px 40px -8px rgba(0, 0, 0, .6), 0 2px 6px rgba(0, 0, 0, .3);
+  --scrim:           rgba(5, 8, 12, .62);
 }
-
-.dark-theme input,
-.dark-theme select,
-.dark-theme textarea {
-  background: var(--surface-2);
-  border-color: var(--border);
-  color: var(--text-1);
-}
-
-.dark-theme select option {
-  background: var(--surface-1);
-  color: var(--text-1);
-}
-
-.dark-theme .flatpickr-calendar {
-  background: var(--surface-1) !important;
-  border-color: var(--border) !important;
-  color: var(--text-1) !important;
-}
-
-.dark-theme .flatpickr-day { color: var(--text-2) !important; }
-.dark-theme .flatpickr-day:hover {
-  background: var(--surface-3) !important;
-  color: var(--text-1) !important;
-}
-
-.dark-theme .flatpickr-months .flatpickr-month {
-  color: var(--text-1) !important;
-  fill: var(--text-1) !important;
-}
-
-.dark-theme .flatpickr-weekday { color: var(--text-3) !important; }
-.dark-theme .flatpickr-day.today {
-  border-color: var(--accent) !important;
-  color: var(--accent) !important;
-}
-
-.dark-theme .flatpickr-day.selected { color: #ffffff !important; }
-
-.dark-theme .topbar {
-  background: rgba(12, 16, 30, 0.9);
-}
-
-.dark-theme .topbar-clock { background: var(--surface-2); }
-.dark-theme .user-chip { background: var(--surface-2); }
-.dark-theme .segmented-control { background: var(--surface-2); }
-.dark-theme .segmented-btn.active {
-  background: var(--surface-3);
-  color: var(--text-1);
-}
-
-.dark-theme .welcome-banner {
-  background: var(--surface-1);
-  border-color: var(--border);
-}
-
-.dark-theme .welcome-banner::before {
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-}
-
-.dark-theme .welcome-banner-greeting h2 { color: var(--text-1); }
-.dark-theme .welcome-banner-greeting p { color: var(--text-3); }
-
-.dark-theme .biometric-badge {
-  background: var(--surface-2);
-  border-color: var(--border);
-}
-
-.dark-theme .sidebar {
-  background: var(--surface-1);
-  border-color: var(--border);
-}
-
-.dark-theme .nav-item { color: var(--text-2); }
-.dark-theme .nav-item:hover { background: var(--surface-2); color: var(--text-1); }
-.dark-theme .nav-item.active {
-  background: rgba(var(--accent-rgb), 0.12);
-  color: var(--accent);
-}
-
-.dark-theme .sidebar-brand-text strong { color: var(--text-1); }
-.dark-theme .user-info strong { color: var(--text-1); }

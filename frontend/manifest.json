@@ -4,8 +4,8 @@
   "description": "Sistema biométrico de control de asistencia de personal",
   "start_url": "/app",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
+  "background_color": "#f8fafc",
+  "theme_color": "#ffffff",
   "orientation": "portrait-primary",
   "icons": [
     {
