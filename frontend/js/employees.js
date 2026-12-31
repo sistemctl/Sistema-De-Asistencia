@@ -555,12 +555,12 @@ const EmployeesPage = {
       <h5>Biométricos de asistencia</h5>
       ${readers.length ? `<p class="field-hint">Marca su entrada y su salida en los equipos elegidos. Al guardar se envían su nombre, foto y tarjeta.</p>
         <div id="fReaders" tabindex="-1">${readers.map(d => row(d, UI.toggle(`fDevice${d.id}`, `Marca en ${UI.esc(d.name)}`, { checked: d.rule !== 'block', disabled: !can, onchange: 'EmployeesPage.paintDevices()' }))).join('')}</div>`
-        : none('Todavía no hay biométricos registrados.', 'Se agregan en Dispositivo.')}
+        : none('Todavía no hay biométricos registrados.', 'Se agregan en Biométricos.')}
       <h5>Puertas</h5>
       ${doors.length ? `<p class="field-hint">Solo le abren el paso: no cuentan para la asistencia.</p>
         ${doors.map(d => row(d, `<select id="fDevice${d.id}" class="form-control" aria-label="Acceso a ${UI.esc(d.name)}" onchange="EmployeesPage.paintDevices()" ${can ? '' : 'disabled'}>
           ${UI.options([{ id: 'department', name: 'Según su departamento' }, { id: 'allow', name: 'Permitir' }, { id: 'block', name: 'Bloquear' }], d.rule)}</select>`)).join('')}`
-        : none('Todavía no hay puertas registradas.', 'Se agregan en Dispositivo, como equipo de solo acceso.')}
+        : none('Todavía no hay puertas registradas.', 'Se agregan en Biométricos, como equipo de solo acceso.')}
     </section>`;
   },
 
@@ -603,7 +603,7 @@ const EmployeesPage = {
     if (!marks) return d.present && !d.blocked ? `Todavía puede marcar aquí: se bloquea cuando el equipo responda.${wait}` : `No marca aquí: el equipo no lo deja pasar.${wait}`;
     if (!d.synced || (live?.online && !live.present)) return `Falta enviarlo a este equipo.${wait}`;
     if (!live?.online) return `Puede marcar aquí.${wait}`;
-    if (!live.enters) return 'El equipo no lo deja pasar. Usa «Completar» en Dispositivo.';
+    if (!live.enters) return 'El equipo no lo deja pasar. Usa «Completar» en Biométricos.';
     const join = list => list.length > 1 ? `${list.slice(0, -1).join(', ')} y ${list.at(-1)}` : list[0];
     const has = [live.face && 'rostro', live.fingerprints && 'huella', live.card && 'tarjeta'].filter(Boolean);
     if (!has.length) return 'Está en el equipo, pero sin rostro, huella ni tarjeta: todavía no puede marcar.';

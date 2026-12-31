@@ -3,24 +3,29 @@
 Auth.guard();  // Redirige a login si no hay token
 
 const PAGES = {
-  dashboard:  { module: DashboardPage,  title: 'Dashboard',   sub: 'Resumen general' },
-  attendance: { module: AttendancePage, title: 'Asistencia',  sub: 'Registros del dispositivo' },
+  dashboard:  { module: DashboardPage,  title: 'Inicio',      sub: 'Cómo va el día' },
+  attendance: { module: AttendanceScreen, title: 'Asistencia', sub: 'Marcaciones y justificaciones' },
   access:     { module: AccessPage,     title: 'Accesos',     sub: 'Quién abrió cada puerta' },
   employees:  { module: EmployeesPage,  title: 'Empleados',   sub: 'Gestión de personal' },
   leaves:     { module: LeavesPage,     title: 'Novedades',   sub: 'Gestión de incapacidades, vacaciones y licencias' },
-  parameters: { module: ParametersPage, title: 'Configuración General', sub: 'Configuración de departamentos, cargos y horarios' },
-  reports:    { module: ReportsPage,    title: 'Reportes',    sub: 'Exportar datos' },
-  device:     { module: DevicePage,     title: 'Dispositivo', sub: 'Biométricos y descarga de marcas' },
-  system:     { module: SystemConfigPage,     title: 'Configuración del Sistema', sub: 'Apariencia, correo, copias de seguridad y auditoría' },
-  users:      { module: UsersPage,      title: 'Usuarios',    sub: 'Quién puede entrar y qué puede hacer' },
+  schedules:  { module: SchedulesScreen, title: 'Horarios',   sub: 'Horarios, turnos y festivos' },
+  areas:      { module: AreasScreen,    title: 'Departamentos y cargos', sub: 'Cómo está organizado el personal' },
+  reports:    { module: ReportsPage,    title: 'Reportes',    sub: 'Resumen, registros y exportación' },
+  device:     { module: DevicePage,     title: 'Biométricos', sub: 'Equipos y descarga de marcas' },
+  system:     { module: SystemScreen,   title: 'Configuración', sub: 'Reglas, apariencia, correo y copias de seguridad' },
+  users:      { module: UsersScreen,    title: 'Usuarios',    sub: 'Quién puede entrar y qué puede hacer' },
 };
+
+// Direcciones de versiones anteriores, que alguien pudo guardar en favoritos
+const OLD_PAGES = { parameters: 'schedules', 'system/users': 'users' };
 
 let currentPage = '';
 let devicePollInterval = null;
 
 function navigate(page) {
+  page = OLD_PAGES[page] || page;
   // Extraer la página base si tiene sufijos de sub-ruta (ej: reports/records -> reports)
-  const basePage = page.split('/')[0];
+  const [basePage, tab] = page.split('/');
   if (!PAGES[basePage]) return;
 
   // Control de accesos en el frontend
@@ -28,17 +33,15 @@ function navigate(page) {
   // Volver a entrar con la página permitida: cambiar solo el nombre dejaba cargar la pantalla
   // original y las dos se peleaban por la dirección sin parar
   if ((basePage === 'users' && !Auth.canManageUsers()) || (basePage === 'access' && !Auth.canViewAccess()) ||
-      ((basePage === 'device' || basePage === 'system') && user?.role !== 'admin')) {
+      (basePage === 'device' && user?.role !== 'admin') || (basePage === 'system' && !Auth.canManageSettings())) {
     return navigate('dashboard');
   }
 
   const previousBasePage = currentPage.split('/')[0];
   currentPage = page;
 
-  // Sincronizar el hash de la URL si es diferente
-  if (window.location.hash !== '#' + page) {
-    window.location.hash = page;
-  }
+  // Reemplazar, no agregar: si no, «volver atrás» regresaría a la dirección anterior y quedaría dando vueltas
+  if (window.location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
 
   // Actualizar nav activo
   document.querySelectorAll('.nav-item').forEach(el => {
@@ -57,29 +60,11 @@ function navigate(page) {
   const contentEl = document.getElementById('pageContent');
   if (basePage !== previousBasePage) {
     contentEl.classList.remove('page-fade-in');
-    if (basePage === 'system') {
-      const subRoute = page.split('/')[1] || 'branding';
-      PAGES[basePage].module.render(subRoute);
-    } else if (basePage === 'device') {
-      const subRoute = page.split('/')[1] || 'device_status';
-      PAGES[basePage].module.render(subRoute);
-    } else {
-      PAGES[basePage].module.render();
-    }
+    PAGES[basePage].module.render(tab);
     void contentEl.offsetWidth; // Force reflow
     contentEl.classList.add('page-fade-in');
   } else {
-    // Si la página base es la misma (ej. reports), delegar al submódulo para cambiar de pestaña/vista sin recrear el DOM
-    if (basePage === 'reports') {
-      const subRoute = page.split('/')[1] || 'analytics';
-      ReportsPage.switchReportTab(subRoute);
-    } else if (basePage === 'system') {
-      const subRoute = page.split('/')[1] || 'branding';
-      SystemConfigPage.switchTab(subRoute);
-    } else if (basePage === 'device') {
-      const subRoute = page.split('/')[1] || 'device_status';
-      DevicePage.switchTab(subRoute);
-    }
+    PAGES[basePage].module.openTab?.(tab); // misma pantalla: solo cambia la pestaña
   }
 }
 
@@ -96,7 +81,7 @@ window.addEventListener('hashchange', () => {
   const page = window.location.hash.slice(1);
   const basePage = page.split('/')[0];
   const currentBase = currentPage.split('/')[0];
-  if (page && PAGES[basePage] && (page !== currentPage || basePage !== currentBase)) {
+  if (page && (PAGES[basePage] || OLD_PAGES[page]) && (page !== currentPage || basePage !== currentBase)) {
     navigate(page);
   }
 });
@@ -197,7 +182,7 @@ function loadUserInfo() {
   }
   const navSystem = document.getElementById('nav-system');
   if (navSystem) {
-    navSystem.style.display = user.role === 'admin' ? 'flex' : 'none';
+    navSystem.style.display = Auth.canManageSettings() ? 'flex' : 'none';
   }
   // Ocultar el título de un grupo cuando el usuario no puede ver ninguna de sus opciones
   document.querySelectorAll('.nav-section').forEach(section => {

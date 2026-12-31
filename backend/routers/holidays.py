@@ -4,6 +4,7 @@ from datetime import date
 logger = logging.getLogger(__name__)
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 import holidays
 
@@ -38,16 +39,15 @@ def list_holidays(
         co_holidays = holidays.Colombia(years=[year])
         if co_holidays:
             logger.info(f"Generando automáticamente {len(co_holidays)} festivos de Colombia para el año {year}...")
-            new_holidays = []
             for h_date, name in sorted(co_holidays.items()):
                 # Guardar en base de datos
                 h = Holiday(date=h_date, name=name, is_active=True, is_custom=False)
                 db.add(h)
-                new_holidays.append(h)
-            db.commit()
-            for h in new_holidays:
-                db.refresh(h)
-            db_holidays = sorted(new_holidays, key=lambda x: x.date)
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()  # otra persona abrió el mismo año a la vez y ya quedaron guardados
+            db_holidays = db.query(Holiday).filter(Holiday.date >= start_date, Holiday.date <= end_date).order_by(Holiday.date).all()
             
     return db_holidays
 

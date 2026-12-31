@@ -4,114 +4,90 @@ const AttendancePage = {
   page: 1, filters: {},
   currentTab: 'records',
 
-  async render(tab = 'records') {
-    this.currentTab = tab;
-
-    document.getElementById('pageContent').innerHTML = `
-      <div class="tabs-container">
-        <button class="att-tab-btn active" data-tab="records" onclick="AttendancePage.switchTab('records')">Registros diarios</button>
-        <button class="att-tab-btn" data-tab="recent" onclick="AttendancePage.switchTab('recent')">Últimos movimientos</button>
-        ${Auth.canManageEmployees() ? `
-          <div class="tabs-action">
-            <button class="btn btn-primary" onclick="AttendancePage.openManualPunchModal()">${Icons.plus()} Registrar marcación</button>
-          </div>` : ''}
+  async renderRecords(content) {
+    this.currentTab = 'records';
+    content.innerHTML = `
+      <div class="filter-bar">
+        <div class="field wide">
+          <label for="fSearch">Empleado</label>
+          <input type="text" id="fSearch" placeholder="Nombre o código" />
+        </div>
+        <div class="field wide">
+          <label for="fDateRange">Fechas</label>
+          <input type="text" id="fDateRange" placeholder="Elegir fechas" />
+        </div>
+        <div class="field">
+          <label for="fQuickRange">Período</label>
+          <select id="fQuickRange" onchange="AttendancePage.setDateRange(this.value)">
+            <option value="">Personalizado</option>
+            <option value="today">Hoy</option>
+            <option value="yesterday">Ayer</option>
+            <option value="week">Últimos 7 días</option>
+            <option value="month">Este mes</option>
+            <option value="last_month">Mes pasado</option>
+          </select>
+        </div>
+        <div class="filter-actions">
+          <button class="btn btn-secondary" id="btnFilter">Actualizar</button>
+          ${Auth.canManageEmployees() ? `<button class="btn btn-primary only-mobile" onclick="AttendancePage.openManualPunchModal()">Registrar marcación</button>` : ''}
+        </div>
       </div>
-      <div id="attTabContent"></div>
-    `;
 
-    await this.switchTab(tab);
-  },
+      <div class="table-card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Empleado</th><th>Código</th><th>Departamento</th><th>Fecha</th><th>Jornada</th>
+              <th>Entrada</th><th>Sale a almorzar</th><th>Regresa</th><th>Salida</th><th>Estado</th><th>Justificación</th>
+            </tr></thead>
+            <tbody id="attTable">${UI.skeletonRows(8, 11)}</tbody>
+          </table>
+        </div>
+        <div class="pagination" id="attPag"></div>
+      </div>`;
 
-  async switchTab(tab) {
-    this.currentTab = tab;
-    document.querySelectorAll('.att-tab-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.tab === tab);
+    const now = new Date();
+    const today = UI.isoDate(now);
+    const firstDay = UI.isoDate(new Date(now.getFullYear(), now.getMonth(), 1));
+    this._fp = flatpickr('#fDateRange', {
+      mode: 'range', locale: 'es', showMonths: 2,
+      dateFormat: 'Y-m-d', altInput: true, altFormat: 'd M Y',
+      defaultDate: [firstDay, today],
+      onClose: (selectedDates) => {
+        if (selectedDates.length === 2 || selectedDates.length === 1) {
+          this.page = 1;
+          this.loadTable();
+        }
+      }
+    });
+    
+    let searchTimeout = null;
+    document.getElementById('fSearch').addEventListener('input', () => {
+      clearTimeout(searchTimeout);
+      searchTimeout = setTimeout(() => {
+        this.page = 1; this.loadTable();
+      }, 300);
     });
 
-    const content = document.getElementById('attTabContent');
+    document.getElementById('btnFilter').addEventListener('click', () => { this.page = 1; this.loadTable(); });
+    await this.loadTable();
+  },
 
-    if (tab === 'records') {
-      content.innerHTML = `
-        <div class="filter-bar">
-          <div class="field wide">
-            <label for="fSearch">Empleado</label>
-            <input type="text" id="fSearch" placeholder="Nombre o código" />
+  async renderRecent(content) {
+    this.currentTab = 'recent';
+    content.innerHTML = `
+      <div class="card" style="max-width: 760px">
+        <div class="panel-head">
+          <div>
+            <h3 class="panel-title">Últimos movimientos</h3>
+            <div class="panel-sub">Marcaciones más recientes recibidas del lector</div>
           </div>
-          <div class="field wide">
-            <label for="fDateRange">Fechas</label>
-            <input type="text" id="fDateRange" placeholder="Elegir fechas" />
-          </div>
-          <div class="field">
-            <label for="fQuickRange">Período</label>
-            <select id="fQuickRange" onchange="AttendancePage.setDateRange(this.value)">
-              <option value="">Personalizado</option>
-              <option value="today">Hoy</option>
-              <option value="yesterday">Ayer</option>
-              <option value="week">Últimos 7 días</option>
-              <option value="month">Este mes</option>
-              <option value="last_month">Mes pasado</option>
-            </select>
-          </div>
-          <div class="filter-actions">
-            <button class="btn btn-secondary" id="btnFilter">Actualizar</button>
-            ${Auth.canManageEmployees() ? `<button class="btn btn-primary only-mobile" onclick="AttendancePage.openManualPunchModal()">Registrar marcación</button>` : ''}
-          </div>
+          <button class="btn btn-secondary btn-sm" onclick="AttendancePage.loadRecent()">Actualizar</button>
         </div>
+        <div class="person-list" id="recentListAtt"><div class="skeleton sk-kpi"></div></div>
+      </div>`;
 
-        <div class="table-card">
-          <div class="table-wrap">
-            <table>
-              <thead><tr>
-                <th>Empleado</th><th>Código</th><th>Departamento</th><th>Fecha</th><th>Jornada</th>
-                <th>Entrada</th><th>Sale a almorzar</th><th>Regresa</th><th>Salida</th><th>Estado</th><th>Justificación</th>
-              </tr></thead>
-              <tbody id="attTable">${UI.skeletonRows(8, 11)}</tbody>
-            </table>
-          </div>
-          <div class="pagination" id="attPag"></div>
-        </div>`;
-
-      const now = new Date();
-      const today = UI.isoDate(now);
-      const firstDay = UI.isoDate(new Date(now.getFullYear(), now.getMonth(), 1));
-      this._fp = flatpickr('#fDateRange', {
-        mode: 'range', locale: 'es', showMonths: 2,
-        dateFormat: 'Y-m-d', altInput: true, altFormat: 'd M Y',
-        defaultDate: [firstDay, today],
-        onClose: (selectedDates) => {
-          if (selectedDates.length === 2 || selectedDates.length === 1) {
-            this.page = 1;
-            this.loadTable();
-          }
-        }
-      });
-      
-      let searchTimeout = null;
-      document.getElementById('fSearch').addEventListener('input', () => {
-        clearTimeout(searchTimeout);
-        searchTimeout = setTimeout(() => {
-          this.page = 1; this.loadTable();
-        }, 300);
-      });
-
-      document.getElementById('btnFilter').addEventListener('click', () => { this.page = 1; this.loadTable(); });
-      await this.loadTable();
-
-    } else if (tab === 'recent') {
-      content.innerHTML = `
-        <div class="card" style="max-width: 760px">
-          <div class="panel-head">
-            <div>
-              <h3 class="panel-title">Últimos movimientos</h3>
-              <div class="panel-sub">Marcaciones más recientes recibidas del lector</div>
-            </div>
-            <button class="btn btn-secondary btn-sm" onclick="AttendancePage.loadRecent()">Actualizar</button>
-          </div>
-          <div class="person-list" id="recentListAtt"><div class="skeleton sk-kpi"></div></div>
-        </div>`;
-
-      await this.loadRecent();
-    }
+    await this.loadRecent();
   },
 
   setDateRange(range) {

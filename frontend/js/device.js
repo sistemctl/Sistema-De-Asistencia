@@ -52,7 +52,7 @@ const DevicePage = {
   },
 
   paintTabs() {
-    document.getElementById('deviceTabs').innerHTML = this.tabs().map(([id, name]) => `<button class="tab-btn" data-tab="${id}" onclick="DevicePage.switchTab('${id}')">${name}</button>`).join('');
+    document.getElementById('deviceTabs').innerHTML = UI.tabs('device', this.tabs());
   },
 
   async render(tab = 'device_status') {
@@ -66,19 +66,20 @@ const DevicePage = {
     await this.switchTab(tab);
   },
 
+  openTab(tab) { return this.switchTab(tab); },
+
   async switchTab(tab) {
     if (!this.tabs().some(([id]) => id === tab)) tab = 'device_status';
     this.currentTab = tab;
     // Sincronizar el hash con la pestaña activa
     const targetHash = tab === 'device_status' ? '#device' : `#device/${tab}`;
-    if (window.location.hash !== '#device' && window.location.hash !== targetHash) {
+    if (window.location.hash !== targetHash) {
       window.location.hash = targetHash.slice(1);
       return;
     }
     this.stopPolling();
     clearTimeout(this.sendTimer);
-    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
-    document.querySelector('.tab-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    UI.markTab(tab);
 
     const content = document.getElementById('deviceTabContent');
     if (!content) return;

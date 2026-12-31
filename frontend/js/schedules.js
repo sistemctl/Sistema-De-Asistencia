@@ -1,7 +1,6 @@
-/* schedules.js — Horarios: catálogo, matriz semanal y calendario */
+/* schedules.js — Horarios: catálogo, turnos por semana y calendario. Las pestañas están en screens.js */
 
 const SchedulesPage = {
-  currentSubTab: 'catalog',
   matrixSearch: '',
   matrixFilterDept: '',
   matrixFilterPosition: '',
@@ -18,33 +17,12 @@ const SchedulesPage = {
     return consecutive && days.length > 2 ? `${name(days[0])} a ${name(days.at(-1))}` : days.map(name).join(', ');
   },
 
-  async render(subTab = this.currentSubTab) {
-    document.getElementById('paramContent').innerHTML = `
-      <div class="tabs-container">
-        ${[['catalog', 'Catálogo'], ['matrix', 'Matriz semanal'], ['calendar', 'Calendario']]
-          .map(([id, name]) => `<button class="sched-tab-btn" data-tab="${id}" onclick="SchedulesPage.switchSubTab('${id}')">${name}</button>`).join('')}
-      </div>
-      <div id="schedSubContent"></div>`;
-    await this.switchSubTab(subTab);
-  },
-
-  async switchSubTab(subTab) {
-    this.currentSubTab = subTab;
-    document.querySelectorAll('.sched-tab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === subTab));
-    const container = document.getElementById('schedSubContent');
-    if (!container) return;
-    if (subTab === 'catalog') await this.renderCatalog(container);
-    else if (subTab === 'matrix') await this.renderWeeklyMatrix(container);
-    else await this.renderFullCalendar(container);
-  },
-
-  /* Desde la ficha de un empleado: abrir la matriz semanal ya filtrada */
+  /* Desde la ficha de un empleado: abrir los turnos por semana ya filtrados */
   openForEmployee(name) {
     Modal.close();
-    Object.assign(this, { currentSubTab: 'matrix', matrixSearch: name, matrixFilterDept: '', matrixFilterPosition: '', matrixFilterSchedule: '' });
-    ParametersPage.currentTab = 'schedules';
-    if (window.location.hash === '#parameters') ParametersPage.render();
-    else window.location.hash = '#parameters';
+    Object.assign(this, { matrixSearch: name, matrixFilterDept: '', matrixFilterPosition: '', matrixFilterSchedule: '' });
+    if (window.location.hash === '#schedules/matrix') SchedulesScreen.reload();
+    else window.location.hash = 'schedules/matrix';
   },
 
   // ── Catálogo ───────────────────────────────────────────────────────────────
@@ -108,7 +86,7 @@ const SchedulesPage = {
     }
   },
 
-  // ── Matriz semanal ─────────────────────────────────────────────────────────
+  // ── Turnos por semana ──────────────────────────────────────────────────────
   getMonday(d) {
     const monday = new Date(d);
     monday.setDate(monday.getDate() - (monday.getDay() || 7) + 1);
@@ -731,7 +709,7 @@ const SchedulesPage = {
       else await API.post('/api/schedules', body);
       Modal.close();
       Toast.show('Horario guardado', 'success');
-      this.switchSubTab(this.currentSubTab);
+      SchedulesScreen.reload();
     } catch (e) {
       Toast.show(e.message, 'error');
     }
@@ -759,7 +737,7 @@ const SchedulesPage = {
       try {
         await API.delete(`/api/schedules/${id}`);
         Toast.show('Horario eliminado', 'success');
-        this.switchSubTab(this.currentSubTab);
+        SchedulesScreen.reload();
       } catch (e) {
         Toast.show(e.message, 'error');
       }

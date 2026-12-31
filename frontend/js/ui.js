@@ -67,6 +67,19 @@ const UI = {
       </div>`;
   },
 
+  /* Pestañas como enlaces: sirven recargar, volver atrás y abrir en otra ventana */
+  tabs(base, list) {
+    return list.map(([id, name], i) => `<a class="tab-btn" data-tab="${id}" href="#${base}${i ? `/${id}` : ''}">${name}</a>`).join('');
+  },
+
+  markTab(id) {
+    document.querySelectorAll('.tab-btn').forEach(tab => {
+      tab.classList.toggle('active', tab.dataset.tab === id);
+      if (tab.dataset.tab === id) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
+    });
+    document.querySelector('.tab-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  },
+
   /* Tabla para ventanas de detalle. columns: [título, campo o función, clase] */
   table(columns, rows) {
     if (!rows?.length) return UI.empty('No hay registros para mostrar');

@@ -2,41 +2,13 @@
    Cada formulario guarda con PATCH solo sus campos: el PUT de este API restablece lo que no recibe. */
 
 const SystemConfigPage = {
-  currentTab: 'branding',
   settings: {},
   dirty: false,
 
-  tabs: [
-    ['branding', 'Apariencia'], ['email_settings', 'Correo'], ['backup_settings', 'Copias de seguridad'],
-    ['maintenance', 'Limpieza de datos'], ['scheduler_settings', 'Tareas'], ['audit', 'Auditoría'], ['users', 'Usuarios'],
-  ],
-
-  async render(tab = 'branding') {
-    document.getElementById('pageContent').innerHTML = `
-      <div class="tabs-container">
-        ${this.tabs.map(([id, name]) => `<button class="tab-btn" data-tab="${id}" onclick="SystemConfigPage.switchTab('${id}')">${name}</button>`).join('')}
-      </div>
-      <div id="systemTabContent"></div>`;
-    await this.switchTab(this.tabs.some(([id]) => id === tab) ? tab : 'branding');
-  },
-
-  async switchTab(tab) {
-    this.currentTab = tab;
-    // Sincronizar el hash con la pestaña activa
-    if (window.location.hash !== `#system/${tab}`) {
-      window.location.hash = `system/${tab}`;
-      return;
-    }
-    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
-    document.querySelector('.tab-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
-    const content = document.getElementById('systemTabContent');
-    if (!content) return;
+  // Cada pestaña de Configuración (screens.js)
+  open(tab, content) {
     this.dirty = false;
-
-    if (tab === 'users') return UsersPage.render('list', 'systemTabContent');
-    if (tab === 'audit') return AuditPage.render('systemTabContent');
-    if (tab === 'branding') return this.renderBranding(content);
-    return this.renderForm(content, this.forms[tab]);
+    return tab === 'branding' ? this.renderBranding(content) : this.renderForm(content, this.forms[tab]);
   },
 
   async loadSettings() {
@@ -243,7 +215,7 @@ const SystemConfigPage = {
       loaded() {
         const problem = SystemConfigPage.emailProblem();
         document.getElementById('schedEmailNotice').innerHTML = problem
-          ? `<div class="notice">${problem} <button type="button" class="link-btn" onclick="SystemConfigPage.switchTab('email_settings')">Ir a Correo</button></div>` : '';
+          ? `<div class="notice">${problem} <button type="button" class="link-btn" onclick="location.hash='system/email_settings'">Ir a Correo</button></div>` : '';
       },
     },
   },

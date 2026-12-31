@@ -1,6 +1,6 @@
 /* access.js — Terminales de solo acceso: quién entra por cada puerta e historial */
 
-/* Pestaña «Quién entra» de la pantalla Dispositivo */
+/* Pestaña «Quién entra» de la pantalla Biométricos */
 const DoorRules = {
   request: 0,
 

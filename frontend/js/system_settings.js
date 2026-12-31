@@ -39,7 +39,7 @@ const SystemSettingsPage = {
       </select>`;
     const days = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
-    document.getElementById('paramContent').innerHTML = `
+    document.getElementById('tabContent').innerHTML = `
       <form class="rules" id="rulesForm">
         ${group('Marcaciones', '', [
           row('Exigir marcación de entrada', 'Si la desactivas, un día sin marcaciones cuenta como asistido.', '', 'sysRequireCheckin'),

@@ -5,7 +5,7 @@ const HolidaysPage = {
   holidays: [],
 
   async render() {
-    const container = document.getElementById('paramContent');
+    const container = document.getElementById('tabContent');
     if (!container) return;
     const canEdit = Auth.canManageSettings();
 

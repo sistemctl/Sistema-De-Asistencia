@@ -7,7 +7,7 @@ function catalogPage(cfg) {
 
     async render() {
       const canEdit = Auth.canManageEmployees();
-      document.getElementById('paramContent').innerHTML = `
+      document.getElementById('tabContent').innerHTML = `
         <div class="list-head">
           <p>${cfg.intro}</p>
           ${canEdit ? `<button class="btn btn-primary" onclick="${cfg.page}.openForm()">${Icons.plus()} Nuevo ${cfg.one}</button>` : ''}

@@ -831,4 +831,22 @@ def permisos():
 
 
 globals()[PART]()
+print("── Festivos ──")
+import backend.routers.holidays as holidays_routes  # noqa: E402
+_colombia = holidays_routes.holidays.Colombia
+
+
+def _alguien_mas_abre_el_mismo_ano(years):
+    found = _colombia(years=years)
+    with D.SessionLocal() as other:
+        other.add_all([M.Holiday(date=d, name=n, is_active=True, is_custom=False) for d, n in found.items()])
+        other.commit()
+    return found
+
+
+holidays_routes.holidays.Colombia = _alguien_mas_abre_el_mismo_ano
+r = api.get("/api/holidays?year=2031")
+holidays_routes.holidays.Colombia = _colombia
+ok("dos personas abren a la vez los festivos de un año nuevo", r.status_code == 200 and len(r.json()) == len(_colombia(years=[2031])), r.text[:200])
+
 finish()

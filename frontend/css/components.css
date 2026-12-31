@@ -289,7 +289,7 @@ button.share-row:hover { background: var(--surface-2); }
 
 /* ── Pestañas ─────────────────────────────────────────────────── */
 .tabs-container { display: flex; gap: 22px; margin-bottom: 20px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
-.tab-btn, .att-tab-btn, .sched-tab-btn, .user-tab-btn {
+.tab-btn {
   flex-shrink: 0;
   border-bottom: 2px solid transparent;
   color: var(--text-2);
@@ -299,9 +299,9 @@ button.share-row:hover { background: var(--surface-2); }
   white-space: nowrap;
   transition: color .15s, border-color .15s;
 }
-.tabs-container > button:hover { color: var(--text-1); }
-.tabs-container > button.active { color: var(--accent); border-bottom-color: var(--accent); }
-.tabs-container > button:focus-visible { outline-offset: -3px; }
+.tab-btn:hover { color: var(--text-1); }
+.tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tab-btn:focus-visible { outline-offset: -3px; }
 /* Acción principal junto a las pestañas */
 .tabs-action { margin-left: auto; padding-bottom: 8px; flex-shrink: 0; }
 .only-mobile { display: none; }

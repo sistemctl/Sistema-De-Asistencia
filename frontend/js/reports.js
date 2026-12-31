@@ -67,8 +67,8 @@ const ReportsPage = {
 
     document.getElementById('pageContent').innerHTML = `
       <div class="tabs-container">
-        <button id="repTabBtnAnalytics" class="tab-btn ${isRecords ? '' : 'active'}" onclick="ReportsPage.switchReportTab('analytics')">Analíticas</button>
-        <button id="repTabBtnRecords" class="tab-btn ${isRecords ? 'active' : ''}" onclick="ReportsPage.switchReportTab('records')">Registros detallados</button>
+        <a id="repTabBtnAnalytics" data-tab="analytics" class="tab-btn ${isRecords ? '' : 'active'}" href="#reports">Resumen</a>
+        <a id="repTabBtnRecords" data-tab="records" class="tab-btn ${isRecords ? 'active' : ''}" href="#reports/records">Registros y exportación</a>
       </div>
 
       <!-- ── ANALÍTICAS ── -->
@@ -446,6 +446,8 @@ const ReportsPage = {
     ReportsExport.closeExportMenu();
   },
 
+  openTab(tab) { this.switchReportTab(tab === 'records' ? 'records' : 'analytics'); },
+
   switchReportTab(tabName) {
     const btnAnalytics = document.getElementById('repTabBtnAnalytics');
     const btnRecords = document.getElementById('repTabBtnRecords');
@@ -461,9 +463,6 @@ const ReportsPage = {
       btnRecords?.classList.remove('active');
       if (contentAnalytics) contentAnalytics.style.display = 'block';
       if (contentRecords) contentRecords.style.display = 'none';
-      if (window.location.hash.startsWith('#reports')) {
-        window.location.hash = 'reports/analytics';
-      }
       if (!this.loadedTabs.analytics) {
         this.loadedTabs.analytics = true;
         this.onFilterChange('an');
@@ -474,9 +473,6 @@ const ReportsPage = {
       btnRecords?.classList.add('active');
       if (contentAnalytics) contentAnalytics.style.display = 'none';
       if (contentRecords) contentRecords.style.display = 'block';
-      if (window.location.hash.startsWith('#reports')) {
-        window.location.hash = 'reports/records';
-      }
       if (!this.loadedTabs.records) {
         this.loadedTabs.records = true;
         ReportsTable.loadReportTable(1);

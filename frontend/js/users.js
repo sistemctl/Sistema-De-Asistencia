@@ -22,31 +22,7 @@ const UsersPage = {
     ['perm_manage_device', 'pManageDevice', 'Configurar el biométrico', ['admin']],
   ],
 
-  // targetId: la pantalla propia o la pestaña dentro de Configuración del Sistema
-  async render(subTab = 'list', targetId = 'pageContent') {
-    const target = document.getElementById(targetId);
-    if (!target) return;
-    if (!Auth.canManageUsers()) {
-      target.innerHTML = UI.empty('No tienes acceso', 'Tu cuenta no puede gestionar usuarios del sistema.');
-      return;
-    }
-    target.innerHTML = `
-      <div class="tabs-container">
-        ${[['list', 'Usuarios'], ['matrix', 'Permisos por rol']]
-          .map(([id, name]) => `<button class="user-tab-btn" data-tab="${id}" onclick="UsersPage.switchSubTab('${id}')">${name}</button>`).join('')}
-      </div>
-      <div id="userSubContent"></div>`;
-    await this.switchSubTab(subTab);
-  },
-
-  async switchSubTab(subTab) {
-    document.querySelectorAll('.user-tab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === subTab));
-    const container = document.getElementById('userSubContent');
-    if (!container) return;
-    if (subTab === 'matrix') {
-      container.innerHTML = this.matrix();
-      return;
-    }
+  async renderList(container) {
     container.innerHTML = `
       <div class="list-head">
         <p>Personas que pueden entrar al sistema. No son los empleados que marcan asistencia.</p>
