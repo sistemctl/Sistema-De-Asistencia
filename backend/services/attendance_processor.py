@@ -121,6 +121,7 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         "photo_path": employee.photo_path,
         "date": target_date.isoformat(),
         "schedule_type": "none",
+        "work_start": None,           # hora de entrada del turno de ese día, "07:30"
         "punches": {
             "entry_1": None,
             "exit_1": None,
@@ -172,6 +173,7 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         return _apply_justification(summary, justification)
 
     summary["schedule_type"] = schedule.shift_type
+    summary["work_start"] = schedule.work_start_time
     
     # Load advanced rules from SystemConfig
     require_checkin = config.require_checkin if config else True
@@ -406,6 +408,14 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
 def worked_since(first_day: date):
     """Filtro: personal activo, más los inactivos que todavía trabajaban ese día o después."""
     return or_(Employee.is_active == True, Employee.inactive_since >= first_day)  # noqa: E712
+
+
+def late_text(s: Dict, day: date, start: Optional[time]) -> str:
+    entry = s["punches"]["entry_1"]
+    minutes = int((datetime.fromisoformat(entry) - datetime.combine(day, start)).total_seconds() // 60) if entry and start else 0
+    if minutes > 0 and not (s["late_entry_2_minutes"] and not s["late_entry_1_minutes"]):
+        return f"{minutes} min tarde"
+    return f"{s['late_entry_2_minutes']} min al volver del almuerzo" if s["late_entry_2_minutes"] else "Tarde"
 
 
 def worked_on(employee: Employee, day: date) -> bool:

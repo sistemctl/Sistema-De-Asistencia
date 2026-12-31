@@ -783,6 +783,16 @@ def reportes():
     ok("las tardanzas posteriores al retiro no cuentan", sum(x["employee_code"] == "700" for x in detail) == 6, len(detail))
     r = api.get(f"/api/reports/analytics?{span}")
     ok("indicadores generales responden", r.status_code == 200 and r.json()["kpis"]["total_lates"] == 16, r.text[:200])
+    lists = lambda kind: api.get(f"/api/reports/analytics/details?type={kind}&{span}").json()  # noqa: E731
+    kpis, people, week_days = r.json()["kpis"], lists("punctuality"), lists("critical_day")
+    came, on_time = sum(x["total_entries"] for x in people), sum(x["ontime_entries"] for x in people)
+    ok("tarjeta y listas dan las mismas tardanzas", {kpis["total_lates"], len(detail), sum(x["late_entries"] for x in people), sum(x["late_entries"] for x in week_days)} == {16}, [kpis, len(detail), people])
+    ok("y la misma puntualidad, sobre los días asistidos", came and kpis["punctuality_rate"] == f"{round(on_time / came * 100, 1)}%" and sum(x["total_entries"] for x in week_days) == came, [kpis, came, on_time])
+    ok("las tardanzas dicen la hora del turno y el retraso", all(x["schedule_time"] and x["entry_time"] == "07:30" and "min" in x["delay"] for x in detail), detail[:2])
+    nobody = f"date_from={DAY + timedelta(days=40)}&date_to={DAY + timedelta(days=41)}"
+    r = api.get(f"/api/reports/analytics?{nobody}")
+    ok("sin asistencias no se inventa un porcentaje", r.json()["kpis"]["punctuality_rate"] == "—" and r.json()["kpis"]["punctuality_rate_trend"] is None, r.text[:200])
+    ok("ni en la lista", all(x["rate"] == "—" for x in api.get(f"/api/reports/analytics/details?type=punctuality&{nobody}").json()))
 
     stats = api.get("/api/dashboard/kpis").json()
     ok("panel de hoy: solo personal actual", stats["total_employees"] == 1, stats)

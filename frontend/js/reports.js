@@ -79,7 +79,7 @@ const ReportsPage = {
         ${this.filtersHtml('an')}
         <div id="repAnalyticsDashboard">
           <div class="stat-grid report-section">
-            ${this.metric('punctuality', 'Puntualidad', 'anTasaAsistencia', 'entradas a tiempo', true)}
+            ${this.metric('punctuality', 'Puntualidad', 'anTasaAsistencia', 'de los días asistidos', true)}
             ${this.metric('lates', 'Tardanzas', 'anTotalTardanzas', 'entradas con retraso', true)}
             ${this.metric('absences', 'Ausencias', 'anTasaAusencia', 'sin justificar', true)}
             ${this.metric('early_exits', 'Salidas tempranas', 'anSalidasTempranas', 'antes de la hora', true)}

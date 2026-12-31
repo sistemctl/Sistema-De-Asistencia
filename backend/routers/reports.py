@@ -17,7 +17,7 @@ from backend.services.report_generator import (
     generate_attendance_excel,
     generate_attendance_pdf,
 )
-from backend.services.attendance_processor import process_attendance_report, worked_on, worked_since
+from backend.services.attendance_processor import late_text, parse_time, process_attendance_report, worked_since
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -32,6 +32,21 @@ def _is_expected_day(s: dict) -> bool:
     if s.get("is_holiday", False) or s.get("is_off", False) or s.get("leave_type") is not None:
         return False
     return s.get("is_present", False) or s.get("justification") is None
+
+
+def _attended(results: list) -> list:
+    """Días de trabajo en que la persona asistió (no suma a quien vino en descanso o festivo). Sobre ellos se mide la puntualidad."""
+    return [s for s in results if s["is_present"] and _is_expected_day(s)]
+
+
+def _punctuality(results: list) -> Optional[float]:
+    """Porcentaje de días asistidos en que llegó a tiempo. Faltar no es llegar tarde: eso lo dice la tasa de ausencias."""
+    attended = _attended(results)
+    return round(sum(not s["is_late"] for s in attended) / len(attended) * 100, 1) if attended else None
+
+
+def _rate(value: Optional[float]) -> str:
+    return "—" if value is None else f"{value}%"
 
 
 @router.get("/report")
@@ -438,7 +453,7 @@ def get_analytics(
     def compute_kpi_metrics(results):
         if not results:
             return {
-                "punctuality_rate": 0.0,
+                "punctuality_rate": None,
                 "total_lates": 0,
                 "avg_entry_time": "--:--",
                 "avg_entry_seconds": 0,
@@ -449,18 +464,10 @@ def get_analytics(
                 "total_early_exits": 0
             }
         
-        # Días laborables esperados (excluyendo festivos, días libres, licencias y ausencias justificadas)
-        expected = [s for s in results if _is_expected_day(s)]
-        expected_days = len(expected)
-        
-        # Días laborables asistidos a tiempo (no suma a quien trabajó en descanso o festivo)
-        ontime_count = sum(1 for s in expected if s.get("is_present", False) and not s.get("is_late", False))
-        
-        # Definir variables de conteo y listas filtradas
         present_sums = [r for r in results if r.get("is_present", False)]
         late_count = sum(1 for r in results if r.get("is_present", False) and r.get("is_late", False))
         
-        punctuality_rate = round((ontime_count / expected_days * 100) if expected_days else 0.0, 1)
+        punctuality_rate = _punctuality(results)
         
         avg_entry_time_str = "--:--"
         avg_seconds = 0
@@ -513,7 +520,7 @@ def get_analytics(
     curr = compute_kpi_metrics(current_results)
     prev = compute_kpi_metrics(previous_results)
 
-    punctuality_rate_trend = round(curr["punctuality_rate"] - prev["punctuality_rate"], 1)
+    punctuality_rate_trend = None if None in (curr["punctuality_rate"], prev["punctuality_rate"]) else round(curr["punctuality_rate"] - prev["punctuality_rate"], 1)
     total_lates_trend = curr["total_lates"] - prev["total_lates"]
     absence_rate_trend = round(curr["absence_rate"] - prev["absence_rate"], 1)
     hours_worked_trend = round(curr["total_hours_worked"] - prev["total_hours_worked"], 1)
@@ -552,7 +559,7 @@ def get_analytics(
 
     return {
         "kpis": {
-            "punctuality_rate": f"{curr['punctuality_rate']}%",
+            "punctuality_rate": _rate(curr["punctuality_rate"]),
             "punctuality_rate_trend": punctuality_rate_trend,
             "total_lates": curr["total_lates"],
             "total_lates_trend": total_lates_trend,
@@ -615,22 +622,15 @@ def get_analytics_batch(
     def compute_metrics(results):
         if not results:
             return {
-                "punctuality": "0.0%",
+                "punctuality": _rate(None),
                 "lates": 0,
                 "avg_entry": "--:--",
                 "critical": "Ninguno"
             }
-        # Días laborables esperados (excluyendo festivos, días libres, licencias y ausencias justificadas)
-        expected = [s for s in results if _is_expected_day(s)]
-        expected_days = len(expected)
-        
-        # Días laborables asistidos a tiempo (no suma a quien trabajó en descanso o festivo)
-        ontime_count = sum(1 for s in expected if s.get("is_present", False) and not s.get("is_late", False))
-        
         present_sums = [r for r in results if r.get("is_present", False)]
         late_count = sum(1 for r in present_sums if r.get("is_late", False))
 
-        punctuality_rate = round((ontime_count / expected_days * 100) if expected_days else 0.0, 1)
+        punctuality_rate = _punctuality(results)
         
         avg_entry_time_str = "--:--"
         entry_times = []
@@ -661,7 +661,7 @@ def get_analytics_batch(
         critical_day = day_names[critical_day_idx] if late_by_weekday[critical_day_idx] > 0 else "Ninguno"
         
         return {
-            "punctuality": f"{punctuality_rate}%",
+            "punctuality": _rate(punctuality_rate),
             "lates": late_count,
             "avg_entry": avg_entry_time_str,
             "critical": critical_day
@@ -806,15 +806,12 @@ def get_analytics_details(
 ):
     from backend.utils import get_local_now
     from datetime import datetime, timedelta
-    from backend.models import Employee, AttendanceRecord
+    from backend.models import Employee
 
     if not date_from:
         date_from = (get_local_now() - timedelta(days=30)).date()
     if not date_to:
         date_to = get_local_now().date()
-
-    df = datetime.combine(date_from, datetime.min.time())
-    dt = datetime.combine(date_to, datetime.max.time())
 
     employee_query = db.query(Employee).filter(worked_since(date_from))
     if search:
@@ -837,145 +834,68 @@ def get_analytics_details(
         return []
 
     by_id = {e.id: e for e in employees}
-    entries = []
-    if type in ("punctuality", "lates", "avg_entry", "critical_day"):  # los demás detalles salen del cálculo diario
-        records = db.query(AttendanceRecord.employee_id, AttendanceRecord.event_time, AttendanceRecord.is_late).filter(
-            AttendanceRecord.event_time >= df,
-            AttendanceRecord.event_time <= dt,
-            AttendanceRecord.employee_id.in_(employee_ids),
-            AttendanceRecord.event_type == "entry"
-        ).all()
-        entries = [r for r in records if worked_on(by_id[r.employee_id], r.event_time.date())]
-
+    # Las listas salen del mismo cálculo diario que las tarjetas: así siempre dan la misma cifra
+    daily_sums = process_attendance_report(
+        db,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+        department_id=department_id,
+        position_id=position_id,
+        schedule_id=schedule_id
+    )
     result = []
 
-    if type == "punctuality":
-        emp_stats = {}
-        for emp in employees:
-            emp_stats[emp.id] = {"emp": emp, "total": 0, "ontime": 0}
+    def count(days: list) -> dict:
+        attended = _attended(days)
+        late = sum(s["is_late"] for s in attended)
+        return {"total_entries": len(attended), "ontime_entries": len(attended) - late, "late_entries": late, "rate": _rate(_punctuality(days))}
 
-        for r in entries:
-            if r.employee_id in emp_stats:
-                emp_stats[r.employee_id]["total"] += 1
-                if not r.is_late:
-                    emp_stats[r.employee_id]["ontime"] += 1
+    def person(s: dict) -> dict:
+        return {"employee_code": s["employee_code"], "full_name": s["employee_name"], "department": s["department"]}
 
-        ranking = []
-        for eid, stats in emp_stats.items():
-            emp = stats["emp"]
-            total = stats["total"]
-            ontime = stats["ontime"]
-            late = total - ontime
-            rate = round((ontime / total * 100) if total else 100, 1)
-            ranking.append({
-                "employee_code": emp.employee_code,
-                "full_name": emp.full_name,
-                "department": emp.department.name if emp.department else "-",
-                "total_entries": total,
-                "ontime_entries": ontime,
-                "late_entries": late,
-                "rate": f"{rate}%",
-                "sort_rate": rate
+    if type in ("punctuality", "avg_entry"):
+        days_of = {}
+        for s in daily_sums:
+            days_of.setdefault(s["employee_id"], []).append(s)
+        for days in days_of.values():
+            if type == "punctuality":
+                result.append({**person(days[0]), **count(days)})
+                continue
+            times = [datetime.fromisoformat(s["punches"]["entry_1"]) for s in days if s["is_present"] and s["punches"]["entry_1"]]
+            average = sum(t.hour * 60 + t.minute + t.second / 60 for t in times) / len(times) if times else None
+            schedule = by_id[days[0]["employee_id"]].schedule
+            result.append({
+                **person(days[0]),
+                "schedule_time": schedule.work_start_time if schedule and schedule.shift_type != "flexible" else "-",
+                "avg_entry": f"{int(average) // 60:02d}:{int(average) % 60:02d}" if times else "-"
             })
-        ranking.sort(key=lambda x: x["sort_rate"])
-        return ranking
-
-    elif type == "lates":
-        late_entries = [r for r in entries if r.is_late]
-        late_entries.sort(key=lambda x: x.event_time, reverse=True)
-
-        employees_by_id = {e.id: e for e in employees}
-        for r in late_entries:
-            emp = employees_by_id.get(r.employee_id)
-            if emp:
-                delay_str = "Tarde"
-                if emp.schedule and emp.schedule.work_start_time:
-                    try:
-                        sched_start = emp.schedule.work_start_time
-                        sched_dt = datetime.combine(r.event_time.date(), datetime.strptime(sched_start, "%H:%M").time())
-                        diff = (r.event_time - sched_dt).total_seconds() / 60.0
-                        if diff > 0:
-                            delay_str = f"{int(diff)} min tarde"
-                    except Exception:
-                        pass
-
-                result.append({
-                    "employee_code": emp.employee_code,
-                    "full_name": emp.full_name,
-                    "department": emp.department.name if emp.department else "-",
-                    "date": r.event_time.date().isoformat(),
-                    "schedule_time": emp.schedule.work_start_time if emp.schedule else "-",
-                    "entry_time": r.event_time.strftime("%I:%M %p"),
-                    "delay": delay_str
-                })
+        if type == "punctuality":  # primero quien más llega tarde; al final, quien no vino ningún día
+            result.sort(key=lambda x: (not x["total_entries"], x["ontime_entries"] / (x["total_entries"] or 1), -x["late_entries"]))
         return result
 
-    elif type == "avg_entry":
-        emp_entries = {}
-        for emp in employees:
-            emp_entries[emp.id] = {"emp": emp, "times": []}
-
-        for r in entries:
-            if r.employee_id in emp_entries:
-                sec = r.event_time.hour * 3600 + r.event_time.minute * 60 + r.event_time.second
-                emp_entries[r.employee_id]["times"].append(sec)
-
-        for eid, data_emp in emp_entries.items():
-            emp = data_emp["emp"]
-            times = data_emp["times"]
-            if times:
-                avg_sec = sum(times) // len(times)
-                avg_hour = avg_sec // 3600
-                avg_min = (avg_sec % 3600) // 60
-                avg_str = f"{avg_hour:02d}:{avg_min:02d}"
-                avg_dt = datetime.strptime(avg_str, "%H:%M")
-                avg_formatted = avg_dt.strftime("%I:%M %p")
-            else:
-                avg_formatted = "-"
-
-            result.append({
-                "employee_code": emp.employee_code,
-                "full_name": emp.full_name,
-                "department": emp.department.name if emp.department else "-",
-                "schedule_time": emp.schedule.work_start_time if emp.schedule else "-",
-                "avg_entry": avg_formatted
-            })
+    elif type == "lates":
+        for s in daily_sums:
+            if s["is_present"] and s["is_late"]:
+                entry = s["punches"]["entry_1"]
+                result.append({
+                    **person(s),
+                    "date": s["date"],
+                    "schedule_time": s["work_start"] or "-",
+                    "entry_time": entry[11:16] if entry else "-",
+                    "delay": late_text(s, date.fromisoformat(s["date"]), parse_time(s["work_start"] or ""))
+                })
+        result.sort(key=lambda x: (x["date"], x["entry_time"]), reverse=True)
         return result
 
     elif type == "critical_day":
         day_names = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
-        lates_by_day = {i: 0 for i in range(7)}
-        ontime_by_day = {i: 0 for i in range(7)}
-
-        for r in entries:
-            w = r.event_time.weekday()
-            if r.is_late:
-                lates_by_day[w] += 1
-            else:
-                ontime_by_day[w] += 1
-
-        for i in range(7):
-            total = lates_by_day[i] + ontime_by_day[i]
-            rate = round((ontime_by_day[i] / total * 100) if total else 100, 1)
-            result.append({
-                "day_name": day_names[i],
-                "total_entries": total,
-                "ontime_entries": ontime_by_day[i],
-                "late_entries": lates_by_day[i],
-                "rate": f"{rate}%"
-            })
-        return result
+        by_weekday = [[] for _ in day_names]
+        for s in daily_sums:
+            by_weekday[date.fromisoformat(s["date"]).weekday()].append(s)
+        return [{"day_name": name, **count(days)} for name, days in zip(day_names, by_weekday)]
 
     elif type == "hours_worked":
-        daily_sums = process_attendance_report(
-            db,
-            date_from=date_from,
-            date_to=date_to,
-            search=search,
-            department_id=department_id,
-            position_id=position_id,
-            schedule_id=schedule_id
-        )
         emp_hours = {}
         for emp in employees:
             emp_hours[emp.id] = {"emp": emp, "days_worked": 0, "total_hours": 0.0}
@@ -1004,15 +924,6 @@ def get_analytics_details(
         return result
 
     elif type == "early_exits":
-        daily_sums = process_attendance_report(
-            db,
-            date_from=date_from,
-            date_to=date_to,
-            search=search,
-            department_id=department_id,
-            position_id=position_id,
-            schedule_id=schedule_id
-        )
         for s in daily_sums:
             if s.get("is_early_exit") and s["is_present"]:
                 exit_time_str = "-"
@@ -1022,7 +933,7 @@ def get_analytics_details(
                 if exit_val:
                     try:
                         exit_dt = datetime.fromisoformat(exit_val)
-                        exit_time_str = exit_dt.strftime("%I:%M %p")
+                        exit_time_str = exit_dt.strftime("%H:%M")
                     except Exception:
                         pass
                 
@@ -1043,15 +954,6 @@ def get_analytics_details(
         return result
 
     elif type == "absences":
-        daily_sums = process_attendance_report(
-            db,
-            date_from=date_from,
-            date_to=date_to,
-            search=search,
-            department_id=department_id,
-            position_id=position_id,
-            schedule_id=schedule_id
-        )
         for s in daily_sums:
             if not s["is_present"] and not s["is_off"] and not s["leave_type"]:
                 result.append({

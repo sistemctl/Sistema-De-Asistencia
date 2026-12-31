@@ -11,7 +11,7 @@ from backend.auth import get_current_user, require_see_people, sees_people
 from backend.database import get_db
 from backend.models import AttendanceRecord, Employee, EmployeeLeave
 from backend.services.assets import photo_ref
-from backend.services.attendance_processor import GROUPS, group_days
+from backend.services.attendance_processor import GROUPS, group_days, late_text
 from backend.services.devices import active_devices, names_if_several
 from backend.utils import get_local_now
 
@@ -123,14 +123,6 @@ def get_attention(db: Session = Depends(get_db), _=Depends(require_see_people)):
     )
 
 
-def _late_text(s: dict, day: date) -> str:
-    entry, start = s["punches"]["entry_1"], s["shift_start"]
-    minutes = int((datetime.fromisoformat(entry) - datetime.combine(day, start)).total_seconds() // 60) if entry and start else 0
-    if minutes > 0 and not (s["late_entry_2_minutes"] and not s["late_entry_1_minutes"]):
-        return f"{minutes} min tarde"
-    return f"{s['late_entry_2_minutes']} min al volver del almuerzo" if s["late_entry_2_minutes"] else "Tarde"
-
-
 def _off_text(s: dict) -> str:
     if s["leave_type"]:
         return LEAVES.get(s["leave_type"], s["leave_type"])
@@ -160,7 +152,7 @@ def get_kpi_details(type: str, date: str = None, department: str = None, db: Ses
             person(by_id[s["employee_id"]]), group=s["group"],
             check_in=datetime.fromisoformat(entry).strftime("%H:%M") if entry else None,
             shift_start=s["shift_start"].strftime("%H:%M") if s["shift_start"] else None,
-            delay=_late_text(s, day) if s["group"] == "late" else None,
+            delay=late_text(s, day, s["shift_start"]) if s["group"] == "late" else None,
             reason=_off_text(s) if s["group"] == "off" else None,
         ))
     return result
