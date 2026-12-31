@@ -3,12 +3,13 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from backend.auth import get_current_user
 from backend.database import get_db
 from backend.models import AttendanceRecord, Employee
-from backend.services.attendance_processor import process_daily_attendance_bulk, worked_on, worked_since
+from backend.services.assets import photo_ref
+from backend.services.attendance_processor import process_daily_attendance_bulk, process_days_bulk, worked_on, worked_since
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -93,10 +94,8 @@ def get_weekly_data(db: Session = Depends(get_db), _=Depends(get_current_user)):
     labels, present_list, absent_list, late_list = [], [], [], []
 
     
-    for i in range(6, -1, -1):
-        day = today - timedelta(days=i)
-        
-        summaries = process_daily_attendance_bulk(db, day)
+    days = [today - timedelta(days=i) for i in range(6, -1, -1)]
+    for day, summaries in process_days_bulk(db, days).items():
         present = sum(1 for s in summaries if s["is_present"])
         late = sum(1 for s in summaries if s["is_late"])
 
@@ -112,6 +111,7 @@ def get_weekly_data(db: Session = Depends(get_db), _=Depends(get_current_user)):
 def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(get_current_user)):
     records = (
         db.query(AttendanceRecord)
+        .options(selectinload(AttendanceRecord.employee).selectinload(Employee.department))
         .order_by(AttendanceRecord.event_time.desc())
         .limit(limit)
         .all()
@@ -127,7 +127,7 @@ def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(g
             "event_time": r.event_time.isoformat(),
             "event_type": r.event_type,
             "auth_method": r.auth_method,
-            "photo_path": emp.photo_path if emp else None,
+            "photo_path": photo_ref(emp.photo_path) if emp else None,
             "is_late": r.is_late,
             "device_name": names.get(r.device_id),
             "department": emp.department.name if (emp and emp.department) else "N/A"
@@ -150,7 +150,7 @@ def get_kpi_details(type: str, date: str = None, db: Session = Depends(get_db), 
     summaries = process_daily_attendance_bulk(db, today)
     
     # Quienes trabajaban ese día
-    employees_by_id = {emp.id: emp for emp in db.query(Employee).filter(worked_since(today)).all()}
+    employees_by_id = {emp.id: emp for emp in db.query(Employee).options(selectinload(Employee.position), selectinload(Employee.schedule)).filter(worked_since(today)).all()}
     
     result = []
     if type == "total":

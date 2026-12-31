@@ -15,11 +15,13 @@ from pathlib import Path
 from simulator import TODAY, D, Fake, M, S, app, devices, folder  # siempre primero: cambia la base por una temporal
 
 import uvicorn
+from PIL import Image, ImageDraw
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 
+import backend.config as config
 import backend.routers.employees as routes
 from backend.auth import get_password_hash
+from backend.services.assets import Uploads
 
 args = argparse.ArgumentParser()
 args.add_argument("--host", default="127.0.0.1")
@@ -30,8 +32,8 @@ random.seed(7)
 DAY = TODAY.date()
 faces = Path(folder.name) / "uploads" / "faces"
 faces.mkdir(parents=True)
-devices.UPLOADS_DIR = routes.UPLOADS_DIR = faces
-next(r for r in app.routes if getattr(r, "name", "") == "uploads").app = StaticFiles(directory=str(faces.parent))
+devices.UPLOADS_DIR = routes.UPLOADS_DIR = config.UPLOADS_DIR = faces
+next(r for r in app.routes if getattr(r, "name", "") == "uploads").app = Uploads(directory=str(faces.parent))
 D.Base.metadata.create_all(D.engine)
 db = D.SessionLocal()
 fakes = {}
@@ -88,6 +90,13 @@ for i, emp in enumerate(people):
         fakes[uci_door.id].users[emp.employee_code] = dict(name=emp.full_name)
         db.add(M.EmployeeDeviceSync(employee_id=emp.id, device_id=uci_door.id, synced=True))
     emp.synced_to_device = bool(emp.is_active)
+    if i % 5:  # retrato inventado: una silueta de color con el peso de una foto real
+        portrait = Image.effect_noise((480, 640), 26).convert("RGB")
+        draw = ImageDraw.Draw(portrait)
+        draw.ellipse((40, 420, 440, 900), fill=(40 + i * 7, 90, 200 - i * 6))
+        draw.ellipse((130, 130, 350, 420), fill=(225 - i * 4, 180 - i * 3, 150))
+        portrait.save(faces / f"{emp.employee_code}.jpg", quality=60)
+        emp.photo_path = f"faces/{emp.employee_code}.jpg"
     if i == 21:
         continue  # Sin ninguna marca: es la única que se puede eliminar
     for back in range(35):

@@ -157,7 +157,7 @@ const SchedulesPage = {
 
     try {
       const [schedules, depts, positions] = await Promise.all([
-        API.get('/api/schedules'), API.get('/api/employees/departments', true), API.get('/api/employees/positions', true),
+        API.get('/api/schedules', true), API.get('/api/employees/departments', true), API.get('/api/employees/positions', true),
       ]);
       this.schedules = schedules || [];
       const fill = (id, items, value) => {
@@ -521,7 +521,8 @@ const SchedulesPage = {
       
       const [employees, schedules] = await Promise.all([
         UI.allEmployees(query),
-        API.get('/api/schedules')
+        API.get('/api/schedules', true),
+        UI.need('calendar'),
       ]);
 
       calEl.innerHTML = ''; // clear loading
@@ -608,6 +609,7 @@ const SchedulesPage = {
       if (!calEl) return;
       Toast.show('Preparando calendario para exportar...', 'info');
       
+      await UI.need('pdf');
       const canvas = await html2canvas(calEl, { 
         scale: 2, 
         useCORS: true, 

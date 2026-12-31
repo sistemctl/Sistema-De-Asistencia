@@ -9,7 +9,7 @@ const DoorRules = {
     content.innerHTML = '<div class="skeleton sk-kpi"></div>';
     try {
       const [saved, departments, employees] = await Promise.all([
-        API.get(`/api/device/devices/${device.id}/access`), API.get('/api/employees/departments'), UI.allEmployees('&is_active=true')]);
+        API.get(`/api/device/devices/${device.id}/access`), API.get('/api/employees/departments', true), UI.allEmployees('&is_active=true')]);
       if (!saved || this.device !== device || !content.isConnected) return;
       Object.assign(this, { departments, employees, result: saved, byId: new Map(employees.map(e => [e.id, e])),
         rules: { department_ids: saved.department_ids, allowed_ids: saved.allowed_ids, blocked_ids: saved.blocked_ids } });

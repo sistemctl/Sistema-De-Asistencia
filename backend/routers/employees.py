@@ -17,6 +17,7 @@ require_admin = check_permission("perm_manage_employees")
 require_device = check_permission("perm_manage_device")
 require_view_employees = check_permission_or("perm_manage_employees", "perm_view_employees")
 from backend.config import UPLOADS_DIR
+from backend.services.assets import forget_thumb, photo_ref
 
 
 from backend.database import get_db
@@ -221,6 +222,7 @@ def _delete(db: Session, emp: Employee) -> str:
     try:
         if photo:
             photo.unlink(missing_ok=True)
+            forget_thumb(photo)
     except OSError as e:
         logger.error(f"No se pudo borrar la foto {photo}: {e}")
     return ""
@@ -540,7 +542,7 @@ async def upload_photo(
     if problems:
         raise HTTPException(status_code=400, detail=f"Fallo al sincronizar con el biométrico: {' | '.join(problems)}")
 
-    return {"photo_path": emp.photo_path}
+    return {"photo_path": photo_ref(emp.photo_path)}
 
 
 @router.get("/{emp_id}/photo")
@@ -954,7 +956,7 @@ def get_employee_attendance_summary(
             "department": emp.department.name if emp.department else "-",
             "position": emp.position.name if emp.position else "-",
             "schedule": emp.schedule.name if emp.schedule else "Sin horario",
-            "photo_path": emp.photo_path,
+            "photo_path": photo_ref(emp.photo_path),
             "is_active": emp.is_active,
             "inactive_since": emp.inactive_since,
         },

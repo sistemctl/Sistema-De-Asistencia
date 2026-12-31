@@ -4,7 +4,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 import io
 
 from backend.auth import get_current_user, check_permission
@@ -830,20 +830,22 @@ def get_analytics_details(
     if schedule_id:
         employee_query = employee_query.filter(Employee.schedule_id == schedule_id)
 
-    employees = employee_query.all()
+    employees = employee_query.options(selectinload(Employee.department), selectinload(Employee.schedule)).all()
     employee_ids = [e.id for e in employees]
 
     if not employee_ids:
         return []
 
-    records = db.query(AttendanceRecord).filter(
-        AttendanceRecord.event_time >= df,
-        AttendanceRecord.event_time <= dt,
-        AttendanceRecord.employee_id.in_(employee_ids)
-    ).all()
-
     by_id = {e.id: e for e in employees}
-    entries = [r for r in records if r.event_type == "entry" and worked_on(by_id[r.employee_id], r.event_time.date())]
+    entries = []
+    if type in ("punctuality", "lates", "avg_entry", "critical_day"):  # los demás detalles salen del cálculo diario
+        records = db.query(AttendanceRecord.employee_id, AttendanceRecord.event_time, AttendanceRecord.is_late).filter(
+            AttendanceRecord.event_time >= df,
+            AttendanceRecord.event_time <= dt,
+            AttendanceRecord.employee_id.in_(employee_ids),
+            AttendanceRecord.event_type == "entry"
+        ).all()
+        entries = [r for r in records if worked_on(by_id[r.employee_id], r.event_time.date())]
 
     result = []
 
@@ -1024,7 +1026,7 @@ def get_analytics_details(
                     except Exception:
                         pass
                 
-                emp = next((e for e in employees if e.id == s["employee_id"]), None)
+                emp = by_id.get(s["employee_id"])
                 sched_time = "-"
                 if emp and emp.schedule:
                     sched_time = emp.schedule.work_end_time or "-"

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from backend.database import SessionLocal
 from backend.models import AttendanceRecord, DeviceConfig, Employee, SyncLog
 from backend.services import devices
+from backend.services.assets import photo_ref
 from backend.services.hikvision import HikvisionClient
 from backend.services.email import notify_attendance_alert, notify_employee_lateness, notify_daily_report
 from backend.services.attendance_processor import process_daily_attendance_bulk
@@ -863,7 +864,7 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
             "type": "NEW_ATTENDANCE_RECORD",
             "employee_code": employee.employee_code,
             "full_name": employee.full_name,
-            "photo_path": employee.photo_path,
+            "photo_path": photo_ref(employee.photo_path),
             "timestamp": event_time.strftime('%H:%M:%S'),
             "event_type": event_type,
             "is_late": is_late,

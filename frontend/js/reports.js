@@ -175,22 +175,22 @@ const ReportsPage = {
       const dropdown = document.querySelector(`.${prefix}-dropdown`);
       
       if (input && dropdown) {
-        input.addEventListener('focus', () => {
+        const show = query => {
           const available = this.getFilteredEmployees(prefix);
-          this.renderSearchableSelectItems(available, prefix);
+          this.renderSearchableSelectItems(query ? available.filter(item => item.searchable.includes(query)) : available, prefix);
+        };
+
+        input.addEventListener('focus', async () => {
+          show('');
           dropdown.style.display = 'block';
+          if (this.filterOptionsData.length) return;
+          const before = input.value;
+          dropdown.insertAdjacentHTML('beforeend', '<div class="popover-item" aria-live="polite">Cargando empleados…</div>');
+          await this.loadPeople();
+          if (dropdown.isConnected) show(input.value === before ? '' : this.searchable(input.value)); // pudo escribir mientras llegaba
         });
 
-        input.addEventListener('input', (e) => {
-          const query = e.target.value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-          const available = this.getFilteredEmployees(prefix);
-          if (!query) {
-            this.renderSearchableSelectItems(available, prefix);
-          } else {
-            const filtered = available.filter(item => item.searchable.includes(query));
-            this.renderSearchableSelectItems(filtered, prefix);
-          }
-        });
+        input.addEventListener('input', () => show(this.searchable(input.value)));
 
         input.addEventListener('keydown', (e) => {
           if (e.key === 'Enter') {
@@ -242,6 +242,7 @@ const ReportsPage = {
     });
 
     if (this.pendingEmployeeId) {
+      await this.loadPeople();
       const emp = this.filterOptionsData.find(x => x.id == this.pendingEmployeeId);
       if (emp) {
         document.getElementById('recFilterEntity').value = emp.id;
@@ -259,69 +260,42 @@ const ReportsPage = {
 
   async loadDropdownOptions() {
     this.filterOptionsData = [];
-
+    this._people = null;
+    const fill = (name, all, items) => ['an', 'rec'].forEach(prefix => {
+      const select = document.getElementById(`${prefix}Filter${name}`);
+      if (select) select.innerHTML = `<option value="">${all}</option>${UI.options(items)}`;
+    });
     try {
-      // 1. Cargar Departamentos
-      const depts = await API.get('/api/employees/departments', true) || [];
-      ['an', 'rec'].forEach(prefix => {
-        const deptSel = document.getElementById(`${prefix}FilterDepartment`);
-        if (deptSel) {
-          deptSel.innerHTML = '<option value="">Todos los departamentos</option>' + 
-            depts.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
-        }
-      });
-
-      // 2. Cargar Cargos
-      const positions = await API.get('/api/employees/positions', true) || [];
-      ['an', 'rec'].forEach(prefix => {
-        const posSel = document.getElementById(`${prefix}FilterPosition`);
-        if (posSel) {
-          posSel.innerHTML = '<option value="">Todos los cargos</option>' + 
-            positions.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
-        }
-      });
-
-      // 3. Cargar Horarios
-      const schedules = await API.get('/api/schedules', true) || [];
-      ['an', 'rec'].forEach(prefix => {
-        const schedSel = document.getElementById(`${prefix}FilterSchedule`);
-        if (schedSel) {
-          schedSel.innerHTML = '<option value="">Todos los horarios</option>' + 
-            schedules.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
-        }
-      });
-
-      // 4. Cargar Empleados para buscador dinámico
-      const emps = await API.get('/api/employees?limit=5000', true) || [];
-      this.filterOptionsData = emps.map(e => {
-        const fullName = `${e.first_name} ${e.last_name} ${e.employee_code}`;
-        const searchable = fullName.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-        return {
-          id: e.id,
-          text: `${e.first_name} ${e.last_name} (${e.employee_code})`,
-          searchable,
-          department_id: e.department_id,
-          position_id: e.position_id,
-          schedule_id: e.schedule_id
-        };
-      });
-
-      ['an', 'rec'].forEach(prefix => {
-        const input = document.getElementById(`${prefix}FilterEntityInput`);
-        const hidden = document.getElementById(`${prefix}FilterEntity`);
-        if (input && hidden) {
-          hidden.value = '';
-          input.value = '';
-          input.placeholder = 'Todos los empleados';
-        }
-        this.renderSearchableSelectItems(this.filterOptionsData, prefix);
-      });
-
+      const [departments, positions, schedules] = await Promise.all([
+        API.get('/api/employees/departments', true), API.get('/api/employees/positions', true), API.get('/api/schedules', true),
+      ]);
+      fill('Department', 'Todos los departamentos', departments || []);
+      fill('Position', 'Todos los cargos', positions || []);
+      fill('Schedule', 'Todos los horarios', schedules || []);
     } catch(e) {
-      console.error('Error al cargar opciones de filtro de entidad', e);
+      console.error('Error al cargar opciones de filtro', e);
       Toast.show('Error al cargar opciones de filtro', 'error');
     }
   },
+
+  // La lista completa de empleados solo se pide al abrir el buscador, una vez por visita a la pantalla
+  loadPeople() {
+    return this._people ??= API.get('/api/employees?limit=5000', true).then(list => {
+      this.filterOptionsData = (list || []).map(e => ({
+        id: e.id,
+        text: `${e.first_name} ${e.last_name} (${e.employee_code})`,
+        searchable: this.searchable(`${e.first_name} ${e.last_name} ${e.employee_code}`),
+        department_id: e.department_id,
+        position_id: e.position_id,
+        schedule_id: e.schedule_id
+      }));
+    }).catch(e => {
+      this._people = null;
+      Toast.show(`No se pudo cargar la lista de empleados: ${UI.esc(e.message)}`, 'error');
+    });
+  },
+
+  searchable: text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(),
 
   getFilteredEmployees(prefix) {
     const deptId = document.getElementById(`${prefix}FilterDepartment`)?.value;
@@ -422,10 +396,8 @@ const ReportsPage = {
       if (filterVal === '') {
         if (dashboard) dashboard.style.display = 'block';
         if (compTable) compTable.style.display = 'block';
-        await Promise.all([
-          ReportsAnalytics.loadAnalytics(),
-          ReportsAnalytics.loadComparativeAnalytics()
-        ]);
+        // Primero los indicadores: pedir los dos cálculos a la vez los hacía llegar tarde a ambos
+        await ReportsAnalytics.loadComparativeAnalytics(ReportsAnalytics.loadAnalytics());
       } else {
         if (dashboard) dashboard.style.display = 'block';
         if (compTable) compTable.style.display = 'none';

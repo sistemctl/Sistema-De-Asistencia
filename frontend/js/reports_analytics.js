@@ -29,7 +29,9 @@ const ReportsAnalytics = {
       if (posId) params.set('position_id', posId);
       if (schedId) params.set('schedule_id', schedId);
 
+      UI.need('chart').catch(() => {}); // se descarga mientras llegan los datos
       const data = await API.get(`/api/reports/analytics?${params}`);
+      if (!data || !document.getElementById('anTasaAsistencia')) return; // ya está en otra pantalla
 
       // Actualizar valores de los KPIs en la UI
       document.getElementById('anTasaAsistencia').textContent = data.kpis.punctuality_rate;
@@ -57,7 +59,7 @@ const ReportsAnalytics = {
       ]);
 
       this.trend = data.trend;
-      this.drawTrend();
+      await this.drawTrend();
     } catch(e) {
       console.error(e);
       Toast.show('No se pudieron cargar las analíticas', 'error');
@@ -76,7 +78,9 @@ const ReportsAnalytics = {
     };
   },
 
-  drawTrend() {
+  async drawTrend() {
+    if (!this.trend || !document.getElementById('anLineChart')) return;
+    await UI.need('chart');
     const canvas = document.getElementById('anLineChart');
     if (!canvas || !this.trend) return;
     this.lineChart?.destroy();
@@ -84,15 +88,17 @@ const ReportsAnalytics = {
     canvas.style.cursor = 'pointer';
   },
 
-  openTrendFullscreen() {
+  async openTrendFullscreen() {
     if (!this.trend) return;
+    await UI.need('chart');
     Modal.open('Entradas por día', '<div class="chart-container" style="height:min(60vh, 520px)"><canvas id="fullscreenChartCanvas"></canvas></div>',
       '<button class="btn btn-secondary" onclick="Modal.close()">Cerrar</button>');
     document.getElementById('modalBox').style.maxWidth = '1100px';
     new Chart(document.getElementById('fullscreenChartCanvas'), this.trendConfig());
   },
 
-  async loadComparativeAnalytics() {
+  // `after`: lo que debe terminar antes de pedir la tabla; mientras tanto se ve su espacio
+  async loadComparativeAnalytics(after) {
     const container = document.getElementById('repAnalyticsTableContainer');
     if (!container) return;
 
@@ -127,6 +133,8 @@ const ReportsAnalytics = {
       </div>
     `;
 
+    await after;
+    if (!container.isConnected) return; // ya está en otra pantalla
     const { date_from, date_to } = ReportsPage.getDates('anDateRange');
 
     try {

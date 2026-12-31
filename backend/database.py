@@ -44,6 +44,11 @@ def init_db():
     run_access_migration(engine)
     from migrations.migration_employee_inactive import run_migration as run_inactive_migration
     run_inactive_migration(engine)
+    from migrations.migration_attendance_index import run_migration as run_index_migration
+    try:
+        run_index_migration(engine)
+    except Exception:  # solo da rapidez: sin él todo funciona igual
+        logger.exception("No se pudo crear el índice de marcas por empleado")
     _seed_initial_data()
 
 

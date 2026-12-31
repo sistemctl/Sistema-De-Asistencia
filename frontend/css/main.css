@@ -1,16 +1,15 @@
 /* ════════════════════════════════════════════════════════════════
    Sistema de Asistencia — punto de entrada CSS
-   Al publicar cambios, subir ?v= aquí y en app.html / index.html:
-   sin versión, el navegador puede conservar los archivos antiguos.
+   El servidor une estos archivos en uno solo al arrancar: los cambios se ven al reiniciarlo.
    ════════════════════════════════════════════════════════════════ */
 
-@import url('tokens.css?v=47');
-@import url('dark_mode.css?v=47');
-@import url('layout.css?v=47');
-@import url('components.css?v=47');
-@import url('dashboard.css?v=47');
-@import url('reports.css?v=47');
-@import url('management.css?v=47');
-@import url('vendors.css?v=47');
-@import url('animations.css?v=47');
-@import url('print.css?v=47');
+@import url('tokens.css');
+@import url('dark_mode.css');
+@import url('layout.css');
+@import url('components.css');
+@import url('dashboard.css');
+@import url('reports.css');
+@import url('management.css');
+@import url('vendors.css');
+@import url('animations.css');
+@import url('print.css');

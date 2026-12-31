@@ -4,7 +4,7 @@ Tablas: users, departments, employees, attendance_records, device_config, sync_l
 """
 from datetime import datetime
 from sqlalchemy import (
-    Boolean, Column, Date, DateTime, Float, ForeignKey,
+    Boolean, Column, Date, DateTime, Float, ForeignKey, Index,
     Integer, String, Text, UniqueConstraint, false
 )
 from sqlalchemy.orm import relationship
@@ -145,6 +145,7 @@ class AttendanceRecord(Base):
 
     __table_args__ = (
         UniqueConstraint("device_event_id", name="uq_device_event_id"),
+        Index("ix_attendance_records_employee_time", "employee_id", "event_time"),
     )
 
 

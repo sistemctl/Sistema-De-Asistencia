@@ -7,8 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
@@ -16,6 +15,7 @@ from backend.config import APP_NAME, APP_VERSION, CORS_ORIGINS, FRONTEND_DIR
 from backend.database import init_db, get_db
 
 templates = Jinja2Templates(directory=str(FRONTEND_DIR / "templates"))
+from backend.services.assets import NEVER, ScreenFiles, TextGZip, Uploads, load_bundle
 from backend.services.scheduler import start_scheduler, stop_scheduler
 from backend.routers import auth, employees, attendance, access, device, dashboard, reports, schedules, settings, daily_schedules, holidays, leaves, audit, backup
 
@@ -51,6 +51,9 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# ── Compresión ────────────────────────────────────────────────────────────────
+app.add_middleware(TextGZip, minimum_size=1000, compresslevel=5)
+
 # ── CORS ──────────────────────────────────────────────────────────────────────
 app.add_middleware(
     CORSMiddleware,
@@ -81,25 +84,31 @@ app.include_router(ws.router)
 
 # ── Archivos estáticos del frontend ──────────────────────────────────────────
 if FRONTEND_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR / "css")), name="static-css")
-    app.mount("/js", StaticFiles(directory=str(FRONTEND_DIR / "js")), name="static-js")
-    app.mount("/uploads", StaticFiles(directory=str(FRONTEND_DIR.parent / "uploads")), name="uploads")
+    bundle = load_bundle(FRONTEND_DIR)
+
+    @app.get("/assets/{name}", include_in_schema=False)
+    def serve_bundle(name: str, request: Request):
+        if not bundle:
+            return Response(status_code=404)
+        return bundle.response(f"/assets/{name}", request.headers)
+
+    def serve_page(name: str):
+        headers = {"Cache-Control": NEVER, "Pragma": "no-cache", "Expires": "0"}
+        if bundle:
+            return HTMLResponse(bundle.pages[name], headers=headers)
+        return FileResponse(str(FRONTEND_DIR / name), headers=headers)
+
+    app.mount("/static", ScreenFiles(directory=str(FRONTEND_DIR / "css")), name="static-css")
+    app.mount("/js", ScreenFiles(directory=str(FRONTEND_DIR / "js")), name="static-js")
+    app.mount("/uploads", Uploads(directory=str(FRONTEND_DIR.parent / "uploads")), name="uploads")
 
     @app.get("/", include_in_schema=False)
     def serve_login():
-        response = FileResponse(str(FRONTEND_DIR / "index.html"))
-        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-        response.headers["Pragma"] = "no-cache"
-        response.headers["Expires"] = "0"
-        return response
+        return serve_page("index.html")
 
     @app.get("/app", include_in_schema=False)
     def serve_app():
-        response = FileResponse(str(FRONTEND_DIR / "app.html"))
-        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-        response.headers["Pragma"] = "no-cache"
-        response.headers["Expires"] = "0"
-        return response
+        return serve_page("app.html")
 
     @app.get("/app/employees", include_in_schema=False)
     def serve_employees(request: Request, db: Session = Depends(get_db)):
@@ -145,7 +154,10 @@ if FRONTEND_DIR.exists():
 
     @app.get("/sw.js", include_in_schema=False)
     def serve_sw():
-        return FileResponse(str(FRONTEND_DIR / "sw.js"), media_type="application/javascript")
+        headers = {"Cache-Control": "no-cache"}
+        if bundle:
+            return Response(bundle.worker, media_type="application/javascript", headers=headers)
+        return FileResponse(str(FRONTEND_DIR / "sw.js"), media_type="application/javascript", headers=headers)
 
 
 @app.get("/api/health")

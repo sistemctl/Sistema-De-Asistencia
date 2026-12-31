@@ -3,7 +3,7 @@ from datetime import datetime, date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, HTTPException, status, Form, File, UploadFile
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from pathlib import Path
 
 from backend.auth import get_current_user, check_permission, check_permission_or
@@ -13,6 +13,7 @@ require_manage_attendance = check_permission("perm_manage_attendance")
 
 from backend.database import get_db
 from backend.models import AttendanceRecord, Employee, AttendanceJustification
+from backend.services.assets import photo_ref
 from backend.schemas import AttendanceOut, AttendanceJustificationCreate, AttendanceJustificationOut
 
 from pydantic import BaseModel
@@ -21,6 +22,9 @@ class ManualPunchCreate(BaseModel):
     employee_id: int
     event_time: datetime
     event_type: str  # 'entry' or 'exit'
+
+# La persona y su área se traen en una consulta para toda la lista, no en una por fila
+WITH_EMPLOYEE = selectinload(AttendanceRecord.employee).selectinload(Employee.department)
 
 router = APIRouter(prefix="/api/attendance", tags=["attendance"])
 
@@ -136,7 +140,7 @@ def list_attendance(
         )
 
     total = q.count()
-    records = q.order_by(AttendanceRecord.event_time.desc()) \
+    records = q.options(WITH_EMPLOYEE).order_by(AttendanceRecord.event_time.desc()) \
                .offset((page - 1) * page_size) \
                .limit(page_size) \
                .all()
@@ -160,7 +164,7 @@ def get_daily_summary(
     db: Session = Depends(get_db),
     _=Depends(require_view_attendance),
 ):
-    from backend.services.attendance_processor import process_daily_attendance_bulk
+    from backend.services.attendance_processor import process_days_bulk
     from datetime import timedelta
     from backend.utils import get_local_now
 
@@ -174,8 +178,7 @@ def get_daily_summary(
     days.reverse() # newer first
     
     all_summaries = []
-    for d in days:
-        daily_summaries = process_daily_attendance_bulk(db, d)
+    for daily_summaries in process_days_bulk(db, days).values():
         all_summaries.extend(daily_summaries)
         
     # Filter
@@ -208,7 +211,7 @@ def get_daily_summary(
 def today_records(db: Session = Depends(get_db), _=Depends(require_view_attendance)):
     from backend.utils import get_local_now
     today = get_local_now().date()
-    records = db.query(AttendanceRecord).filter(
+    records = db.query(AttendanceRecord).options(WITH_EMPLOYEE).filter(
         AttendanceRecord.event_time >= datetime.combine(today, datetime.min.time()),
         AttendanceRecord.event_time <= datetime.combine(today, datetime.max.time()),
     ).order_by(AttendanceRecord.event_time.desc()).all()
@@ -217,7 +220,7 @@ def today_records(db: Session = Depends(get_db), _=Depends(require_view_attendan
 
 @router.get("/recent")
 def recent_events(limit: int = Query(10, ge=1, le=50), db: Session = Depends(get_db), _=Depends(require_view_attendance)):
-    records = db.query(AttendanceRecord) \
+    records = db.query(AttendanceRecord).options(WITH_EMPLOYEE) \
                 .order_by(AttendanceRecord.event_time.desc()) \
                 .limit(limit).all()
     return [_serialize(r) for r in records]
@@ -231,7 +234,7 @@ def _serialize(r: AttendanceRecord) -> dict:
         "employee_name": emp.full_name if emp else "Desconocido",
         "employee_code": emp.employee_code if emp else "-",
         "department": emp.department.name if emp and emp.department else "-",
-        "photo_path": emp.photo_path if emp else None,
+        "photo_path": photo_ref(emp.photo_path) if emp else None,
         "event_time": r.event_time.isoformat(),
         "event_type": r.event_type,
         "auth_method": r.auth_method,

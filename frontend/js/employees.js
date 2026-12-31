@@ -190,8 +190,7 @@ const EmployeesPage = {
   },
 
   // ── Partes comunes de la tabla y las fichas ────────────────────────────────
-  photo: e => e.photo_path ? `<div class="emp-avatar"><img src="/uploads/${UI.esc(e.photo_path)}?t=${EmployeesPage.photoStamp}" alt="" loading="lazy"></div>` : avatarHtml(UI.esc(e.full_name)),
-  photoStamp: Date.now(),
+  photo: e => UI.avatar(e.full_name, e.photo_path),
 
   checkbox: e => `<input type="checkbox" class="emp-checkbox" value="${e.id}" aria-label="Elegir a ${UI.esc(e.full_name)}" onchange="EmployeesPage.onRowCheckboxChange()">`,
 
@@ -473,7 +472,7 @@ const EmployeesPage = {
     Modal.open(id ? 'Editar empleado' : 'Nuevo empleado', `
       <div class="photo-field">
         <button type="button" class="photo-preview" onclick="document.getElementById('fPhotoInput').click()" aria-label="Elegir foto">
-          <img id="fPhotoPreview" alt="" ${hasPhoto ? `src="/uploads/${v('photo_path')}?t=${Date.now()}"` : 'hidden'} />
+          <img id="fPhotoPreview" alt="" ${hasPhoto ? `src="/uploads/${v('photo_path')}"` : 'hidden'} />
           <span id="fPhotoPlaceholder" ${hasPhoto ? 'hidden' : ''}>${Icons.face(28, 28)}</span>
         </button>
         <input type="file" id="fPhotoInput" accept="image/*" hidden onchange="EmployeesPage.onPhotoSelected(event)" />
@@ -690,7 +689,6 @@ const EmployeesPage = {
         form.append('file', this.selectedPhotoFile);
         try {
           await API.postForm(`/api/employees/${id || saved.id}/photo`, form);
-          this.photoStamp = Date.now();
         } catch (e) {
           photoError = e.message;
         }
@@ -809,13 +807,14 @@ const EmployeesPage = {
         Toast.show("Este empleado no tiene código QR generado.", "error");
         return;
       }
+      await UI.need('qr');
       
       const settings = await API.get('/api/settings') || {};
       const companyName = settings.company_name || "Mi Empresa";
       const primaryColor = settings.primary_color || "#1a5cff";
       const logoPath = settings.logo_path || "";
       
-      const photoSrc = emp.photo_path ? `/uploads/${emp.photo_path}?t=${new Date().getTime()}` : null;
+      const photoSrc = emp.photo_path ? `/uploads/${emp.photo_path}` : null;
       const initial = emp.first_name.charAt(0);
       
       Modal.open('Credencial / Gafete', `
@@ -916,7 +915,6 @@ const EmployeesPage = {
         const res = await API.post(url);
         if (res.status !== 'success') throw new Error(res.message || 'El biométrico no completó la operación');
         Toast.show(done(res), res.failed > 0 ? 'warning' : 'success');
-        this.photoStamp = Date.now();
         this.loadTable();
       } catch (e) {
         Toast.show(e.message || 'No hay conexión con el biométrico', 'error');

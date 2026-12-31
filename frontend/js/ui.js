@@ -21,9 +21,32 @@ const UI = {
     return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   },
 
+  // Librerías pesadas: se descargan la primera vez que una pantalla las usa
+  _libs: {
+    chart: ['chart-4.4.0.js'],
+    calendar: ['fullcalendar-6.1.11.js'],
+    pdf: ['html2canvas-1.4.1.js', 'jspdf-2.5.1.js'],
+    qr: ['qrcode-1.0.0.js'],
+  },
+  _loading: {},
+
+  need(name) {
+    const load = file => new Promise((resolve, reject) => {
+      const tag = document.createElement('script');
+      tag.src = `/js/vendor/${file}`;
+      tag.onload = resolve;
+      tag.onerror = () => { tag.remove(); reject(new Error('No se pudo descargar una parte de la pantalla. Revisa la conexión e inténtalo de nuevo.')); };
+      document.head.append(tag);
+    });
+    return this._loading[name] ??= Promise.all(this._libs[name].map(load)).catch(e => { delete this._loading[name]; throw e; });
+  },
+
+  // Miniatura de la foto. La dirección trae la fecha del archivo: cambia solo cuando cambia la foto
+  thumb: photoPath => `/uploads/${UI.esc(photoPath.replace(/^faces\//, 'thumbs/'))}`,
+
   avatar(name, photoPath) {
     return photoPath
-      ? `<div class="emp-avatar"><img src="/uploads/${UI.esc(photoPath)}" alt="" loading="lazy"></div>`
+      ? `<div class="emp-avatar"><img src="${UI.thumb(photoPath)}" alt="" loading="lazy" decoding="async"></div>`
       : avatarHtml(UI.esc(name));
   },
 

@@ -78,6 +78,8 @@ def create_backup_zip(destination_dir: str) -> str:
             uploads_dir = os.path.abspath("uploads")
             if os.path.exists(uploads_dir):
                 for root, _, files in os.walk(uploads_dir):
+                    if os.path.basename(root) == "thumbs":
+                        continue  # las miniaturas se vuelven a crear solas
                     for file in files:
                         file_path = os.path.join(root, file)
                         arcname = os.path.join("uploads", os.path.relpath(file_path, uploads_dir))

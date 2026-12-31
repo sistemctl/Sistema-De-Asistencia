@@ -4,7 +4,9 @@ Pydantic schemas para validación de requests y serialización de responses.
 import re
 from datetime import datetime, date
 from typing import Annotated, List, Literal, Optional
-from pydantic import BaseModel, BeforeValidator, EmailStr, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, EmailStr, Field, StringConstraints, field_serializer, field_validator, model_validator
+
+from backend.services.assets import photo_ref
 
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
@@ -336,6 +338,10 @@ class EmployeeOut(BaseModel):
     work_start_time: str
     work_end_time: str
     created_at: datetime
+
+    @field_serializer("photo_path")
+    def versioned_photo(self, path):
+        return photo_ref(path)
 
     class Config:
         from_attributes = True

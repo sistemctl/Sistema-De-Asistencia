@@ -1,16 +1,27 @@
-from datetime import datetime, date, timedelta
+from collections import defaultdict
+from datetime import datetime, date, time, timedelta
+from functools import lru_cache
+from types import SimpleNamespace
 from typing import List, Dict, Optional
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
-from backend.models import Employee, AttendanceRecord, Schedule, DeviceConfig, SystemConfig
+from sqlalchemy.orm import Session, selectinload
+from backend.models import (
+    AttendanceJustification, AttendanceRecord, Employee, EmployeeDailySchedule, EmployeeLeave, Holiday, SystemConfig,
+)
+from backend.services.assets import photo_ref
 
-def parse_time(time_str: str) -> Optional[datetime.time]:
+@lru_cache(maxsize=512)  # son pocas horas distintas y se piden miles de veces por reporte
+def parse_time(time_str: str) -> Optional[time]:
     if not time_str:
         return None
     try:
         return datetime.strptime(time_str, "%H:%M").time()
     except ValueError:
         return None
+
+@lru_cache(maxsize=128)
+def _work_days(text: str) -> frozenset:
+    return frozenset(int(w) for w in text.split(",") if w.strip())
 
 def _late_minutes(punch_iso: Optional[str], expected: datetime, tolerance: int = 0) -> int:
     """Minutos completos de retraso respecto a la hora programada (07:40 vs 07:30 -> 10).
@@ -60,8 +71,7 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         schedule = employee.schedule
         if schedule:
             try:
-                work_days = [int(w) for w in schedule.work_days.split(",") if w.strip()]
-                is_off = (target_date.weekday() + 1) not in work_days
+                is_off = (target_date.weekday() + 1) not in _work_days(schedule.work_days)
             except Exception:
                 is_off = False
         else:
@@ -158,32 +168,13 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
     summary["schedule_type"] = schedule.shift_type
     
     # Load advanced rules from SystemConfig
-    tolerance_enable = config.tolerance_enable if (config and hasattr(config, 'tolerance_enable')) else True
-    flexible_shift_enable = config.flexible_shift_enable if (config and hasattr(config, 'flexible_shift_enable')) else True
-    flexible_shift_start_str = config.flexible_shift_start if (config and hasattr(config, 'flexible_shift_start')) else "09:00:00"
-    flexible_shift_end_str = config.flexible_shift_end if (config and hasattr(config, 'flexible_shift_end')) else "18:00:00"
-
-    entry_tolerance = config.entry_tolerance_minutes if (config and tolerance_enable) else 0
-    exit_tolerance = config.exit_tolerance_minutes if (config and tolerance_enable) else 0
+    flexible_shift_enable = config.flexible_shift_enable if config else True
     require_checkin = config.require_checkin if config else True
     require_checkout = config.require_checkout if config else True
-    
     mark_late_enable = config.mark_late_enable if config else True
     mark_late_limit_minutes = config.mark_late_limit_minutes if config else 0
-    
-    mark_absent_if_late_enable = config.mark_absent_if_late_enable if config else False
-    mark_absent_if_late_limit_minutes = config.mark_absent_if_late_limit_minutes if config else 60
-    
-    mark_early_departure_enable = config.mark_early_departure_enable if config else True
-    mark_early_departure_limit_minutes = config.mark_early_departure_limit_minutes if config else 0
-    
-    mark_absent_if_early_checkout_enable = config.mark_absent_if_early_checkout_enable if config else False
-    mark_absent_if_early_checkout_limit_minutes = config.mark_absent_if_early_checkout_limit_minutes if config else 60
-    
     no_checkin_enable = config.no_checkin_enable if config else True
     no_checkin_status = config.no_checkin_status if config else "Absent"
-    no_checkout_enable = config.no_checkout_enable if config else True
-    no_checkout_status = config.no_checkout_status if config else "Absent"
 
     if schedule.shift_type in ("continuous", "flexible"):
         # Check if the schedule itself is flexible
@@ -422,66 +413,92 @@ def worked_on(employee: Employee, day: date) -> bool:
     return bool(employee.is_active) or (employee.inactive_since is not None and day <= employee.inactive_since)
 
 
-def process_daily_attendance_bulk(db: Session, target_date: date) -> List[Dict]:
-    employees = db.query(Employee).filter(worked_since(target_date)).all()
-    
-    start_dt = datetime.combine(target_date, datetime.min.time())
-    end_dt = datetime.combine(target_date + timedelta(days=1), datetime.max.time())
-    
-    records = db.query(AttendanceRecord).filter(
-        AttendanceRecord.event_time >= start_dt,
-        AttendanceRecord.event_time <= end_dt
-    ).all()
-    
-    config = db.query(SystemConfig).first()
-    
-    # Preload daily schedule overrides
-    from backend.models import EmployeeDailySchedule, Holiday, EmployeeLeave
-    is_holiday = db.query(Holiday).filter(Holiday.date == target_date, Holiday.is_active == True).first() is not None
+def _plain(row, **extra):
+    """Copia simple de una fila. Leerla es mucho más rápido, y el cálculo consulta los mismos datos miles de veces."""
+    return row and SimpleNamespace(**{c.key: getattr(row, c.key) for c in row.__table__.columns}, **extra)
 
-    dailies = db.query(EmployeeDailySchedule).filter(
-        EmployeeDailySchedule.date == target_date
-    ).all()
-    dailies_map = {d.employee_id: d for d in dailies}
 
-    # Preload active leaves
-    leaves = db.query(EmployeeLeave).filter(
-        EmployeeLeave.start_date <= target_date,
-        EmployeeLeave.end_date >= target_date
-    ).all()
-    leaves_map = {l.employee_id: l for l in leaves}
+def _day_calculator(db: Session, employees: List[Employee], date_from: date, date_to: date):
+    """Trae en pocas consultas todo lo del período y devuelve la función que calcula el día de una persona."""
+    ids = [emp.id for emp in employees]
+    config = _plain(db.query(SystemConfig).first())
+    schedules = {}
 
-    # Preload justifications
-    from backend.models import AttendanceJustification
-    justs = db.query(AttendanceJustification).filter(
-        AttendanceJustification.date == target_date
-    ).all()
-    justs_map = {j.employee_id: j for j in justs}
-    
-    # group by employee
-    from collections import defaultdict
-    records_by_emp = defaultdict(list)
-    for r in records:
-        if r.employee_id:
-            records_by_emp[r.employee_id].append(r)
-            
-    summaries = []
-    for emp in employees:
-        emp_records = records_by_emp.get(emp.id, [])
-        summary = calculate_daily_summary(
-            emp, 
-            emp_records, 
-            target_date, 
-            config, 
-            daily_schedule=dailies_map.get(emp.id),
-            is_holiday=is_holiday,
-            active_leave=leaves_map.get(emp.id),
-            justification=justs_map.get(emp.id)
+    def schedule_of(row):
+        if row.schedule and row.schedule.id not in schedules:
+            schedules[row.schedule.id] = _plain(row.schedule)
+        return row.schedule and schedules[row.schedule.id]
+
+    people = {emp.id: SimpleNamespace(
+        id=emp.id, full_name=emp.full_name, employee_code=emp.employee_code, photo_path=photo_ref(emp.photo_path),
+        department=emp.department and SimpleNamespace(name=emp.department.name), schedule=schedule_of(emp)
+    ) for emp in employees}
+
+    # Solo las columnas que usa el cálculo. Incluye el día siguiente: ahí está la salida de un turno de noche
+    punches = defaultdict(list)
+    for r in db.query(AttendanceRecord.employee_id, AttendanceRecord.event_time, AttendanceRecord.auth_method).filter(
+        AttendanceRecord.event_time >= datetime.combine(date_from, time.min),
+        AttendanceRecord.event_time <= datetime.combine(date_to + timedelta(days=1), time.max),
+        AttendanceRecord.employee_id.in_(ids)
+    ):
+        punches[(r.employee_id, r.event_time.date())].append(r)
+
+    holidays = {h.date for h in db.query(Holiday).filter(Holiday.date >= date_from, Holiday.date <= date_to, Holiday.is_active == True)}  # noqa: E712
+
+    dailies = {(d.employee_id, d.date): _plain(d, schedule=schedule_of(d)) for d in db.query(EmployeeDailySchedule).options(selectinload(EmployeeDailySchedule.schedule)).filter(
+        EmployeeDailySchedule.employee_id.in_(ids),
+        EmployeeDailySchedule.date >= date_from,
+        EmployeeDailySchedule.date <= date_to
+    )}
+
+    leaves = {}
+    for leave in db.query(EmployeeLeave).filter(
+        EmployeeLeave.employee_id.in_(ids),
+        EmployeeLeave.start_date <= date_to,
+        EmployeeLeave.end_date >= date_from
+    ):
+        day, last = max(leave.start_date, date_from), min(leave.end_date, date_to)
+        while day <= last:
+            leaves[(leave.employee_id, day)] = leave
+            day += timedelta(days=1)
+
+    justifications = {(j.employee_id, j.date): j for j in db.query(AttendanceJustification).filter(
+        AttendanceJustification.employee_id.in_(ids),
+        AttendanceJustification.date >= date_from,
+        AttendanceJustification.date <= date_to
+    )}
+
+    def calculate(emp: Employee, day: date) -> Dict:
+        key = (emp.id, day)
+        return calculate_daily_summary(
+            people[emp.id],
+            punches.get(key, []) + punches.get((emp.id, day + timedelta(days=1)), []),
+            day,
+            config,
+            daily_schedule=dailies.get(key),
+            is_holiday=day in holidays,
+            active_leave=leaves.get(key),
+            justification=justifications.get(key)
         )
-        summaries.append(summary)
-        
-    return summaries
+    return calculate
 
+
+# Área y horario de todos en una consulta cada uno, no una por persona
+WITH_DETAILS = (selectinload(Employee.department), selectinload(Employee.schedule))
+
+
+def process_days_bulk(db: Session, days: List[date]) -> Dict[date, List[Dict]]:
+    """Resumen de todo el personal en cada uno de los días, en el orden recibido."""
+    if not days:
+        return {}
+    first, last = min(days), max(days)
+    employees = db.query(Employee).options(*WITH_DETAILS).filter(worked_since(first)).all()
+    calculate = _day_calculator(db, employees, first, last)
+    return {day: [calculate(emp, day) for emp in employees if worked_on(emp, day)] for day in days}
+
+
+def process_daily_attendance_bulk(db: Session, target_date: date) -> List[Dict]:
+    return process_days_bulk(db, [target_date])[target_date]
 
 
 def process_attendance_report(
@@ -499,10 +516,6 @@ def process_attendance_report(
     Processes and aggregates attendance summaries for a range of dates,
     with daily, weekly, or monthly granularity.
     """
-    from backend.models import Employee, AttendanceRecord, DeviceConfig
-    from collections import defaultdict
-    from datetime import timedelta
-
     # 1. Build employee query
     employee_query = db.query(Employee).filter(worked_since(date_from))
     if employee_id:
@@ -519,95 +532,14 @@ def process_attendance_report(
             (Employee.last_name.ilike(f"%{search}%")) |
             (Employee.employee_code.ilike(f"%{search}%"))
         )
-    employees = employee_query.all()
-    emp_ids = [emp.id for emp in employees]
-
-    if not emp_ids:
+    employees = employee_query.options(*WITH_DETAILS).all()
+    if not employees:
         return []
 
-    # 2. Get list of days in range
-    delta = date_to - date_from
-    days = [date_from + timedelta(days=i) for i in range(delta.days + 1)]
-
-    start_dt = datetime.combine(date_from, datetime.min.time())
-    end_dt = datetime.combine(date_to + timedelta(days=1), datetime.max.time())
-
-    # 3. Fetch all attendance records for this period in a single query
-    records = db.query(AttendanceRecord).filter(
-        AttendanceRecord.event_time >= start_dt,
-        AttendanceRecord.event_time <= end_dt,
-        AttendanceRecord.employee_id.in_(emp_ids)
-    ).all()
-
-    config = db.query(SystemConfig).first()
-
-    # Group records by (employee_id, date)
-    records_by_emp_day = defaultdict(list)
-    for r in records:
-        if r.employee_id:
-            r_date = r.event_time.date()
-            records_by_emp_day[(r.employee_id, r_date)].append(r)
-
-    # Preload daily schedule overrides
-    from backend.models import EmployeeDailySchedule, Holiday, EmployeeLeave
-    holidays_in_range = db.query(Holiday).filter(
-        Holiday.date >= date_from,
-        Holiday.date <= date_to,
-        Holiday.is_active == True
-    ).all()
-    holiday_dates = {h.date for h in holidays_in_range}
-
-    dailies = db.query(EmployeeDailySchedule).filter(
-        EmployeeDailySchedule.employee_id.in_(emp_ids),
-        EmployeeDailySchedule.date >= date_from,
-        EmployeeDailySchedule.date <= date_to
-    ).all()
-    dailies_map = {(d.employee_id, d.date): d for d in dailies}
-
-    # Preload active leaves for the range
-    leaves_in_range = db.query(EmployeeLeave).filter(
-        EmployeeLeave.employee_id.in_(emp_ids),
-        EmployeeLeave.start_date <= date_to,
-        EmployeeLeave.end_date >= date_from
-    ).all()
-    
-    leaves_by_emp_day = {}
-    for leave in leaves_in_range:
-        cur_date = max(leave.start_date, date_from)
-        end_limit = min(leave.end_date, date_to)
-        while cur_date <= end_limit:
-            leaves_by_emp_day[(leave.employee_id, cur_date)] = leave
-            cur_date += timedelta(days=1)
-
-    # Preload justifications
-    from backend.models import AttendanceJustification
-    justs_in_range = db.query(AttendanceJustification).filter(
-        AttendanceJustification.employee_id.in_(emp_ids),
-        AttendanceJustification.date >= date_from,
-        AttendanceJustification.date <= date_to
-    ).all()
-    justs_by_emp_day = {(j.employee_id, j.date): j for j in justs_in_range}
-
-    # 4. Generate daily summaries
-    daily_summaries = []
-    for emp in employees:
-        for d in days:
-            if not worked_on(emp, d):
-                continue
-            # Se incluye el día siguiente: ahí está la salida de un turno de noche. Los demás turnos solo toman el suyo
-            emp_records = records_by_emp_day.get((emp.id, d), []) + records_by_emp_day.get((emp.id, d + timedelta(days=1)), [])
-            summary = calculate_daily_summary(
-                emp, 
-                emp_records, 
-                d, 
-                config, 
-                daily_schedule=dailies_map.get((emp.id, d)),
-                is_holiday=(d in holiday_dates),
-                active_leave=leaves_by_emp_day.get((emp.id, d)),
-                justification=justs_by_emp_day.get((emp.id, d))
-            )
-            daily_summaries.append(summary)
-
+    # 2. Calculate every day of the range
+    days = [date_from + timedelta(days=i) for i in range((date_to - date_from).days + 1)]
+    calculate = _day_calculator(db, employees, date_from, date_to)
+    daily_summaries = [calculate(emp, d) for emp in employees for d in days if worked_on(emp, d)]
 
     if granularity == "daily":
         daily_summaries.sort(key=lambda s: (s["date"], s["employee_name"]), reverse=True)

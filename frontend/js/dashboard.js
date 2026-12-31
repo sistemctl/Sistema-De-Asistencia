@@ -172,12 +172,15 @@ const DashboardPage = {
   // ── Semana ───────────────────────────────────────────────────────────────────
   async loadWeekly() {
     try {
+      UI.need('chart').catch(() => {}); // se descarga mientras llegan los datos
       this.weekly = await API.get('/api/dashboard/weekly');
-      this.drawWeekly();
+      await this.drawWeekly();
     } catch (e) { console.warn(e); }
   },
 
-  drawWeekly() {
+  async drawWeekly() {
+    if (!this.weekly || !document.getElementById('weeklyChart')) return;
+    await UI.need('chart');
     const canvas = document.getElementById('weeklyChart');
     const d = this.weekly;
     if (!canvas || !d) return;
