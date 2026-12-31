@@ -30,7 +30,6 @@ PAGES = {
     "/manifest.json": "manifest.json",
     "/sw.js": "sw.js",
     "/favicon.svg": "favicon.svg",
-    "/static/favicon.svg": "favicon.svg",
 }
 MOUNTS = {"/static/": FRONTEND / "css", "/js/": FRONTEND / "js"}
 
