@@ -1,4 +1,4 @@
-/* ui.js — Piezas de interfaz compartidas por Dashboard, Asistencia y Reportes */
+/* ui.js — Piezas de interfaz compartidas por las pantallas */
 
 const UI = {
   esc: v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
@@ -60,6 +60,109 @@ const UI = {
   openTable(title, columns, rows) {
     Modal.open(title, UI.table(columns, rows), '<button class="btn btn-secondary" onclick="Modal.close()">Cerrar</button>');
     document.getElementById('modalBox').style.maxWidth = '840px';
+  },
+
+  // ── Botones y menús ────────────────────────────────────────────────────────
+  // El API devuelve 100 registros si no se pide un límite
+  allEmployees: (query = '') => API.get(`/api/employees?limit=5000${query}`).then(list => list || []),
+
+  dots: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+
+  iconButton(icon, label, onclick, cls = '') {
+    return `<button type="button" class="btn-icon ${cls}" onclick="${onclick}" title="${label}" aria-label="${label}">${icon}</button>`;
+  },
+
+  /* Editar y eliminar, siempre visibles al final de la fila */
+  rowActions(onEdit, onDelete) {
+    return `<div class="row-actions">${onEdit ? UI.iconButton(Icons.edit(), 'Editar', onEdit) : ''}${onDelete ? UI.iconButton(Icons.delete(), 'Eliminar', onDelete) : ''}</div>`;
+  },
+
+  toggle(id, label, { checked = false, disabled = false, onchange = '' } = {}) {
+    return `
+      <label class="toggle-switch">
+        <input type="checkbox" ${id ? `id="${id}"` : ''} aria-label="${label}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''} ${onchange ? `onchange="${onchange}"` : ''}>
+        <span class="slider"></span>
+      </label>`;
+  },
+
+  options(items, selected, label = i => i.name) {
+    return items.map(i => `<option value="${i.id}" ${String(i.id) === String(selected ?? '') ? 'selected' : ''}>${UI.esc(label(i))}</option>`).join('');
+  },
+
+  scheduleLabel: s => s.shift_type === 'flexible' ? `${s.name} (flexible)` : `${s.name} (${s.work_start_time} a ${s.work_end_time})`,
+
+  // Compara sin mayúsculas ni tildes
+  plain: v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
+  matches: (employee, query) => UI.plain(query).split(/\s+/).every(word => UI.plain(`${employee.first_name} ${employee.last_name} ${employee.employee_code}`).includes(word)),
+
+  /* Buscar y elegir un empleado en un formulario */
+  picker(searchId, selectId, employees) {
+    UI._pickers = { ...UI._pickers, [selectId]: employees };
+    return `
+      <input type="text" id="${searchId}" placeholder="Buscar por nombre o código" oninput="UI.filterPicker('${selectId}', this.value)" autocomplete="off" class="picker-search" />
+      <select id="${selectId}" size="5" aria-label="Resultados">${UI.pickerOptions(employees)}</select>`;
+  },
+
+  pickerOptions: employees => UI.options(employees, null, e => `${e.first_name} ${e.last_name} (${e.employee_code})`),
+
+  filterPicker(selectId, query) {
+    const select = document.getElementById(selectId);
+    const found = UI._pickers[selectId].filter(e => UI.matches(e, query));
+    select.innerHTML = UI.pickerOptions(found);
+    if (query.trim() && found.length) select.selectedIndex = 0;
+  },
+
+  /* Abre o cierra el panel .popover que sigue al botón */
+  popover(button) {
+    const panel = button.nextElementSibling, opening = panel.hidden;
+    UI.closePopovers();
+    panel.hidden = !opening;
+    button.setAttribute('aria-expanded', opening);
+  },
+
+  /* Menú de acciones flotante: no se corta dentro de una tabla. items: [{ label, hint, danger, run }] */
+  menu(button, items) {
+    const wasOpen = button.getAttribute('aria-expanded') === 'true';
+    UI.closePopovers();
+    if (wasOpen) return;
+    const el = document.createElement('div');
+    el.className = 'popover floating-menu';
+    el.setAttribute('role', 'menu');
+    items.filter(Boolean).forEach(item => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `popover-item ${item.danger ? 'danger' : ''}`;
+      b.setAttribute('role', 'menuitem');
+      b.innerHTML = item.label + (item.hint ? `<small>${item.hint}</small>` : '');
+      b.onclick = () => { UI.closePopovers(); item.run(); };
+      el.append(b);
+    });
+    document.body.append(el);
+    const r = button.getBoundingClientRect(), h = el.offsetHeight, w = el.offsetWidth;
+    const below = r.bottom + 6 + h <= innerHeight;
+    el.style.top = `${below ? r.bottom + 6 : Math.max(8, r.top - h - 6)}px`;
+    el.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+    button.setAttribute('aria-expanded', 'true');
+    el.addEventListener('keydown', e => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const all = [...el.children];
+      all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
+    });
+    el.firstElementChild.focus({ preventScroll: true });
+    UI._menuButton = button;
+  },
+
+  closePopovers(returnFocus = false) {
+    const button = UI._menuButton;
+    UI._menuButton = null;
+    document.querySelectorAll('.floating-menu').forEach(m => m.remove());
+    document.querySelectorAll('[aria-expanded="true"] + .popover').forEach(p => { p.hidden = true; });
+    document.querySelectorAll('.app-shell [aria-expanded="true"]').forEach(b => {
+      if (b === button || b.nextElementSibling?.classList.contains('popover')) b.setAttribute('aria-expanded', 'false');
+    });
+    if (returnFocus) button?.focus();
   },
 
   // ── Asistencia diaria ──────────────────────────────────────────────────────
@@ -161,3 +264,10 @@ const UI = {
     };
   },
 };
+
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest('.popover, [aria-expanded="true"]')) UI.closePopovers();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') UI.closePopovers(true); });
+// Un menú flotante no sigue a su botón al desplazar la página
+document.addEventListener('scroll', e => { if (UI._menuButton && !e.target.closest?.('.floating-menu')) UI.closePopovers(); }, true);

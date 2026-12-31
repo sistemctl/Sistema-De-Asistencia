@@ -1,270 +1,144 @@
-/* leaves.js — Gestión de Novedades (Vacaciones, Incapacidades, Licencias, Suspensiones) */
+/* leaves.js — Novedades: vacaciones, incapacidades, licencias y suspensiones */
 
 const LeavesPage = {
   leaves: [],
-  employees: [],
   page: 1,
   limit: 50,
+
+  types: {
+    vacation: ['Vacaciones', 'green'],
+    medical: ['Incapacidad médica', 'purple'],
+    paid_leave: ['Licencia remunerada', 'blue'],
+    unpaid_leave: ['Licencia no remunerada', 'yellow'],
+    suspension: ['Suspensión', 'red'],
+  },
+
+  typeBadge(type) {
+    const [name, color] = this.types[type] || [type, 'gray'];
+    return `<span class="badge badge-${color}">${UI.esc(name)}</span>`;
+  },
+
+  typeOptions(selected) {
+    return Object.entries(this.types).map(([id, [name]]) => `<option value="${id}" ${id === selected ? 'selected' : ''}>${name}</option>`).join('');
+  },
+
+  days: l => Math.round((new Date(l.end_date) - new Date(l.start_date)) / 864e5) + 1,
+  daysText: n => `${n} ${n === 1 ? 'día' : 'días'}`,
+
+  period(l) {
+    const show = d => new Date(d + 'T00:00:00').toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
+    return l.start_date === l.end_date ? show(l.start_date) : `${show(l.start_date)} – ${show(l.end_date)}`;
+  },
+
+  // Días de cada novedad que caen dentro del año
+  daysInYear(l, year) {
+    const start = l.start_date > `${year}-01-01` ? l.start_date : `${year}-01-01`;
+    const end = l.end_date < `${year}-12-31` ? l.end_date : `${year}-12-31`;
+    return start > end ? 0 : this.days({ start_date: start, end_date: end });
+  },
 
   async render() {
     const container = document.getElementById('pageContent');
     if (!container) return;
-
     const canEdit = Auth.canManageEmployees();
+    this.page = 1;
 
     container.innerHTML = `
-      <div class="section-header">
-        <div>
-          <div class="section-title">Gestión de Novedades</div>
-          <div style="color: var(--text-3); font-size: 0.85rem; margin-top: 4px;">Registra y administra vacaciones, incapacidades médicas, licencias y suspensiones del personal</div>
+      <div class="filter-bar">
+        <div class="field wide">
+          <label for="filterSearch">Empleado</label>
+          <input type="text" id="filterSearch" placeholder="Nombre o código" />
         </div>
-        <div class="section-actions">
-          ${canEdit ? `
-            <button class="btn btn-primary" id="btnNewLeave">
-              <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:6px;">
-                <line x1="12" y1="5" x2="12" y2="19"></line>
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-              </svg>
-              Registrar Novedad
-            </button>
-          ` : ''}
+        <div class="field">
+          <label for="filterType">Tipo</label>
+          <select id="filterType"><option value="">Todos</option>${this.typeOptions()}</select>
         </div>
+        <div class="field">
+          <label for="filterFrom">Desde</label>
+          <input type="date" id="filterFrom" />
+        </div>
+        <div class="field">
+          <label for="filterTo">Hasta</label>
+          <input type="date" id="filterTo" />
+        </div>
+        <div class="filter-actions">
+          <button class="btn btn-secondary" id="btnResetFilters">Limpiar</button>
+        </div>
+        ${canEdit ? `<button class="btn btn-primary filter-end" id="btnNewLeave">${Icons.plus()} Registrar novedad</button>` : ''}
       </div>
 
-      <!-- Filtros -->
-      <div class="card" style="margin-bottom: 20px; padding: 16px 20px;">
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: flex-end;">
-          <div class="field" style="margin: 0;">
-            <label style="margin-bottom: 6px; font-weight: 600; font-size: 0.8rem; color: var(--text-2);">Buscar Empleado</label>
-            <input type="text" id="filterSearch" placeholder="Nombre o código..." style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); width: 100%; font-size: 0.85rem;" />
-          </div>
-          <div class="field" style="margin: 0;">
-            <label style="margin-bottom: 6px; font-weight: 600; font-size: 0.8rem; color: var(--text-2);">Tipo de Novedad</label>
-            <select id="filterType" style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); width: 100%; font-size: 0.85rem;">
-              <option value="">Todos los tipos</option>
-              <option value="vacation">Vacaciones</option>
-              <option value="medical">Incapacidad Médica</option>
-              <option value="paid_leave">Licencia Remunerada</option>
-              <option value="unpaid_leave">Licencia No Remunerada</option>
-              <option value="suspension">Suspensión</option>
-            </select>
-          </div>
-          <div style="display: flex; gap: 12px; grid-column: span 2;">
-            <div class="field" style="margin: 0; flex: 1;">
-              <label style="margin-bottom: 6px; font-weight: 600; font-size: 0.8rem; color: var(--text-2);">Desde</label>
-              <input type="date" id="filterFrom" style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); width: 100%; font-size: 0.85rem;" />
-            </div>
-            <div class="field" style="margin: 0; flex: 1;">
-              <label style="margin-bottom: 6px; font-weight: 600; font-size: 0.8rem; color: var(--text-2);">Hasta</label>
-              <input type="date" id="filterTo" style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); width: 100%; font-size: 0.85rem;" />
-            </div>
-          </div>
-          <div style="display: flex; gap: 8px;">
-            <button class="btn btn-secondary" id="btnResetFilters" style="padding: 8px 16px; border-radius: 8px; font-weight: 600; font-size: 0.85rem; flex: 1; height: 38px;">
-              Limpiar
-            </button>
-            <button class="btn btn-primary" id="btnApplyFilters" style="padding: 8px 16px; border-radius: 8px; font-weight: 600; font-size: 0.85rem; flex: 1; height: 38px;">
-              Filtrar
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Tabla de Novedades -->
-      <div class="card" style="padding: 0; overflow: hidden;">
+      <div class="table-card">
         <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Empleado</th>
-                <th>Tipo de Novedad</th>
-                <th>Fecha Inicio</th>
-                <th>Fecha Fin</th>
-                <th style="width: 100px; text-align: center;">Duración</th>
-                <th>Descripción / Observaciones</th>
-                ${canEdit ? `<th style="width: 100px; text-align: center;">Acciones</th>` : ''}
-              </tr>
-            </thead>
-            <tbody id="leavesTableBody">
-              <tr>
-                <td colspan="${canEdit ? 7 : 6}"><div class="skeleton sk-text w-100"></div></td>
-              </tr>
-            </tbody>
+          <table class="table-auto leaves-table">
+            <thead><tr>
+              <th>Empleado</th><th class="hide-mobile">Tipo</th><th class="hide-mobile">Fechas</th><th class="num hide-mobile">Duración</th><th class="hide-mobile">Observaciones</th>
+              ${canEdit ? '<th class="cell-actions"><span class="sr-only">Acciones</span></th>' : ''}
+            </tr></thead>
+            <tbody id="leavesTableBody">${UI.skeletonRows(6, 6)}</tbody>
           </table>
         </div>
         <div class="pagination" id="leavesPagination"></div>
-      </div>
-    `;
+      </div>`;
 
-    // Event listeners para los filtros
-    let searchTimeout = null;
-    document.getElementById('filterSearch').addEventListener('input', () => {
-      clearTimeout(searchTimeout);
-      searchTimeout = setTimeout(() => {
-        this.loadTable();
-      }, 300);
-    });
+    const filters = ['filterSearch', 'filterType', 'filterFrom', 'filterTo'].map(id => document.getElementById(id));
+    const apply = () => { this.page = 1; this.loadTable(); };
+    let timer = null;
+    filters[0].addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(apply, 300); });
+    filters.slice(1).forEach(f => f.addEventListener('change', apply));
+    document.getElementById('btnResetFilters').addEventListener('click', () => { filters.forEach(f => { f.value = ''; }); apply(); });
+    document.getElementById('btnNewLeave')?.addEventListener('click', () => this.openForm());
 
-    document.getElementById('filterType').addEventListener('change', () => this.loadTable());
-    document.getElementById('filterFrom').addEventListener('change', () => this.loadTable());
-    document.getElementById('filterTo').addEventListener('change', () => this.loadTable());
-
-    document.getElementById('btnApplyFilters').addEventListener('click', () => this.loadTable());
-    document.getElementById('btnResetFilters').addEventListener('click', () => {
-      document.getElementById('filterSearch').value = '';
-      document.getElementById('filterType').value = '';
-      document.getElementById('filterFrom').value = '';
-      document.getElementById('filterTo').value = '';
-      this.loadTable();
-    });
-
-    if (canEdit) {
-      document.getElementById('btnNewLeave')?.addEventListener('click', () => this.openForm());
-    }
-
-    // Cargar empleados y tabla
-    await this.loadEmployees();
     await this.loadTable();
-  },
-
-  async loadEmployees() {
-    try {
-      this.employees = await API.get('/api/employees') || [];
-    } catch (e) {
-      console.error("Error loading employees", e);
-    }
   },
 
   async loadTable() {
     try {
-      const search = document.getElementById('filterSearch').value.trim();
-      const type = document.getElementById('filterType').value;
-      const from = document.getElementById('filterFrom').value;
-      const to = document.getElementById('filterTo').value;
+      const value = id => document.getElementById(id).value.trim();
+      const search = value('filterSearch');
+      const params = new URLSearchParams();
+      if (value('filterType')) params.set('leave_type', value('filterType'));
+      if (value('filterFrom')) params.set('date_from', value('filterFrom'));
+      if (value('filterTo')) params.set('date_to', value('filterTo'));
 
-      let query = '';
-      const params = [];
-      if (type) params.push(`leave_type=${type}`);
-      if (from) params.push(`date_from=${from}`);
-      if (to) params.push(`date_to=${to}`);
-      if (params.length) query = '?' + params.join('&');
-
-      let leaves = await API.get(`/api/leaves${query}`) || [];
-      this.leaves = leaves;
-
-      // Filtrar en frontend por búsqueda (nombre o código de empleado)
-      if (search) {
-        const sLower = search.toLowerCase();
-        leaves = leaves.filter(l => {
-          const emp = this.employees.find(e => e.id === l.employee_id);
-          if (!emp) return false;
-          const fullName = `${emp.first_name} ${emp.last_name}`.toLowerCase();
-          return fullName.includes(sLower) || emp.employee_code.toLowerCase().includes(sLower);
-        });
-      }
-
+      this.leaves = await API.get(`/api/leaves${params.size ? `?${params}` : ''}`) || [];
       const tbody = document.getElementById('leavesTableBody');
       if (!tbody) return;
 
+      const found = search ? this.leaves.filter(l => l.employee && UI.matches(l.employee, search)) : this.leaves;
       const canEdit = Auth.canManageEmployees();
+      const pages = Math.ceil(found.length / this.limit) || 1;
+      this.page = Math.min(this.page, pages);
+      document.getElementById('leavesPagination').innerHTML = found.length
+        ? UI.pagination({ total: found.length, page: this.page, pages }, 'LeavesPage.goPage') : '';
 
-      if (!leaves || leaves.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="${canEdit ? 7 : 6}"><div class="empty-state"><h3>No hay novedades registradas</h3><p>Usa el botón superior para registrar vacaciones o incapacidades.</p></div></td></tr>`;
+      if (!found.length) {
+        const filtered = search || params.size;
+        tbody.innerHTML = `<tr><td colspan="6">${UI.empty(filtered ? 'Ninguna novedad coincide con los filtros' : 'No hay novedades registradas',
+          filtered ? '' : 'Registra aquí vacaciones, incapacidades, licencias y suspensiones.')}</td></tr>`;
         return;
       }
 
-      const typeLabels = {
-        vacation: { text: "Vacaciones", class: "badge-teal", color: "success" },
-        medical: { text: "Incapacidad Médica", class: "badge-purple", color: "purple" },
-        paid_leave: { text: "Licencia Remunerada", class: "badge-blue", color: "accent" },
-        unpaid_leave: { text: "Licencia No Remunerada", class: "badge-indigo", color: "warning" },
-        suspension: { text: "Suspensión", class: "badge-danger", color: "danger" }
-      };
-
-      tbody.innerHTML = leaves.map(l => {
-        const emp = this.employees.find(e => e.id === l.employee_id);
-        const empName = emp ? `${emp.first_name} ${emp.last_name}` : `Empleado #${l.employee_id}`;
-        const empCode = emp ? emp.employee_code : '-';
-        const empPhoto = emp && emp.photo_path ? emp.photo_path : null;
-
-        const info = typeLabels[l.leave_type] || { text: l.leave_type, class: "badge-gray", color: "accent" };
-
-        const start = new Date(l.start_date + 'T00:00:00');
-        const end = new Date(l.end_date + 'T00:00:00');
-        const diffTime = Math.abs(end - start);
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-
-        const editButton = `
-          <button class="btn btn-icon btn-sm btn-edit" onclick="LeavesPage.openForm(${l.id})" title="Editar Novedad">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-          </button>
-        `;
-
-        const deleteButton = `
-          <button class="btn btn-icon btn-sm btn-delete" onclick="LeavesPage.deleteLeave(${l.id}, '${empName.replace(/'/g, "\\'")}', '${info.text}')" title="Eliminar Novedad">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;color:var(--danger);"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-          </button>
-        `;
-
-        const avatarMarkup = empPhoto 
-          ? `<div class="emp-avatar"><img src="/uploads/${empPhoto}?t=${new Date().getTime()}" alt=""></div>`
-          : avatarHtml(empName);
-
+      const today = UI.isoDate();
+      tbody.innerHTML = found.slice((this.page - 1) * this.limit, this.page * this.limit).map(l => {
+        const name = l.employee?.full_name || `Empleado ${l.employee_id}`;
         return `
           <tr>
             <td>
-              <div style="display: flex; align-items: center; gap: 10px; cursor: pointer;" onclick="LeavesPage.showEmployeeLeaveSummary(${emp ? emp.id : l.employee_id}, '${empName.replace(/'/g, "\\'")}')" title="Ver historial de novedades de ${empName}">
-                ${avatarMarkup}
-                <div>
-                  <div style="font-weight: 600; color: var(--text-1); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px;">${empName}</div>
-                  <div style="font-size: 0.75rem; color: var(--text-3);">Cód: ${empCode}</div>
-                </div>
-              </div>
+              <button type="button" class="cell-person" onclick="LeavesPage.showEmployeeLeaveSummary(${l.employee_id}, ${UI.arg(name)})" title="Ver su historial de novedades">
+                ${UI.avatar(name, l.employee?.photo_path)}
+                <span>${UI.esc(name)}<span class="cell-note">${UI.esc(l.employee?.employee_code || '')}</span></span>
+              </button>
+              <div class="only-mobile-block leave-mobile">${this.typeBadge(l.leave_type)}<div class="cell-note">${this.period(l)} · ${this.daysText(this.days(l))}</div></div>
             </td>
-            <td>
-              <span class="badge" style="background: rgba(var(--${info.color}-rgb), .09); color: var(--${info.color}); font-weight: 600; padding: 4px 8px; border-radius: 6px; font-size: 0.78rem;">
-                ${info.text}
-              </span>
-            </td>
-            <td style="font-weight: 500;">${l.start_date}</td>
-            <td style="font-weight: 500;">${l.end_date}</td>
-            <td style="text-align: center;"><strong style="color: var(--text-1);">${diffDays}</strong> <span style="font-size: 0.78rem; color: var(--text-3);">${diffDays === 1 ? 'día' : 'días'}</span></td>
-            <td style="color: var(--text-2); font-size: 0.82rem; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${l.description || ''}">
-              ${l.description || '<span style="color: var(--text-4); font-style: italic;">Sin observaciones</span>'}
-            </td>
-            ${canEdit ? `<td style="text-align: center;">
-              <div style="display:flex;gap:6px;justify-content:center;">
-                ${editButton}
-                ${deleteButton}
-              </div>
-            </td>` : ''}
-          </tr>
-        `;
-      }).slice((this.page - 1) * this.limit, this.page * this.limit).join('');
-
-      // Render pagination UI
-      const count = leaves.length;
-      const pages = Math.ceil(count / this.limit) || 1;
-      const start = (this.page - 1) * this.limit + 1;
-      const pagEl = document.getElementById('leavesPagination');
-      if (pagEl) {
-        if (count === 0) {
-          pagEl.innerHTML = '';
-        } else {
-          const totalText = `Mostrando ${start} a ${Math.min(start + this.limit - 1, count)} de ${count} novedades`;
-          pagEl.innerHTML = `
-            <span class="pagination-info">${totalText}</span>
-            <div class="pagination-btns">
-              <button class="page-btn" ${this.page === 1 ? 'disabled' : ''} onclick="LeavesPage.goPage(${this.page - 1})">← Anterior</button>
-              <span style="align-self:center; font-size:.82rem; font-weight:600; color:var(--text-2); padding: 0 4px;">Página ${this.page} de ${pages}</span>
-              <button class="page-btn" ${this.page >= pages ? 'disabled' : ''} onclick="LeavesPage.goPage(${this.page + 1})">Siguiente →</button>
-            </div>
-          `;
-        }
-      }
-
+            <td class="hide-mobile">${this.typeBadge(l.leave_type)}</td>
+            <td class="cell-date hide-mobile">${this.period(l)}${l.start_date <= today && l.end_date >= today ? '<div class="cell-note">En curso</div>' : ''}</td>
+            <td class="num cell-date hide-mobile">${this.daysText(this.days(l))}</td>
+            <td class="cell-muted cell-clip hide-mobile" title="${UI.esc(l.description || '')}">${l.description ? UI.esc(l.description) : '—'}</td>
+            ${canEdit ? `<td class="cell-actions">${UI.rowActions(`LeavesPage.openForm(${l.id})`, `LeavesPage.deleteLeave(${l.id})`)}</td>` : ''}
+          </tr>`;
+      }).join('');
     } catch (e) {
-      Toast.show('Error al cargar la lista de novedades', 'error');
+      Toast.show('No se pudo cargar la lista de novedades', 'error');
     }
   },
 
@@ -273,238 +147,127 @@ const LeavesPage = {
     this.loadTable();
   },
 
-  openForm(leaveId = null) {
+  /* Desde la ficha de un empleado: ir a Novedades con el formulario ya listo */
+  openForEmployee(employeeId) {
+    Modal.close();
+    window.location.hash = '#leaves';
+    this.openForm(null, employeeId);
+  },
+
+  async openForm(leaveId = null, employeeId = null) {
     const leave = leaveId ? this.leaves.find(l => l.id === leaveId) : null;
-    let selectedEmpText = '';
-    
-    if (leave) {
-        const emp = this.employees.find(e => e.id === leave.employee_id);
-        if (emp) selectedEmpText = `${emp.first_name} ${emp.last_name} (${emp.employee_code})`;
+    let employees = [];
+    if (!leave) {
+      try {
+        employees = await UI.allEmployees();
+      } catch (e) {
+        Toast.show('No se pudo cargar la lista de empleados', 'error');
+        return;
+      }
     }
+    const today = UI.isoDate();
 
-    const employeeOptionsHtml = this.employees
-      .map(e => `
-        <div class="leave-emp-option" data-name="${(e.first_name + ' ' + e.last_name).toLowerCase()} ${e.employee_code.toLowerCase()}" 
-             onclick="document.getElementById('leaveEmpId').value='${e.id}'; document.getElementById('leaveEmpSearch').value='${e.first_name.replace(/'/g, "\\'")} ${e.last_name.replace(/'/g, "\\'")} (${e.employee_code})'; document.getElementById('leaveEmpDropdown').style.display='none';"
-             style="padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--border); font-size: 0.85rem;"
-             onmouseover="this.style.background='var(--surface-2)'" onmouseout="this.style.background='transparent'">
-          <div style="font-weight:600; color:var(--text-1);">${e.first_name} ${e.last_name}</div>
-          <div style="font-size:0.75rem; color:var(--text-3);">Cód: ${e.employee_code}</div>
-        </div>
-      `)
-      .join('');
-
-    Modal.open(leaveId ? 'Editar Novedad' : 'Registrar Novedad de Personal', `
+    Modal.open(leave ? 'Editar novedad' : 'Registrar novedad', `
       <input type="hidden" id="leaveId" value="${leaveId || ''}">
-      <div class="field" style="position:relative;">
-        <label style="font-weight: 600; font-size: 0.82rem;">Seleccionar Empleado</label>
-        <input type="hidden" id="leaveEmpId" value="${leave ? leave.employee_id : ''}">
-        <input type="text" id="leaveEmpSearch" ${leaveId ? 'disabled' : ''} 
-               placeholder="🔍 Buscar por nombre o código de empleado..." 
-               autocomplete="off" value="${selectedEmpText}" 
-               style="width:100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1);" 
-               onfocus="document.getElementById('leaveEmpDropdown').style.display='block'" 
-               oninput="LeavesPage.filterModalEmployees(this.value)"
-               onblur="setTimeout(() => { const el = document.getElementById('leaveEmpDropdown'); if(el) el.style.display='none'; }, 200)">
-        <div id="leaveEmpDropdown" style="display:none; position:absolute; top:100%; left:0; right:0; max-height:220px; overflow-y:auto; background: #ffffff; border:1px solid var(--border); border-radius:8px; z-index:9999; box-shadow:0 10px 25px rgba(0,0,0,0.2); margin-top:4px;">
-          ${employeeOptionsHtml}
-        </div>
+      <div class="field">
+        ${leave
+          ? `<span class="field-label">Empleado</span><strong>${UI.esc(leave.employee?.full_name || leave.employee_id)}</strong>`
+          : `<label for="leaveEmpSearch">Empleado</label>${UI.picker('leaveEmpSearch', 'leaveEmpId', employees)}`}
       </div>
       <div class="field">
-        <label style="font-weight: 600; font-size: 0.82rem;">Tipo de Novedad</label>
-        <select id="leaveType" style="width:100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1);">
-          <option value="vacation" ${leave && leave.leave_type === 'vacation' ? 'selected' : ''}>Vacaciones</option>
-          <option value="medical" ${leave && leave.leave_type === 'medical' ? 'selected' : ''}>Incapacidad Médica</option>
-          <option value="paid_leave" ${leave && leave.leave_type === 'paid_leave' ? 'selected' : ''}>Licencia Remunerada</option>
-          <option value="unpaid_leave" ${leave && leave.leave_type === 'unpaid_leave' ? 'selected' : ''}>Licencia No Remunerada</option>
-          <option value="suspension" ${leave && leave.leave_type === 'suspension' ? 'selected' : ''}>Suspensión</option>
-        </select>
+        <label for="leaveType">Tipo</label>
+        <select id="leaveType">${this.typeOptions(leave?.leave_type)}</select>
       </div>
-      <div style="display: flex; gap: 16px;">
-        <div class="field" style="flex: 1;">
-          <label style="font-weight: 600; font-size: 0.82rem;">Fecha de Inicio</label>
-          <input id="leaveStart" type="date" value="${leave ? leave.start_date : ''}" style="width:100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1);" />
-        </div>
-        <div class="field" style="flex: 1;">
-          <label style="font-weight: 600; font-size: 0.82rem;">Fecha de Fin (Inclusive)</label>
-          <input id="leaveEnd" type="date" value="${leave ? leave.end_date : ''}" style="width:100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1);" />
-        </div>
+      <div class="form-row">
+        <div class="field"><label for="leaveStart">Primer día</label><input id="leaveStart" type="date" value="${leave?.start_date || today}" onchange="LeavesPage.onDates(this)" /></div>
+        <div class="field"><label for="leaveEnd">Último día</label><input id="leaveEnd" type="date" value="${leave?.end_date || today}" onchange="LeavesPage.onDates(this)" /></div>
       </div>
+      <div class="field-hint" id="leaveDays" aria-live="polite"></div>
       <div class="field">
-        <label style="font-weight: 600; font-size: 0.82rem;">Descripción / Justificación</label>
-        <textarea id="leaveDesc" rows="3" placeholder="Observaciones adicionales, detalles médicos, etc..." style="width:100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-family: inherit; resize: vertical;">${leave && leave.description ? leave.description : ''}</textarea>
-      </div>
-    `,
-    `<button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
-     <button class="btn btn-primary" onclick="LeavesPage.saveLeave()">Guardar</button>`);
+        <label for="leaveDesc">Observaciones (opcional)</label>
+        <textarea id="leaveDesc" rows="3">${UI.esc(leave?.description)}</textarea>
+      </div>`,
+      `<button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
+       <button class="btn btn-primary" onclick="LeavesPage.saveLeave()">Guardar</button>`);
 
-    if (!leaveId) {
-      // Establecer fechas iniciales a hoy
-      const todayStr = new Date().toISOString().split('T')[0];
-      document.getElementById('leaveStart').value = todayStr;
-      document.getElementById('leaveEnd').value = todayStr;
+    if (employeeId) {
+      const select = document.getElementById('leaveEmpId');
+      select.value = employeeId;
+      select.selectedOptions[0]?.scrollIntoView({ block: 'nearest' });
     }
+    this.onDates();
+  },
+
+  onDates(changed) {
+    const start = document.getElementById('leaveStart'), end = document.getElementById('leaveEnd');
+    // Al adelantar el inicio más allá del fin, el fin lo acompaña
+    if (changed === start && start.value > end.value) end.value = start.value;
+    const valid = start.value && end.value && start.value <= end.value;
+    document.getElementById('leaveDays').textContent = valid
+      ? `Duración: ${this.daysText(this.days({ start_date: start.value, end_date: end.value }))}, contando el primero y el último.` : 'El último día debe ser igual o posterior al primero.';
   },
 
   async saveLeave() {
-    const leaveId = document.getElementById('leaveId').value;
-    const employee_id = document.getElementById('leaveEmpId').value;
-    const leave_type = document.getElementById('leaveType').value;
-    const start_date = document.getElementById('leaveStart').value;
-    const end_date = document.getElementById('leaveEnd').value;
-    const description = document.getElementById('leaveDesc').value.trim();
-
-    if (!employee_id && !leaveId) { Toast.show('Debe seleccionar un empleado', 'warning'); return; }
-    if (!start_date) { Toast.show('Debe ingresar la fecha de inicio', 'warning'); return; }
-    if (!end_date) { Toast.show('Debe ingresar la fecha de fin', 'warning'); return; }
-
-    if (new Date(end_date) < new Date(start_date)) {
-      Toast.show('La fecha de fin debe ser igual o posterior a la fecha de inicio', 'warning');
-      return;
-    }
+    const value = id => document.getElementById(id)?.value;
+    const leaveId = value('leaveId');
+    const body = {
+      leave_type: value('leaveType'),
+      start_date: value('leaveStart'),
+      end_date: value('leaveEnd'),
+      description: value('leaveDesc').trim() || null,
+    };
+    if (!leaveId && !value('leaveEmpId')) { Toast.show('Elige un empleado de la lista', 'warning'); return; }
+    if (!body.start_date || !body.end_date) { Toast.show('Elige el primer y el último día', 'warning'); return; }
+    if (body.end_date < body.start_date) { Toast.show('El último día debe ser igual o posterior al primero', 'warning'); return; }
 
     try {
-      if (leaveId) {
-        await API.put(`/api/leaves/${leaveId}`, {
-          leave_type,
-          start_date,
-          end_date,
-          description: description || null
-        });
-        Toast.show('Novedad actualizada con éxito', 'success');
-      } else {
-        await API.post('/api/leaves', {
-          employee_id: parseInt(employee_id),
-          leave_type,
-          start_date,
-          end_date,
-          description: description || null
-        });
-        Toast.show('Novedad registrada con éxito', 'success');
-      }
+      if (leaveId) await API.put(`/api/leaves/${leaveId}`, body);
+      else await API.post('/api/leaves', { employee_id: parseInt(value('leaveEmpId')), ...body });
+      Toast.show('Novedad guardada', 'success');
       Modal.close();
-      this.loadTable();
+      if (document.getElementById('leavesTableBody')) this.loadTable();
     } catch (e) {
-      Toast.show(e.message || 'Error al guardar novedad', 'error');
+      Toast.show(e.message || 'No se pudo guardar la novedad', 'error');
     }
   },
 
-  deleteLeave(id, empName, leaveTypeText) {
-    Modal.confirm(
-      '¿Eliminar Novedad?',
-      `¿Estás seguro de que deseas eliminar la novedad de tipo <strong>${leaveTypeText}</strong> para <strong>${empName}</strong>? Esta acción recalculará la asistencia normal para ese periodo.`,
-      async () => {
-        try {
-          await API.delete(`/api/leaves/${id}`);
-          Toast.show('Novedad eliminada con éxito', 'success');
-          this.loadTable();
-        } catch (e) {
-          Toast.show(e.message || 'Error al eliminar novedad', 'error');
-        }
-      },
-      'danger'
-    );
-  },
-
-  showEmployeeLeaveSummary(employeeId, employeeName) {
-    const empLeaves = (this.leaves || []).filter(l => l.employee_id === employeeId);
-    
-    // Calcular estadísticas
-    const currentYear = new Date().getFullYear();
-    let vacationDays = 0;
-    let medicalDays = 0;
-    let otherDays = 0;
-    
-    empLeaves.forEach(l => {
-      const start = new Date(l.start_date + 'T00:00:00');
-      const end = new Date(l.end_date + 'T00:00:00');
-      const days = Math.ceil(Math.abs(end - start) / (1000 * 60 * 60 * 24)) + 1;
-      
-      const year = start.getFullYear();
-      if (year === currentYear) {
-        if (l.leave_type === 'vacation') vacationDays += days;
-        else if (l.leave_type === 'medical') medicalDays += days;
-        else otherDays += days;
+  deleteLeave(id) {
+    const l = this.leaves.find(x => x.id === id);
+    const type = this.types[l.leave_type]?.[0] || l.leave_type;
+    Modal.confirm('¿Eliminar novedad?', `<strong>${UI.esc(type)}</strong> de <strong>${UI.esc(l.employee?.full_name || l.employee_id)}</strong> (${this.period(l)}). Esos días volverán a contar como días normales.`, async () => {
+      try {
+        await API.delete(`/api/leaves/${id}`);
+        Toast.show('Novedad eliminada', 'success');
+        this.loadTable();
+      } catch (e) {
+        Toast.show(e.message || 'No se pudo eliminar la novedad', 'error');
       }
     });
-    
-    // Ordenar de forma descendente por fecha de inicio
-    const sortedLeaves = [...empLeaves].sort((a, b) => new Date(b.start_date) - new Date(a.start_date));
-    
-    const typeLabels = {
-      vacation: "Vacaciones",
-      medical: "Incapacidad Médica",
-      paid_leave: "Licencia Remunerada",
-      unpaid_leave: "Licencia No Remunerada",
-      suspension: "Suspensión"
-    };
+  },
 
-    let historyRowsHtml = '';
-    if (sortedLeaves.length === 0) {
-      historyRowsHtml = `<tr><td colspan="4" style="text-align:center;color:var(--text-3);padding:16px;">Sin historial de novedades</td></tr>`;
-    } else {
-      historyRowsHtml = sortedLeaves.map(l => {
-        const start = new Date(l.start_date + 'T00:00:00');
-        const end = new Date(l.end_date + 'T00:00:00');
-        const days = Math.ceil(Math.abs(end - start) / (1000 * 60 * 60 * 24)) + 1;
-        return `
-          <tr>
-            <td style="font-weight:600;color:var(--text-1);">${typeLabels[l.leave_type] || l.leave_type}</td>
-            <td>${l.start_date} al ${l.end_date}</td>
-            <td style="text-align:center;font-weight:600;color:var(--text-1);">${days} ${days === 1 ? 'día' : 'días'}</td>
-            <td style="color:var(--text-2);font-size:0.8rem;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${l.description || ''}">${l.description || '-'}</td>
-          </tr>
-        `;
-      }).join('');
+  async showEmployeeLeaveSummary(employeeId, employeeName) {
+    try {
+      // Historial completo: no depende de los filtros de la lista
+      const leaves = (await API.get(`/api/leaves?employee_id=${employeeId}`) || []).filter(l => l.employee_id === employeeId);
+      const year = new Date().getFullYear();
+      const total = test => leaves.filter(test).reduce((sum, l) => sum + this.daysInYear(l, year), 0);
+      const stat = (label, n) => `<div class="stat"><span class="stat-label">${label}</span><span class="stat-value">${n}</span><span class="stat-sub">${n === 1 ? 'día' : 'días'} en ${year}</span></div>`;
+
+      Modal.open(employeeName, `
+        <div class="stat-grid compact">
+          ${stat('Vacaciones', total(l => l.leave_type === 'vacation'))}
+          ${stat('Incapacidades', total(l => l.leave_type === 'medical'))}
+          ${stat('Otras', total(l => !['vacation', 'medical'].includes(l.leave_type)))}
+        </div>
+        ${UI.table([
+          ['Tipo', l => this.typeBadge(l.leave_type)],
+          ['Fechas', l => this.period(l), 'cell-date'],
+          ['Duración', l => this.daysText(this.days(l)), 'num'],
+          ['Observaciones', l => l.description ? UI.esc(l.description) : '—', 'cell-muted'],
+        ], leaves)}`, '<button class="btn btn-secondary" onclick="Modal.close()">Cerrar</button>');
+      document.getElementById('modalBox').style.maxWidth = '720px';
+    } catch (e) {
+      Toast.show('No se pudo cargar el historial', 'error');
     }
-
-    const modalBody = `
-      <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px;">
-        <div style="background:var(--surface-2); padding: 12px; border-radius: 8px; border: 1px solid var(--border); text-align:center;">
-          <div style="font-size:0.75rem; color:var(--text-3); font-weight:600; text-transform:uppercase; margin-bottom:4px;">Vacaciones (${currentYear})</div>
-          <div style="font-size:1.4rem; font-weight:800; color:#0f766e;">${vacationDays} <span style="font-size:0.8rem; font-weight:500;">días</span></div>
-        </div>
-        <div style="background:var(--surface-2); padding: 12px; border-radius: 8px; border: 1px solid var(--border); text-align:center;">
-          <div style="font-size:0.75rem; color:var(--text-3); font-weight:600; text-transform:uppercase; margin-bottom:4px;">Incapacidades (${currentYear})</div>
-          <div style="font-size:1.4rem; font-weight:800; color:#7c3aed;">${medicalDays} <span style="font-size:0.8rem; font-weight:500;">días</span></div>
-        </div>
-        <div style="background:var(--surface-2); padding: 12px; border-radius: 8px; border: 1px solid var(--border); text-align:center;">
-          <div style="font-size:0.75rem; color:var(--text-3); font-weight:600; text-transform:uppercase; margin-bottom:4px;">Otras Licencias (${currentYear})</div>
-          <div style="font-size:1.4rem; font-weight:800; color:#2563eb;">${otherDays} <span style="font-size:0.8rem; font-weight:500;">días</span></div>
-        </div>
-      </div>
-      
-      <div style="font-weight:700; font-size:0.85rem; color:var(--text-1); margin-bottom:10px;">Historial de Novedades del Colaborador</div>
-      <div class="table-wrap" style="max-height: 250px; overflow-y:auto; border: 1px solid var(--border); border-radius:8px;">
-        <table style="font-size:0.82rem;width:100%;border-collapse:collapse;">
-          <thead>
-            <tr>
-              <th style="padding:10px;text-align:left;">Tipo</th>
-              <th style="padding:10px;text-align:left;">Periodo</th>
-              <th style="padding:10px;width: 80px; text-align:center;">Días</th>
-              <th style="padding:10px;text-align:left;">Detalle</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${historyRowsHtml}
-          </tbody>
-        </table>
-      </div>
-    `;
-
-    Modal.open(`Historial de Novedades: ${employeeName}`, modalBody, `<button class="btn btn-secondary" onclick="Modal.close()">Cerrar</button>`);
   },
-
-  filterModalEmployees(val) {
-    const query = val.toLowerCase();
-    document.querySelectorAll('.leave-emp-option').forEach(opt => {
-      if (opt.dataset.name.includes(query)) {
-        opt.style.display = 'block';
-      } else {
-        opt.style.display = 'none';
-      }
-    });
-    const dropdown = document.getElementById('leaveEmpDropdown');
-    if (dropdown) dropdown.style.display = 'block';
-  }
 };

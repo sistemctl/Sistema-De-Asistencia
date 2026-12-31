@@ -38,6 +38,14 @@ const API = {
     return r.json();
   },
 
+  async patch(path, body) {
+    this._cache = {}; // Invalidate cache on modification
+    const r = await fetch(path, { method: 'PATCH', headers: this.headers(), body: JSON.stringify(body) });
+    if (r.status === 401) { Auth.logout(); return null; }
+    if (!r.ok) throw new Error((await r.json()).detail || 'Error');
+    return r.json();
+  },
+
   async delete(path) {
     this._cache = {}; // Invalidate cache on modification
     const r = await fetch(path, { method: 'DELETE', headers: this.headers() });

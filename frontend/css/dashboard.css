@@ -26,8 +26,3 @@
   .dash-page .stat:first-child { grid-column: 1 / -1; }
 }
 
-/* ── Celdas de la matriz de horarios ── */
-.cell-work { background-color: rgba(var(--accent-rgb), .02) !important; }
-.cell-rest { background-color: var(--surface-2) !important; }
-.cell-leave { background-color: rgba(var(--purple-rgb), .05) !important; }
-.cell-holiday { background-color: rgba(var(--warning-rgb), .07) !important; }

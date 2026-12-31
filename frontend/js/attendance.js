@@ -268,8 +268,8 @@ const AttendancePage = {
         </dl>
         <div class="sheet-actions">
           <button class="btn btn-primary" onclick="Modal.close(); ReportsPage.openForEmployee(${emp.id})">Ver reporte detallado</button>
-          <button class="btn btn-secondary" onclick="Modal.close(); window.location.hash='#leaves'; setTimeout(() => { LeavesPage.openForm(); setTimeout(() => { const selectEmp = document.getElementById('leaveEmpId'); if (selectEmp) selectEmp.value = ${emp.id}; }, 200); }, 200);">Registrar novedad</button>
-          <button class="btn btn-secondary" onclick="Modal.close(); window.location.hash='#parameters'; setTimeout(() => { ParametersPage.switchTab('schedules'); setTimeout(() => { if (typeof SchedulesPage !== 'undefined') SchedulesPage.switchSubTab('matrix'); }, 150); }, 200);">Ver horario de la semana</button>
+          <button class="btn btn-secondary" onclick="LeavesPage.openForEmployee(${emp.id})">Registrar novedad</button>
+          <button class="btn btn-secondary" onclick="SchedulesPage.openForEmployee(${UI.arg(emp.full_name)})">Ver horario de la semana</button>
         </div>
       `, '<button class="btn btn-secondary" onclick="Modal.close()">Cerrar</button>');
     } catch(err) {
@@ -384,8 +384,7 @@ const AttendancePage = {
 
   async openManualPunchModal() {
     try {
-      const employees = await API.get('/api/employees?limit=5000') || [];
-      this._employeeOptionsData = employees;
+      const employees = await UI.allEmployees();
       
       const now = new Date();
       // format to YYYY-MM-DDTHH:MM
@@ -394,8 +393,7 @@ const AttendancePage = {
       Modal.open('Registrar marcación manual', `
         <div class="field">
           <label for="manPunchSearch">Empleado</label>
-          <input type="text" id="manPunchSearch" placeholder="Buscar por nombre o código" oninput="AttendancePage.filterEmployees(this.value)" autocomplete="off" style="margin-bottom:8px" />
-          <select id="manPunchEmpId" size="5" aria-label="Resultados">${this.employeeOptions(employees)}</select>
+          ${UI.picker('manPunchSearch', 'manPunchEmpId', employees)}
         </div>
         <div class="form-row">
           <div class="field">
@@ -442,7 +440,7 @@ const AttendancePage = {
     try {
       await API.post('/api/attendance/manual', {
         employee_id: parseInt(employeeId),
-        event_time: new Date(timeVal).toISOString(),
+        event_time: timeVal, // hora local: el servidor la compara con la del horario
         event_type: type
       });
 
@@ -452,23 +450,5 @@ const AttendancePage = {
     } catch (err) {
       Toast.show(err.message || "Error al guardar la marcación manual", "error");
     }
-  },
-
-  employeeOptions(employees) {
-    return employees.map(e => `<option value="${e.id}">${UI.esc(`${e.first_name} ${e.last_name} (${e.employee_code})`)}</option>`).join('');
-  },
-
-  filterEmployees(query) {
-    const q = query.toLowerCase();
-    const filtered = (this._employeeOptionsData || []).filter(e => 
-      (e.first_name || '').toLowerCase().includes(q) || 
-      (e.last_name || '').toLowerCase().includes(q) || 
-      (e.employee_code || '').toLowerCase().includes(q)
-    );
-    const select = document.getElementById('manPunchEmpId');
-    if (!select) return;
-    
-    select.innerHTML = this.employeeOptions(filtered);
-    if (filtered.length > 0) select.selectedIndex = 0;
   }
 };
