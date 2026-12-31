@@ -237,6 +237,19 @@ button.shift:hover { border-color: var(--accent); }
 .report-list ul { max-height: 220px; margin: 8px 0 0; padding-left: 18px; overflow: auto; }
 .send-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .report-card .progress + p { margin-top: 10px; }
+.door-grid { margin-bottom: 16px; }
+.door-grid .check-grid { max-height: 340px; overflow: auto; }
+.door-buttons { display: flex; gap: 8px; margin-top: 10px; }
+.door-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.door-chips .badge { padding-right: 4px; white-space: normal; }
+.door-chips button { width: 24px; height: 24px; margin-left: 2px; border: none; border-radius: 50%; background: none; color: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
+.door-chips button:hover { background: var(--surface-3); }
+.door-people h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.door-people > p { margin: 0 0 10px; font-size: .875rem; }
+.door-added strong { color: var(--success); }
+.door-removed strong { color: var(--danger); }
+.door-foot { margin-top: 12px; }
+.report-remove { margin-top: 10px; }
 .sheet-devices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .sync-progress { margin-bottom: 16px; }
 .sync-progress strong { display: block; margin-bottom: 10px; font-size: .875rem; font-weight: 600; }

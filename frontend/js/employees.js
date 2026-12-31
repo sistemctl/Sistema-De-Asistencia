@@ -76,7 +76,7 @@ const EmployeesPage = {
     const status = [{ id: 'true', name: 'Activos' }, { id: 'false', name: 'Inactivos' }];
     const kinds = [{ id: 'continuous', name: 'Continua' }, { id: 'split', name: 'Partida' }, { id: 'flexible', name: 'Flexible' }];
     const none = { id: 'none', name: 'Sin horario' };
-    for (const [id, items] of [['filterDept', this.depts], ['filterStatus', status], ['filterPosition', this.positions], ['filterSchedule', [none, ...this.schedules]], ['filterScheduleType', kinds]]) {
+    for (const [id, items] of [['filterDept', [{ id: 'none', name: 'Sin departamento' }, ...this.depts]], ['filterStatus', status], ['filterPosition', this.positions], ['filterSchedule', [none, ...this.schedules]], ['filterScheduleType', kinds]]) {
       const el = document.getElementById(id);
       el.insertAdjacentHTML('beforeend', UI.options(items, this[id]));
       el.addEventListener('change', () => { this[id] = el.value; this.page = 1; this.loadTable(); });
@@ -374,7 +374,7 @@ const EmployeesPage = {
   // ── Ficha ──────────────────────────────────────────────────────────────────
   async showProfile(id) {
     try {
-      const { employee: emp, stats, devices = [], recent_records: records = [] } = await API.get(`/api/employees/${id}/attendance-summary`);
+      const { employee: emp, stats, devices = [], doors = [], recent_records: records = [] } = await API.get(`/api/employees/${id}/attendance-summary`);
       const isAdmin = Auth.canManageEmployees();
       const item = this.items.find(e => e.id === id);
       const stat = (label, value, sub) => `<div class="stat"><span class="stat-label">${label}</span><span class="stat-value">${value}</span><span class="stat-sub">${sub}</span></div>`;
@@ -391,6 +391,9 @@ const EmployeesPage = {
           </div>
         </div>
         ${devices.length > 1 ? `<div class="sheet-devices">${devices.map(d => `<span class="badge badge-${d.synced ? 'green' : 'gray'}" ${d.error ? `title="${UI.esc(d.error)}"` : ''}>${UI.esc(d.name)}: ${d.synced ? 'al día' : 'pendiente'}</span>`).join('')}</div>` : ''}
+        ${doors.length ? `<h4 class="sheet-title">Puertas</h4><div class="sheet-devices">${doors.map(d => d.allowed
+          ? `<span class="badge badge-${d.synced ? 'green' : 'gray'}">${UI.esc(d.name)}: ${UI.esc(d.reason.toLowerCase())}${d.synced ? '' : ', falta enviar'}</span>`
+          : `<span class="badge badge-red">${UI.esc(d.name)}: sin permiso, pendiente de quitar</span>`).join('')}</div>` : ''}
         <h4 class="sheet-title">Últimos ${stats.total_days} días</h4>
         <div class="stat-grid compact">
           ${stat('Días asistidos', stats.days_present, `de ${stats.total_days}`)}
@@ -809,7 +812,7 @@ const EmployeesPage = {
     let emp = null;
     let readers = [];
     try { emp = await API.get(`/api/employees/${id}`); } catch (e) { /* el nombre es opcional */ }
-    try { readers = ((await API.get('/api/device/status')).devices || []).filter(d => d.is_active); } catch (e) { /* se usa el principal */ }
+    try { readers = ((await API.get('/api/device/status')).devices || []).filter(d => d.is_active && d.purpose !== 'access'); } catch (e) { /* se usa el principal */ }
     this._enrollEmpId = id;
     const fingers = ['Pulgar', 'Índice', 'Medio', 'Anular', 'Meñique'];
     const hand = (name, first) => `<optgroup label="${name}">${fingers.map((f, i) => `<option value="${first + i}" ${first + i === 2 ? 'selected' : ''}>${f}</option>`).join('')}</optgroup>`;

@@ -29,35 +29,45 @@ const DevicePage = {
       ${this.devices.map(d => {
         const [state, cls] = d.is_active === false ? ['En pausa', 'paused'] : d.is_online ? ['En línea', 'online'] : ['Sin conexión', 'offline'];
         return `<button type="button" class="device-card ${d.id === this.deviceId ? 'active' : ''}" aria-pressed="${d.id === this.deviceId}" onclick="DevicePage.selectDevice(${d.id})">
-          <strong>${this.name(d)}</strong><span class="cell-muted">${UI.esc(d.ip_address)}</span>
+          <strong>${this.name(d)}</strong><span class="cell-muted">${this.isDoor(d) ? 'Solo acceso' : 'Asistencia'} · ${UI.esc(d.ip_address)}</span>
           <span class="device-state ${cls}"><i></i>${state}</span></button>`;
       }).join('')}
-      ${Auth.isAdmin() ? '<button type="button" class="device-card device-add" onclick="DevicePage.openAdd()"><strong>+ Agregar equipo</strong><span class="cell-muted">Otro biométrico para marcar</span></button>' : ''}`;
+      ${Auth.isAdmin() ? '<button type="button" class="device-card device-add" onclick="DevicePage.openAdd()"><strong>+ Agregar equipo</strong><span class="cell-muted">Para marcar o para una puerta</span></button>' : ''}`;
   },
 
   selectDevice(id) {
     if (id === this.deviceId) return;
     this.deviceId = id;
     this.loadDevices();
+    this.paintTabs();
     this.switchTab(this.currentTab);
   },
 
-  async render(tab = 'device_status') {
-    const tabs = [['device_status', 'Estado y conexión'],
+  isDoor: d => d?.purpose === 'access',
+
+  tabs() {
+    return [['device_status', 'Estado y conexión'], ...(this.isDoor(this.current()) ? [['access_people', 'Quién entra']] : []),
       ...(Auth.isAdmin() ? [['remote_control', 'Control remoto'], ['device_settings', 'Verificación y voz']] : []),
       ['sync_history', 'Historial']];
+  },
+
+  paintTabs() {
+    document.getElementById('deviceTabs').innerHTML = this.tabs().map(([id, name]) => `<button class="tab-btn" data-tab="${id}" onclick="DevicePage.switchTab('${id}')">${name}</button>`).join('');
+  },
+
+  async render(tab = 'device_status') {
     document.getElementById('pageContent').innerHTML = `
       <div id="deviceList" class="device-list" role="group" aria-label="Biométricos"></div>
-      <div class="tabs-container">
-        ${tabs.map(([id, name]) => `<button class="tab-btn" data-tab="${id}" onclick="DevicePage.switchTab('${id}')">${name}</button>`).join('')}
-      </div>
+      <div class="tabs-container" id="deviceTabs"></div>
       <div id="deviceTabContent"></div>`;
     await this.loadDevices();
     if (!document.getElementById('deviceTabContent')) return;
-    await this.switchTab(tabs.some(([id]) => id === tab) ? tab : 'device_status');
+    this.paintTabs();
+    await this.switchTab(tab);
   },
 
   async switchTab(tab) {
+    if (!this.tabs().some(([id]) => id === tab)) tab = 'device_status';
     this.currentTab = tab;
     // Sincronizar el hash con la pestaña activa
     const targetHash = tab === 'device_status' ? '#device' : `#device/${tab}`;
@@ -73,6 +83,7 @@ const DevicePage = {
     const content = document.getElementById('deviceTabContent');
     if (!content) return;
     if (tab === 'remote_control') content.innerHTML = this.remoteHtml();
+    else if (tab === 'access_people') await DoorRules.render(content, this.current());
     else if (tab === 'device_settings') await this.renderSecurity(content);
     else if (tab === 'sync_history') await this.renderHistory(content);
     else await this.renderStatus(content);
@@ -80,12 +91,13 @@ const DevicePage = {
 
   // ── Estado y conexión ──────────────────────────────────────────────────────
   async renderStatus(content) {
-    const admin = Auth.isAdmin(), d = this.current(), paused = d?.is_active === false, several = this.devices.length > 1;
+    const admin = Auth.isAdmin(), d = this.current(), paused = d?.is_active === false, several = this.devices.length > 1, door = this.isDoor(d);
+    const canPause = door || this.devices.filter(x => !this.isDoor(x) && x.is_active !== false).length > 1;
     const results = '<div id="deviceReport"></div><div id="deviceSend"></div>';
     content.innerHTML = `
       ${paused ? this.setupHtml(d) + results : ''}
       <div class="list-head">
-        <p>${paused ? `<strong>${this.name(d)}</strong> está en pausa: no se descargan sus marcas.` : several ? `El sistema se conecta con <strong>${this.name(d)}</strong> y descarga las marcas nuevas.` : 'El sistema se conecta con el equipo y descarga las marcas nuevas.'}</p>
+        <p>${paused ? `<strong>${this.name(d)}</strong> está en pausa: no se descargan sus ${door ? 'accesos' : 'marcas'}.` : door ? `<strong>${this.name(d)}</strong> solo abre la puerta. Sus accesos se guardan aparte y no cuentan para la asistencia.` : several ? `El sistema se conecta con <strong>${this.name(d)}</strong> y descarga las marcas nuevas.` : 'El sistema se conecta con el equipo y descarga las marcas nuevas.'}</p>
         <div class="list-head-actions device-actions">
           <button class="btn btn-secondary" id="btnCheckConnection" onclick="DevicePage.checkConnection(this)">Verificar conexión</button>
           ${admin && !paused ? `
@@ -119,8 +131,8 @@ const DevicePage = {
         </form>
         ${paused ? '' : `<div class="rules rules-after">${UI.settingGroup('Personal en este equipo', '', [
           UI.settingRow('Revisar', 'Compara los usuarios del equipo con los empleados. No cambia nada.', '<button class="btn btn-secondary" onclick="DevicePage.review(this)">Revisar equipo</button>'),
-          UI.settingRow('Completar lo que falte', 'Envía solo los empleados, fotos y huellas que no tenga.', '<button class="btn btn-secondary" onclick="DevicePage.openSend()">Completar</button>'),
-          several ? UI.settingRow('Pausar este equipo', 'Deja de descargar sus marcas y de enviarle cambios. Puedes activarlo de nuevo.', '<button class="btn btn-secondary" onclick="DevicePage.pause()">Pausar</button>') : '',
+          UI.settingRow('Completar lo que falte', door ? 'Envía a los autorizados que falten y retira a quien no tenga permiso.' : 'Envía solo los empleados, fotos y huellas que no tenga.', '<button class="btn btn-secondary" onclick="DevicePage.openSend()">Completar</button>'),
+          canPause ? UI.settingRow('Pausar este equipo', door ? 'Deja de aplicar cambios de permisos. La puerta sigue abriendo a quienes ya están en ella.' : 'Deja de descargar sus marcas y de enviarle cambios. Puedes activarlo de nuevo.', '<button class="btn btn-secondary" onclick="DevicePage.pause()">Pausar</button>') : '',
         ])}</div>`}
         ${paused ? '' : results}` : ''}`;
     document.getElementById('deviceForm')?.addEventListener('submit', e => { e.preventDefault(); this.saveConfig(); });
@@ -140,7 +152,7 @@ const DevicePage = {
         <div class="stat-grid compact">
           ${stat('Estado', `<span class="${s.is_online ? 'state-on' : 'state-off'}">${s.is_online ? 'En línea' : 'Sin conexión'}</span>`, `Dirección ${UI.esc(s.ip_address)}`)}
           ${stat('Última sincronización', last ? last.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false }) : 'Nunca', lastDay || '')}
-          ${stat('Marcas descargadas', Number(s.total_events_synced || 0).toLocaleString('es-CO'), 'Desde que se instaló')}
+          ${stat(this.isDoor(s) ? 'Accesos descargados' : 'Marcas descargadas', Number(s.total_events_synced || 0).toLocaleString('es-CO'), 'Desde que se instaló')}
         </div>`;
       document.getElementById('deviceOfflineAlertContainer').innerHTML = s.is_online || s.is_active === false ? '' : `
         <div class="notice"><strong>El biométrico no responde.</strong> Revisa que esté encendido y conectado a la red. Las marcas quedan guardadas en el equipo y se descargan solas cuando vuelva.</div>`;
@@ -218,6 +230,10 @@ const DevicePage = {
     Modal.open('Agregar biométrico', `
       <form id="addDeviceForm">
         <p class="form-intro">Primero se prueba la conexión y se revisa el equipo. No se cambia nada en él y se agrega en pausa.</p>
+        <div class="choices" role="radiogroup" aria-label="Uso del equipo">
+          <label class="choice"><input type="radio" name="newPurpose" value="attendance" checked><span>Asistencia<small>Registra entradas y salidas. Guarda a todo el personal.</small></span></label>
+          <label class="choice"><input type="radio" name="newPurpose" value="access"><span>Solo acceso<small>Abre una puerta, como la de UCI. Guarda solo a quienes autorices y no cuenta para la asistencia.</small></span></label>
+        </div>
         <div class="field"><label for="newName">Nombre</label><input id="newName" required maxlength="80" autocomplete="off" placeholder="Por ejemplo, Entrada de urgencias"></div>
         <div class="form-row">
           <div class="field"><label for="newIp">Dirección IP</label><input id="newIp" required autocomplete="off" inputmode="decimal" placeholder="192.168.1.50" pattern="\\s*(\\d{1,3}\\.){3}\\d{1,3}\\s*" title="Cuatro números separados por puntos"></div>
@@ -234,10 +250,11 @@ const DevicePage = {
     const reset = () => { checked = false; button.textContent = 'Probar conexión'; report.innerHTML = ''; };
     // Si cambia la conexión hay que probarla de nuevo; el nombre no importa
     ['newIp', 'newPort', 'newUser', 'newPass'].forEach(id => document.getElementById(id).addEventListener('input', reset));
+    document.querySelectorAll('[name=newPurpose]').forEach(i => i.addEventListener('change', reset));
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const value = id => document.getElementById(id).value.trim();
-      const connection = { ip_address: value('newIp'), port: Number(value('newPort')), username: value('newUser'), password: document.getElementById('newPass').value };
+      const connection = { ip_address: value('newIp'), port: Number(value('newPort')), username: value('newUser'), password: document.getElementById('newPass').value, purpose: document.querySelector('[name=newPurpose]:checked').value };
       button.classList.add('btn-loading');
       try {
         if (!checked) {
@@ -251,6 +268,7 @@ const DevicePage = {
           Toast.show('Equipo agregado en pausa', 'success');
           this.deviceId = added.id;
           await this.loadDevices();
+          this.paintTabs();
           this.switchTab('device_status');
         }
       } catch (err) {
@@ -262,6 +280,13 @@ const DevicePage = {
   },
 
   setupHtml(d) {
+    if (this.isDoor(d)) return `<div class="rules device-setup">${UI.settingGroup(`Poner en marcha ${this.name(d)}`, 'Sigue este orden. En pausa no se descarga nada ni se aplican cambios solos.', [
+      UI.settingRow('1. Revisar', 'Muestra quién está guardado en el equipo y comprueba la hora. No cambia nada.', '<button class="btn btn-secondary" onclick="DevicePage.review(this)">Revisar equipo</button>'),
+      UI.settingRow('2. Elegir quién entra', 'Por departamento, con permisos y bloqueos por persona.', '<button class="btn btn-secondary" onclick="DevicePage.switchTab(\'access_people\')">Elegir</button>'),
+      UI.settingRow('3. Completar el personal', 'Prueba primero con una persona. Después envía al resto y retira a quien no tenga permiso.', '<button class="btn btn-secondary" onclick="DevicePage.openSend()">Completar</button>'),
+      UI.settingRow('4. Activar', 'Ajusta la hora, deja solo a los autorizados y empieza a guardar los accesos.', '<button class="btn btn-primary" onclick="DevicePage.activate()">Activar</button>'),
+      d.total_events_synced ? '' : '<div class="setup-remove"><button class="link-btn" onclick="DevicePage.remove()">Quitar este equipo</button></div>',
+    ])}</div>`;
     return `<div class="rules device-setup">${UI.settingGroup(`Poner en marcha ${this.name(d)}`, 'Sigue este orden. Puedes hacerlo en varios días: mientras esté en pausa no afecta al control de asistencia.', [
       UI.settingRow('1. Revisar', 'Compara sus usuarios con los empleados y comprueba la hora. No cambia nada.', '<button class="btn btn-secondary" onclick="DevicePage.review(this)">Revisar equipo</button>'),
       UI.settingRow('2. Completar el personal', 'Envía solo los empleados, fotos y huellas que le falten. Puedes probar antes con una persona.', '<button class="btn btn-secondary" onclick="DevicePage.openSend()">Completar</button>'),
@@ -270,8 +295,8 @@ const DevicePage = {
     ])}</div>`;
   },
 
-  reportHtml(r) {
-    const n = v => Number(v || 0).toLocaleString('es-CO');
+  reportHtml(r, saved = false) {
+    const n = v => Number(v || 0).toLocaleString('es-CO'), door = r.purpose === 'access';
     const item = (good, text) => `<li class="${good ? 'good' : 'warn'}">${good ? Icons.check() : '!'}<span>${text}</span></li>`;
     const list = (title, rows, text) => rows.length ? `<details class="report-list"><summary>${title}</summary><ul>${rows.slice(0, 200).map(x => `<li>${text(x)}</li>`).join('')}</ul></details>` : '';
     return `<div class="device-report">
@@ -279,13 +304,16 @@ const DevicePage = {
       <div class="cell-muted">${UI.esc(r.model || 'Modelo desconocido')}${r.firmware ? ` · versión ${UI.esc(r.firmware)}` : ''}${r.capacity ? ` · hasta ${n(r.capacity)} personas` : ''}</div>
       <ul>
         ${item(!r.conflicts.length, r.conflicts.length ? `${n(r.conflicts.length)} números del equipo son de otra persona. Hay que corregirlo en el equipo antes de activarlo.` : 'Ningún número está asignado a otra persona.')}
-        ${item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} empleados activos.` : `Tiene a los ${n(r.employees)} empleados activos.`)}
+        ${door ? `${r.employees ? item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} personas autorizadas.` : `Tiene a las ${n(r.employees)} personas autorizadas.`) : item(false, 'Todavía no has elegido quién entra.')}
+        ${r.extra ? item(false, `${n(r.extra)} empleados están en el equipo sin permiso. Se retiran al completar o activar.`) : ''}
+        ${r.unknown.length ? item(false, `${n(r.unknown.length)} usuarios no están en el sistema y pueden abrir la puerta.`) : ''}` : item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} empleados activos.` : `Tiene a los ${n(r.employees)} empleados activos.`)}
         ${r.missing_faces ? item(false, `${n(r.missing_faces)} empleados con foto en el sistema no tienen rostro en el equipo.`) : ''}
         ${item(r.clock_ok, r.clock_ok ? 'La hora es correcta.' : 'La hora o la zona horaria está mal. Se corrige al activarlo.')}
         ${item(true, `${n(r.users)} usuarios: ${n(r.faces)} con rostro y ${n(r.fingerprints)} con huella.`)}
       </ul>
       ${list(`Números de otra persona (${n(r.conflicts.length)})`, r.conflicts, c => `<code>${UI.esc(c.code)}</code> En el equipo: ${UI.esc(c.device_name)}. En el sistema: ${UI.esc(c.employee_name)}`)}
       ${list(`Usuarios que no están en el sistema (${n(r.unknown.length)})`, r.unknown, u => `<code>${UI.esc(u.code)}</code> ${UI.esc(u.name)}`)}
+      ${door && saved && r.unknown.length ? '<button class="btn btn-secondary btn-sm report-remove" onclick="DevicePage.removeUnknown()">Borrarlos del equipo</button>' : ''}
     </div>`;
   },
 
@@ -293,7 +321,9 @@ const DevicePage = {
     const box = document.getElementById('deviceReport');
     button.classList.add('btn-loading');
     try {
-      box.innerHTML = `<div class="card report-card">${this.reportHtml(await API.post(`/api/device/devices/${this.deviceId}/review`, {}))}</div>`;
+      const report = await API.post(`/api/device/devices/${this.deviceId}/review`, {});
+      this.unknown = report.unknown;
+      box.innerHTML = `<div class="card report-card">${this.reportHtml(report, true)}</div>`;
       box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     } catch (e) {
       box.innerHTML = `<div class="notice">${UI.esc(e.message)}</div>`;
@@ -302,15 +332,26 @@ const DevicePage = {
     }
   },
 
+  removeUnknown() {
+    const id = this.deviceId, codes = this.unknown.map(u => u.code);
+    this.deviceAction(`Borrar ${codes.length} ${codes.length === 1 ? 'usuario' : 'usuarios'} de ${this.name(this.current())}`,
+      `Dejarán de abrir la puerta: ${UI.esc(this.unknown.slice(0, 8).map(u => u.name || u.code).join(', '))}${codes.length > 8 ? '…' : ''}. No se pueden recuperar desde el sistema.`,
+      () => API.post(`/api/device/devices/${id}/remove-unknown`, { codes }), r => `${r.removed} usuarios borrados`, 'danger');
+  },
+
   async openSend() {
-    const d = this.current();
+    const d = this.current(), door = this.isDoor(d);
     let employees = [];
-    try { employees = (await API.get('/api/employees?limit=1000&is_active=true')) || []; } catch (e) { console.warn(e); }
+    try {
+      if (door) employees = (await API.get(`/api/device/devices/${d.id}/access`)).people.map(p => ({ id: p.id, first_name: p.name, last_name: '', employee_code: p.code }));
+      else employees = (await API.get('/api/employees?limit=1000&is_active=true')) || [];
+    } catch (e) { console.warn(e); }
+    if (door && !employees.length) { Toast.show('Primero elige quién entra', 'warning'); return this.switchTab('access_people'); }
     Modal.open(`Completar ${d.name || 'el equipo'}`, `
       <p class="form-intro">Se compara con el equipo y se envía solo lo que falte: empleados, tarjetas, fotos y huellas. Lo que ya tiene no se toca.</p>
       <div class="choices">
         <label class="choice"><input type="radio" name="sendWho" value="one" checked><span>Probar con una persona<small>Recomendado la primera vez.</small></span></label>
-        <label class="choice"><input type="radio" name="sendWho" value="all"><span>Todo el personal activo<small>Puede tardar varios minutos. Hazlo fuera de las horas de entrada y salida.</small></span></label>
+        <label class="choice"><input type="radio" name="sendWho" value="all"><span>${door ? `Las ${employees.length} personas autorizadas<small>También retira del equipo a quienes no tienen permiso.</small>` : 'Todo el personal activo<small>Puede tardar varios minutos. Hazlo fuera de las horas de entrada y salida.</small>'}</span></label>
       </div>
       <div id="sendPicker" class="field"><label for="sendSearch">Empleado</label>${UI.picker('sendSearch', 'sendEmployee', employees)}</div>`, `
       <button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
@@ -339,13 +380,14 @@ const DevicePage = {
     const box = document.getElementById('deviceSend');
     if (!box || id !== this.deviceId || !job || job.status === 'idle') return;
     const running = job.status === 'running', percent = job.total ? Math.round(job.done / job.total * 100) : 0;
-    const title = { running: job.step || 'Enviando…', done: job.total ? 'Envío terminado' : 'No faltaba nada por enviar', stopped: 'Envío detenido', error: 'El envío se interrumpió' }[job.status];
+    const title = { running: job.step || 'Enviando…', done: job.total || job.removed ? 'Envío terminado' : 'No faltaba nada por enviar', stopped: 'Envío detenido', error: 'El envío se interrumpió' }[job.status];
     box.innerHTML = `
       <div class="card report-card" aria-live="polite">
         <div class="send-head"><strong>${UI.esc(title)}</strong>${running ? '<button class="btn btn-secondary btn-sm" onclick="DevicePage.stopSend(this)">Detener</button>' : ''}</div>
         ${job.message ? `<div class="notice">${UI.esc(job.message)}</div>` : ''}
         ${running || job.total ? `<div class="progress ${running && !job.total ? 'busy' : ''}"><div ${job.total ? `style="width:${percent}%"` : ''}></div></div>` : ''}
         ${job.total ? `<p class="cell-muted">${job.done} de ${job.total} personas. Enviados: ${job.users} empleados, ${job.photos} fotos y ${job.fingerprints} huellas.</p>` : ''}
+        ${job.removed ? `<p class="cell-muted">Retirados del equipo por no tener permiso: ${job.removed}.</p>` : ''}
         ${job.failed ? `<details class="report-list" ${running ? '' : 'open'}><summary>No se pudo completar: ${job.failed}</summary><ul>${job.errors.slice(0, 200).map(x => `<li>${UI.esc(x)}</li>`).join('')}</ul></details>` : ''}
       </div>`;
     if (running) this.sendTimer = setTimeout(() => this.pollSend(), 1500);
@@ -363,6 +405,7 @@ const DevicePage = {
         const r = await action();
         Toast.show(typeof done === 'function' ? done(r) : done, 'success');
         await this.loadDevices();
+        this.paintTabs();
         this.switchTab('device_status');
         window.updateDeviceBadge?.();
       } catch (e) {
@@ -372,19 +415,19 @@ const DevicePage = {
   },
 
   activate() {
-    const id = this.deviceId;
-    this.deviceAction(`Activar ${this.name(this.current())}`, 'Se ajustará la hora del equipo y desde ahora sus marcas contarán para la asistencia.',
+    const id = this.deviceId, door = this.isDoor(this.current());
+    this.deviceAction(`Activar ${this.name(this.current())}`, this.isDoor(this.current()) ? 'Se ajustará la hora, se retirará a quien no tenga permiso y desde ahora la puerta abrirá solo a los autorizados.' : 'Se ajustará la hora del equipo y desde ahora sus marcas contarán para la asistencia.',
       () => API.post(`/api/device/devices/${id}/activate`, {}),
-      r => r?.missing ? `Equipo activado. Faltan ${r.missing} empleados: usa «Completar»` : 'Equipo activado');
+      r => r?.missing && !door ? `Equipo activado. Faltan ${r.missing} empleados: usa «Completar»` : 'Equipo activado');
   },
   pause() {
     const id = this.deviceId;
-    this.deviceAction(`Pausar ${this.name(this.current())}`, 'Sus marcas dejarán de descargarse. Quedan guardadas en el equipo y se traen al activarlo de nuevo.',
+    this.deviceAction(`Pausar ${this.name(this.current())}`, this.isDoor(this.current()) ? 'La puerta seguirá abriendo a quienes ya están en ella, aunque les quites el permiso, hasta que lo actives de nuevo.' : 'Sus marcas dejarán de descargarse. Quedan guardadas en el equipo y se traen al activarlo de nuevo.',
       () => API.post(`/api/device/devices/${id}/pause`, {}), 'Equipo en pausa');
   },
   remove() {
     const id = this.deviceId;
-    this.deviceAction(`Quitar ${this.name(this.current())}`, 'Se borra solo su conexión en el sistema. En el equipo no cambia nada.',
+    this.deviceAction(`Quitar ${this.name(this.current())}`, this.isDoor(this.current()) ? 'Se borra solo su conexión en el sistema. Quienes estén guardados en el equipo podrán seguir abriendo la puerta.' : 'Se borra solo su conexión en el sistema. En el equipo no cambia nada.',
       async () => { await API.delete(`/api/device/devices/${id}`); this.deviceId = null; }, 'Equipo quitado', 'danger');
   },
 

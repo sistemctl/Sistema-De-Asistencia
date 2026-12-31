@@ -72,6 +72,7 @@ const Auth = {
   canManageEmployees: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_employees,
   canManageSchedules: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_schedules,
   canExportReports: () => Auth.isAdmin() || !!Auth.user()?.perm_export_reports,
+  canViewAccess: () => Auth.canExportReports() || Auth.canManageDevice(),
   canManageAttendance: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_attendance,
   canSyncDevice: () => Auth.isAdmin() || !!Auth.user()?.perm_sync_device || !!Auth.user()?.perm_manage_device,
   canViewEmployees: () => Auth.isAdmin() || !!Auth.user()?.perm_view_employees || !!Auth.user()?.perm_manage_employees,

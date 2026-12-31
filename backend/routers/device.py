@@ -324,7 +324,7 @@ def save_access(device_id: int, data: AccessRules, db: Session = Depends(get_db)
     active = cfg.is_active is not False
     result = _access_result(db, cfg, rules)
     if active and not result["people"]:
-        raise HTTPException(status_code=409, detail="Nadie podría entrar. Elige al menos un área o una persona, o pausa el equipo.")
+        raise HTTPException(status_code=409, detail="Nadie podría entrar. Elige al menos un departamento o una persona, o pausa el equipo.")
 
     db.query(DeviceAccessDepartment).filter_by(device_id=cfg.id).delete()
     db.query(DeviceAccessPerson).filter_by(device_id=cfg.id).delete()
@@ -335,7 +335,7 @@ def save_access(device_id: int, data: AccessRules, db: Session = Depends(get_db)
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Un área o una persona ya no existe. Recarga la página.")
+        raise HTTPException(status_code=409, detail="Un departamento o una persona ya no existe. Recarga la página.")
 
     def names(found):
         return ", ".join(found) if found else "nadie"

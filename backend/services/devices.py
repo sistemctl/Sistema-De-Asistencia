@@ -324,7 +324,7 @@ def employee_doors(db: Session, emp: Employee) -> list[dict]:
         allowed = emp.id in allowed_ids(db, cfg, rules)
         if allowed or row:
             doors.append(dict(id=cfg.id, name=device_name(cfg), allowed=allowed, synced=bool(row and row.synced),
-                              reason="Permiso individual" if emp.id in rules["allowed_ids"] else "Por su área"))
+                              reason="Permiso individual" if emp.id in rules["allowed_ids"] else "Por su departamento"))
     return doors
 
 
@@ -334,7 +334,7 @@ def access_people(db: Session, cfg: DeviceConfig, rules: dict = None) -> list[di
     states = {r.employee_id: r for r in db.query(EmployeeDeviceSync).filter_by(device_id=cfg.id)}
     found = db.query(Employee).filter(Employee.id.in_(allowed_ids(db, cfg, rules))).order_by(Employee.first_name, Employee.last_name)
     return [dict(id=e.id, code=e.employee_code, name=e.full_name, department=e.department.name if e.department else None,
-                 reason="Permiso individual" if e.id in rules["allowed_ids"] else "Por su área",
+                 reason="Permiso individual" if e.id in rules["allowed_ids"] else "Por su departamento",
                  synced=bool(e.id in states and states[e.id].synced), error=states[e.id].last_error if e.id in states else None,
                  no_credential=not photo_file(e) and not e.card_number)
             for e in found]

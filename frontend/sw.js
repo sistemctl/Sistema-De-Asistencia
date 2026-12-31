@@ -1,13 +1,13 @@
-const CACHE_NAME = 'asistencia-pwa-v6';
+const CACHE_NAME = 'asistencia-pwa-v7';
 const ASSETS_TO_CACHE = [
   '/',
   '/app',
   '/manifest.json',
-  '/static/main.css?v=43',
+  '/static/main.css?v=45',
   '/favicon.svg',
   '/js/theme.js?v=2',
-  '/js/app.js?v=29',
-  '/js/auth.js?v=11'
+  '/js/app.js?v=31',
+  '/js/auth.js?v=12'
 ];
 
 self.addEventListener('install', (event) => {

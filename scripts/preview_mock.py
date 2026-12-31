@@ -126,14 +126,40 @@ def _details(kind):
     return base
 
 
-def _device(i, name, ip, active, synced=True):
-    return dict(id=i, name=name, ip_address=ip, port=80, username="demo", sync_interval_minutes=5, automatic_sync_enabled=True,
+def _device(i, name, ip, active, synced=True, purpose="attendance"):
+    return dict(purpose=purpose, id=i, name=name, ip_address=ip, port=80, username="demo", sync_interval_minutes=5, automatic_sync_enabled=True,
                 is_active=active, sync_from=None, is_online=True, last_check=NOW.isoformat(), last_successful_sync=NOW.isoformat() if synced else None,
                 total_events_synced=48210 if synced else 0, entry_tolerance_minutes=10, exit_tolerance_minutes=10)
 
 
 DEVICES = [_device(1, "Entrada principal", "192.0.2.10", True)]
 SEND = {}
+RULES, SENT = {}, {}
+
+
+def _allowed(rules):
+    return {e["id"] for e in EMPLOYEES if e["is_active"] and (e["department_id"] in rules["department_ids"] or e["id"] in rules["allowed_ids"])} - set(rules["blocked_ids"])
+
+
+def _access(device, rules=None):
+    saved = RULES.get(device["id"], dict(department_ids=[], allowed_ids=[], blocked_ids=[]))
+    rules, sent = {k: (rules or saved)[k] for k in saved}, SENT.get(device["id"], set())
+    before, after = _allowed(saved), _allowed(rules)
+    names = {e["id"]: e["full_name"] for e in EMPLOYEES}
+    people = [dict(id=e["id"], code=e["employee_code"], name=e["full_name"], department=e["department"]["name"], synced=e["id"] in sent, error=None,
+                   reason="Permiso individual" if e["id"] in rules["allowed_ids"] else "Por su departamento", no_credential=e["id"] % 7 == 0)
+              for e in EMPLOYEES if e["id"] in after]
+    return dict(rules, people=people, added=[names[i] for i in after - before], removed=[names[i] for i in before - after], to_withdraw=[names[i] for i in sent - after])
+
+
+def _accesses(q):
+    doors = [d for d in DEVICES if d["purpose"] == "access" and q.get("device_id") in (None, str(d["id"]))]
+    rows = [dict(id=n, event_time=(NOW - timedelta(minutes=37 * n)).isoformat(), auth_method=("face", "card", "fingerprint")[n % 3], employee_id=e["id"],
+                 code=e["employee_code"], name=e["full_name"], department=e["department"]["name"], door=doors[n % len(doors)]["name"])
+            for n in range(130) for e in [EMPLOYEES[n % len(EMPLOYEES)]] if doors]
+    rows = [r for r in rows if q.get("search", "").lower() in (r["name"] + r["code"]).lower()]
+    skip = int(q.get("skip", 0))
+    return dict(total=len(rows), items=rows[skip:skip + int(q.get("limit", 50))])
 
 
 def _send_state():
@@ -165,10 +191,16 @@ def get(path, q):
         return USERS[0]
     device = next((d for d in DEVICES if str(d["id"]) == q.get("device_id")), DEVICES[0])
     if path == "/api/device/status":
-        return dict(**{k: device[k] for k in ("id", "name", "is_active", "is_online", "ip_address", "last_check", "last_successful_sync", "total_events_synced")},
-                    is_mock_mode=False, devices=[{k: d[k] for k in ("id", "name", "is_active", "is_online")} for d in DEVICES])
+        return dict(**{k: device[k] for k in ("id", "name", "is_active", "is_online", "ip_address", "last_check", "last_successful_sync", "total_events_synced", "purpose")},
+                    is_mock_mode=False, devices=[{k: d[k] for k in ("id", "name", "is_active", "is_online", "purpose")} for d in DEVICES])
     if path == "/api/device/config":
         return device
+    if path == "/api/access":
+        return _accesses(q)
+    if path == "/api/access/doors":
+        return [dict(id=d["id"], name=d["name"]) for d in DEVICES if d["purpose"] == "access"]
+    if path.startswith("/api/device/devices/") and path.endswith("/access"):
+        return _access(next(d for d in DEVICES if str(d["id"]) == path.split("/")[4]))
     if path == "/api/device/devices":
         return DEVICES
     if path.startswith("/api/device/devices/") and path.endswith("/send"):
@@ -209,7 +241,8 @@ def get(path, q):
         if emp and path.endswith("/attendance-summary"):
             return dict(employee=dict(id=emp["id"], employee_code=emp["employee_code"], full_name=emp["full_name"], department=emp["department"]["name"],
                                       position=emp["position"]["name"], schedule=(emp["schedule"] or {}).get("name", "Sin horario"), photo_path=None, is_active=emp["is_active"]),
-                        devices=[dict(id=d["id"], name=d["name"], is_active=d["is_active"], synced=True, error=None) for d in DEVICES],
+                        devices=[dict(id=d["id"], name=d["name"], is_active=d["is_active"], synced=True, error=None) for d in DEVICES if d["purpose"] == "attendance"],
+                        doors=[dict(id=d["id"], name=d["name"], allowed=True, synced=True, reason="Por su departamento") for d in DEVICES if d["purpose"] == "access" and emp["id"] in _allowed(_access(d))],
                         period=dict(date_from=(TODAY - timedelta(days=29)).isoformat(), date_to=TODAY.isoformat()),
                         stats=dict(total_days=30, days_present=22, days_absent=8, days_late=3, attendance_rate=73.3, total_hours_worked=187.0, avg_hours_per_day=8.5),
                         recent_records=[dict(event_time=(NOW - timedelta(hours=6 * i)).isoformat(), event_type="exit" if i % 2 else "entry",
@@ -259,15 +292,28 @@ def write(method, path, body):
     data = json.loads(body) if body[:1] == b"{" else {}
     parts = path.split("/")
     if path.startswith("/api/device/devices/") and path.endswith(("/inspect", "/review")):
-        return REPORT
+        cfg = next((d for d in DEVICES if str(d["id"]) == parts[4]), data)
+        door = cfg.get("purpose") == "access"
+        return dict(REPORT, purpose=cfg.get("purpose"), extra=12 if door else 0, missing=0, employees=len(_access(cfg)["people"]) if door and "id" in cfg else 0 if door else 346)
+    if path.startswith("/api/device/devices/") and path.endswith("/access/preview"):
+        return _access(dict(id=int(parts[4])), data)
+    if path.startswith("/api/device/devices/") and path.endswith("/access"):
+        result = _access(dict(id=int(parts[4])), data)
+        RULES[int(parts[4])] = data
+        SENT[int(parts[4])] = {p["id"] for p in result["people"]}
+        return result
+    if path.endswith("/remove-unknown"):
+        return dict(ok=True, removed=len(data["codes"]))
     if path == "/api/device/devices":
-        DEVICES.append(_device(max(d["id"] for d in DEVICES) + 1, data["name"], data["ip_address"], False, synced=False))
+        DEVICES.append(_device(max(d["id"] for d in DEVICES) + 1, data["name"], data["ip_address"], False, synced=False, purpose=data.get("purpose", "attendance")))
         SEND.clear()
         return DEVICES[-1]
     if path.startswith("/api/device/devices/"):
         device = next(d for d in DEVICES if str(d["id"]) == parts[4])
         if method == "DELETE":
             DEVICES.remove(device)
+            RULES.pop(device["id"], None)
+            SENT.pop(device["id"], None)
         elif path.endswith("/stop"):
             SEND["stop"] = _send_state()["done"]
         elif path.endswith("/send"):

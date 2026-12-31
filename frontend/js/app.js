@@ -5,6 +5,7 @@ Auth.guard();  // Redirige a login si no hay token
 const PAGES = {
   dashboard:  { module: DashboardPage,  title: 'Dashboard',   sub: 'Resumen general' },
   attendance: { module: AttendancePage, title: 'Asistencia',  sub: 'Registros del dispositivo' },
+  access:     { module: AccessPage,     title: 'Accesos',     sub: 'Quién abrió cada puerta' },
   employees:  { module: EmployeesPage,  title: 'Empleados',   sub: 'Gestión de personal' },
   leaves:     { module: LeavesPage,     title: 'Novedades',   sub: 'Gestión de incapacidades, vacaciones y licencias' },
   parameters: { module: ParametersPage, title: 'Configuración General', sub: 'Configuración de departamentos, cargos y horarios' },
@@ -26,7 +27,7 @@ function navigate(page) {
   const user = Auth.user();
   // Volver a entrar con la página permitida: cambiar solo el nombre dejaba cargar la pantalla
   // original y las dos se peleaban por la dirección sin parar
-  if ((basePage === 'users' && !Auth.canManageUsers()) ||
+  if ((basePage === 'users' && !Auth.canManageUsers()) || (basePage === 'access' && !Auth.canViewAccess()) ||
       ((basePage === 'device' || basePage === 'system') && user?.role !== 'admin')) {
     return navigate('dashboard');
   }
@@ -249,6 +250,8 @@ window.applyThemeColors = applyThemeColors;
 async function updateDeviceBadge() {
   try {
     const s = await API.get('/api/device/status');
+    // «Accesos» solo aparece si hay una terminal de solo acceso
+    document.getElementById('nav-access').style.display = Auth.canViewAccess() && (s.devices || []).some(d => d.purpose === 'access') ? 'flex' : 'none';
     const badge = document.getElementById('deviceBadge');
     const text  = document.getElementById('deviceBadgeText');
     if (!badge || !text) return;

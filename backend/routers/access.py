@@ -80,7 +80,7 @@ def export_access(q=Depends(_filtered)):
     book = Workbook()
     sheet = book.active
     sheet.title = "Accesos"
-    sheet.append(["Fecha", "Hora", "Código", "Nombre", "Área", "Puerta", "Medio"])
+    sheet.append(["Fecha", "Hora", "Código", "Nombre", "Departamento", "Puerta", "Medio"])
     for cell in sheet[1]:
         cell.font = Font(bold=True)
     for found in q.order_by(AccessRecord.event_time.desc(), AccessRecord.id.desc()):
