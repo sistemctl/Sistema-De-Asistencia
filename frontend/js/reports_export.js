@@ -17,49 +17,16 @@ const ReportsExport = {
   },
 
   openColumnSelector(title, onConfirm) {
+    const columns = { period: 'Fecha', employee_code: 'Código', employee_name: 'Nombre', department: 'Departamento', schedule: 'Horario', punches: 'Marcaciones', status: 'Estado' };
     const html = `
-      <div style="padding: 10px 15px; text-align: left;">
-        <p style="font-weight: 600; font-size: 0.95rem; color: var(--text-1); margin-bottom: 16px; line-height: 1.4;">
-          Personaliza tu reporte seleccionando las columnas que deseas incluir:
-        </p>
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px;">
-          <label style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-2); cursor: pointer;">
-            <input type="checkbox" id="col_period" checked style="width: 18px; height: 18px; accent-color: var(--accent);" />
-            <span>📅 Fecha / Período</span>
-          </label>
-          <label style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-2); cursor: pointer;">
-            <input type="checkbox" id="col_employee_code" checked style="width: 18px; height: 18px; accent-color: var(--accent);" />
-            <span>🔑 Código de Empleado</span>
-          </label>
-          <label style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-2); cursor: pointer;">
-            <input type="checkbox" id="col_employee_name" checked style="width: 18px; height: 18px; accent-color: var(--accent);" />
-            <span>👤 Nombre Completo</span>
-          </label>
-          <label style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-2); cursor: pointer;">
-            <input type="checkbox" id="col_department" checked style="width: 18px; height: 18px; accent-color: var(--accent);" />
-            <span>🏢 Departamento</span>
-          </label>
-          <label style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-2); cursor: pointer;">
-            <input type="checkbox" id="col_schedule" checked style="width: 18px; height: 18px; accent-color: var(--accent);" />
-            <span>🕒 Horario Asignado</span>
-          </label>
-          <label style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-2); cursor: pointer;">
-            <input type="checkbox" id="col_punches" checked style="width: 18px; height: 18px; accent-color: var(--accent);" />
-            <span>📟 Marcaciones (Punches)</span>
-          </label>
-          <label style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-2); cursor: pointer;">
-            <input type="checkbox" id="col_status" checked style="width: 18px; height: 18px; accent-color: var(--accent);" />
-            <span>📊 Estado / Asistencia</span>
-          </label>
-        </div>
+      <p class="cell-muted" style="margin-bottom:12px">Elige las columnas que quieres incluir.</p>
+      <div class="check-grid">
+        ${Object.entries(columns).map(([key, label]) => `<label><input type="checkbox" id="col_${key}" checked /> ${label}</label>`).join('')}
       </div>
     `;
-
     const footer = `
-      <div style="display: flex; gap: 10px; width: 100%;">
-        <button class="btn btn-secondary" onclick="Modal.close()" style="flex: 1;">Cancelar</button>
-        <button class="btn btn-primary" id="btnConfirmExport" style="flex: 1; font-weight: 600;">Generar Reporte</button>
-      </div>
+      <button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
+      <button class="btn btn-primary" id="btnConfirmExport">Generar</button>
     `;
 
     Modal.open(title, html, footer);
@@ -96,15 +63,15 @@ const ReportsExport = {
     } else if (date_from) {
       datePart = `_desde_${date_from}`;
     } else {
-      datePart = `_${new Date().toISOString().split('T')[0]}`;
+      datePart = `_${UI.isoDate()}`;
     }
     return `${prefix}_${namePart}${datePart}.${extension}`;
   },
 
   exportReport(format) {
-    let title = 'Exportar PDF Imprimible';
-    if (format === 'excel') title = 'Exportar Excel Detallado';
-    if (format === 'csv') title = 'Exportar CSV Delimitado';
+    let title = 'Exportar PDF';
+    if (format === 'excel') title = 'Exportar Excel';
+    if (format === 'csv') title = 'Exportar CSV';
     
     this.openColumnSelector(title, (columns) => {
       this.executeExportReport(format, columns);
@@ -112,7 +79,7 @@ const ReportsExport = {
   },
 
   exportConsolidated() {
-    this.openColumnSelector('Exportar Consolidado Diario', (columns) => {
+    this.openColumnSelector('Exportar consolidado diario', (columns) => {
       this.executeExportConsolidated(columns);
     });
   },
@@ -143,9 +110,9 @@ const ReportsExport = {
 
     if (format === 'excel' || format === 'csv') {
       const isCsv = format === 'csv';
-      const toastMsg = isCsv ? 'Generando reporte CSV...' : 'Generando reporte EXCEL...';
-      const successMsg = isCsv ? 'Reporte CSV descargado con éxito' : 'Reporte EXCEL descargado con éxito';
-      const errorMsg = isCsv ? 'Error al generar reporte CSV' : 'Error al generar reporte EXCEL';
+      const toastMsg = isCsv ? 'Generando reporte CSV...' : 'Generando reporte de Excel...';
+      const successMsg = isCsv ? 'Reporte CSV descargado con éxito' : 'Reporte de Excel descargado con éxito';
+      const errorMsg = isCsv ? 'Error al generar reporte CSV' : 'Error al generar reporte de Excel';
       const ext = isCsv ? 'csv' : 'xlsx';
 
       Toast.show(toastMsg, 'info');
@@ -179,24 +146,13 @@ const ReportsExport = {
         const taskId = data.task_id;
         
         Modal.open(
-          'Generando Reporte PDF',
+          'Generando PDF',
           `
-          <div style="text-align: center; padding: 15px 10px;">
-            <p style="font-weight: 600; font-size: 1rem; color: #1e293b; margin-bottom: 8px;">
-              Generando reporte de asistencia con gráficos individuales...
-            </p>
-            <p style="color: #64748b; font-size: 0.85rem; margin-bottom: 20px;">
-              Esto puede demorar unos segundos. Por favor, no cierre esta ventana.
-            </p>
-            <div style="background-color: #f1f5f9; border-radius: 9999px; height: 10px; width: 100%; overflow: hidden; margin-bottom: 12px; border: 1px solid #e2e8f0;">
-              <div id="reportProgressBar" style="background-color: var(--accent, #1a5cff); height: 100%; width: 0%; transition: width 0.3s ease;"></div>
-            </div>
-            <div id="reportProgressPercent" style="font-weight: 700; font-size: 1.1rem; color: #1e293b;">0%</div>
-          </div>
+          <p>Puede tardar unos segundos. No cierres esta ventana.</p>
+          <div class="progress" style="margin:18px 0 8px"><div id="reportProgressBar"></div></div>
+          <div id="reportProgressPercent" class="cell-strong">0%</div>
           `,
-          `
-          <button class="btn btn-secondary" id="cancelReportBtn" style="width: 100%; background: #64748b; color: white; border: none; padding: 8px; border-radius: 6px; cursor: pointer;">Cancelar</button>
-          `
+          '<button class="btn btn-secondary" id="cancelReportBtn">Cancelar</button>'
         );
 
         const closeBtn = document.getElementById('modalClose');

@@ -55,6 +55,12 @@
   --purple:       #6b46c1;
   --purple-rgb:   107, 70, 193;
 
+  /* Gráficos: a tiempo, tarde, ausente y licencia. Validados para daltonismo en este orden */
+  --chart-ontime: #12946a;
+  --chart-late:   #d99a00;
+  --chart-absent: #c94a4a;
+  --chart-leave:  #7a5bd0;
+
   --radius:       10px;
   --radius-sm:    6px;
   --radius-inner: 8px;

@@ -2,431 +2,140 @@
 
 const ReportsPage = {
   currentTab: 'general',
-  doughnutChart: null,
-  lineChart: null,
   loadedTabs: { analytics: false, records: false },
+
+  // Abre los registros detallados de un empleado (desde su ficha)
+  openForEmployee(id) {
+    this.pendingEmployeeId = id;
+    window.location.hash = 'reports/records';
+  },
+
+  metric(type, label, id, sub, trend) {
+    return `<button type="button" class="stat" onclick="ReportsPage.showMetricDetails('${type}')" title="Ver el detalle">
+      <span class="stat-label">${label}</span>
+      <span class="stat-value"><span id="${id}">—</span></span>
+      <span class="stat-sub">${trend ? `<span id="${id}Trend" class="trend-badge"></span>` : ''}${sub}</span>
+    </button>`;
+  },
+
+  // Filtros de cada pestaña: prefix 'an' (analíticas) o 'rec' (registros)
+  filtersHtml(prefix, extra = '') {
+    const select = (name, all) => `<select id="${prefix}Filter${name}" class="form-control" aria-label="${all}" onchange="ReportsPage.onDropdownFilterChange('${prefix}')"><option value="">${all}</option></select>`;
+    const panel = `document.getElementById('${prefix}AdvancedFilters')`;
+    return `
+      <div class="filter-bar">
+        <div class="field wide">
+          <label for="${prefix}FilterEntityInput">Empleado</label>
+          <div class="searchable-select-wrapper ${prefix}-select-wrapper">
+            <input type="text" id="${prefix}FilterEntityInput" placeholder="Todos los empleados" autocomplete="off" />
+            <input type="hidden" id="${prefix}FilterEntity" value="" />
+            <div class="searchable-select-dropdown popover ${prefix}-dropdown" style="display: none"></div>
+          </div>
+        </div>
+        <div class="field wide">
+          <label for="${prefix}DateRange">Fechas</label>
+          <input type="text" id="${prefix}DateRange" placeholder="Elegir fechas" />
+        </div>
+        <div class="field">
+          <label for="${prefix}DatePresets">Período</label>
+          <select id="${prefix}DatePresets" onchange="ReportsPage.applyDatePreset('${prefix}', this.value)">
+            <option value="">Personalizado</option>
+            <option value="today">Hoy</option>
+            <option value="yesterday">Ayer</option>
+            <option value="last7">Últimos 7 días</option>
+            <option value="last30" selected>Últimos 30 días</option>
+            <option value="thisMonth">Este mes</option>
+            <option value="lastMonth">Mes pasado</option>
+          </select>
+        </div>
+        <div class="filter-actions">
+          <button class="btn btn-secondary" onclick="${panel}.style.display = ${panel}.style.display === 'none' ? 'flex' : 'none'">${Icons.filter()} Más filtros</button>
+          <div id="${prefix}AdvancedFilters" class="popover advanced-filters" style="display: none">
+            ${select('Department', 'Todos los departamentos')}
+            ${select('Position', 'Todos los cargos')}
+            ${select('Schedule', 'Todos los horarios')}
+          </div>
+          <button class="btn btn-secondary" onclick="ReportsPage.clearAllFilters('${prefix}')">Limpiar</button>
+          ${extra}
+        </div>
+      </div>`;
+  },
 
   async render() {
     const hash = window.location.hash;
     const isRecords = hash.includes('/records') || hash.includes('-records');
 
     document.getElementById('pageContent').innerHTML = `
-      <style>
-        /* Estilos para el Selector de Búsqueda Dinámica */
-        .searchable-select-item {
-          padding: 8px 12px;
-          font-size: 0.82rem;
-          color: var(--text-2);
-          cursor: pointer;
-          transition: background 0.15s, color 0.15s;
-        }
-        .searchable-select-item:hover {
-          background: var(--accent);
-          color: var(--bg-base) !important;
-        }
-        .searchable-select-dropdown::-webkit-scrollbar {
-          width: 6px;
-        }
-        .searchable-select-dropdown::-webkit-scrollbar-track {
-          background: transparent;
-        }
-        .searchable-select-dropdown::-webkit-scrollbar-thumb {
-          background: var(--border);
-          border-radius: 3px;
-        }
-        .export-menu-item {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          padding: 10px 16px;
-          color: var(--text-2);
-          font-size: 0.82rem;
-          text-decoration: none;
-          font-weight: 500;
-          transition: background 0.15s, color 0.15s;
-        }
-        .export-menu-item:hover {
-          background: var(--surface-2);
-          color: var(--accent) !important;
-        }
-        .reports-tab-btn {
-          padding: 12px 24px;
-          background: none;
-          border: none;
-          border-bottom: 3px solid transparent;
-          color: var(--text-3);
-          font-weight: 600;
-          cursor: pointer;
-          font-size: 0.92rem;
-          transition: all 0.2s;
-          display: flex;
-          align-items: center;
-          gap: 6px;
-        }
-        .reports-tab-btn:hover {
-          color: var(--text-1);
-        }
-        .reports-tab-btn.active {
-          border-bottom-color: var(--accent);
-          color: var(--accent);
-          font-weight: 700;
-        }
-
-        /* KPIs más compactos para la pestaña de Analíticas */
-        #repTabContentAnalytics .kpi-card {
-          padding: 16px 20px;
-        }
-        #repTabContentAnalytics .kpi-icon {
-          width: 36px;
-          height: 36px;
-          font-size: 16px;
-          margin-bottom: 10px;
-          border-radius: 8px;
-        }
-        #repTabContentAnalytics .kpi-icon svg {
-          width: 18px;
-          height: 18px;
-        }
-        #repTabContentAnalytics .kpi-value {
-          font-size: 1.65rem;
-        }
-        #repTabContentAnalytics .kpi-label {
-          font-size: 0.8rem;
-          margin-top: 6px;
-        }
-        #repTabContentAnalytics .kpi-sub {
-          font-size: 0.7rem;
-          margin-top: 2px;
-        }
-
-        /* Gráficos más compactos */
-        #repTabContentAnalytics .chart-container {
-          height: 200px !important;
-        }
-        #repTabContentAnalytics .card {
-          padding: 16px 20px;
-        }
-        .trend-badge {
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          padding: 2px 8px;
-          border-radius: 0;
-          font-size: 0.75rem;
-          font-weight: 600;
-          font-family: var(--font-mono);
-          text-transform: uppercase;
-          margin-left: 8px;
-        }
-        .trend-badge.trend-up {
-          background: rgba(0, 230, 118, 0.12);
-          color: #00c853;
-        }
-        .trend-badge.trend-down {
-          background: rgba(255, 61, 0, 0.12);
-          color: #d50000;
-        }
-        .trend-badge.trend-neutral {
-          background: var(--surface-3);
-          color: var(--text-3);
-        }
-      </style>
-
-      <!-- ── Navegación por Pestañas de Reportes ── -->
-      <div style="display: flex; justify-content: center; margin-bottom: 24px;">
-        <div class="segmented-control">
-          <button id="repTabBtnAnalytics" class="segmented-btn ${isRecords ? '' : 'active'}" onclick="ReportsPage.switchReportTab('analytics')">
-            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg>
-            Analíticas y Consulta
-          </button>
-          <button id="repTabBtnRecords" class="segmented-btn ${isRecords ? 'active' : ''}" onclick="ReportsPage.switchReportTab('records')">
-            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
-            Registros Detallados
-          </button>
-        </div>
+      <div class="tabs-container">
+        <button id="repTabBtnAnalytics" class="tab-btn ${isRecords ? '' : 'active'}" onclick="ReportsPage.switchReportTab('analytics')">Analíticas</button>
+        <button id="repTabBtnRecords" class="tab-btn ${isRecords ? 'active' : ''}" onclick="ReportsPage.switchReportTab('records')">Registros detallados</button>
       </div>
 
-      <!-- ── PESTAÑA 1: ANALÍTICAS Y FILTROS ── -->
+      <!-- ── ANALÍTICAS ── -->
       <div id="repTabContentAnalytics" style="${isRecords ? 'display: none;' : ''}">
-        <!-- ── TARJETA 1: FILTROS DE CONSULTA (ANALÍTICAS) ── -->
-        <div style="border: 1px solid var(--border); background: var(--bg-base); margin-bottom: 24px; overflow: visible; z-index: 10; padding: 24px;">
-          <div style="font-size: 0.95rem; font-weight: 700; color: var(--accent); margin-bottom: 16px; display: flex; align-items: center; gap: 8px;">
-            <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
-            Filtros de Búsqueda (Analíticas)
+        ${this.filtersHtml('an')}
+        <div id="repAnalyticsDashboard">
+          <div class="stat-grid report-section">
+            ${this.metric('punctuality', 'Puntualidad', 'anTasaAsistencia', 'entradas a tiempo', true)}
+            ${this.metric('lates', 'Tardanzas', 'anTotalTardanzas', 'entradas con retraso', true)}
+            ${this.metric('absences', 'Ausencias', 'anTasaAusencia', 'sin justificar', true)}
+            ${this.metric('early_exits', 'Salidas tempranas', 'anSalidasTempranas', 'antes de la hora', true)}
+            ${this.metric('hours_worked', 'Horas trabajadas', 'anHorasTrabajadas', 'en total', true)}
+            ${this.metric('critical_day', 'Día con más tardanzas', 'anDiaCritico', 'de la semana')}
           </div>
-          
-          <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; margin-bottom: 20px;">
-            <!-- Selector Dinámico de Empleado (Búsqueda Dinámica) -->
-            <div class="field" style="margin: 0; flex: 1; min-width: 250px;">
-              <label style="font-size: 0.75rem; font-weight: 600; color: var(--text-3); margin-bottom: 6px; display: block;">Filtrar por Empleado</label>
-              <div class="searchable-select-wrapper an-select-wrapper" style="position: relative; width: 100%;">
-                <input type="text" id="anFilterEntityInput" placeholder="🔍 Todos los empleados" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-1);" autocomplete="off" />
-                <input type="hidden" id="anFilterEntity" value="" />
-                <div class="searchable-select-dropdown an-dropdown" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0; max-height: 200px; overflow-y: auto; z-index: 1000; margin-top: 4px; box-shadow: 0 4px 12px rgba(0,0,0,0.08);">
-                  <!-- Se llena dinámicamente -->
+          <p class="field-hint report-section">La cifra en color debajo de cada indicador es el cambio frente al período anterior.</p>
+
+          <div class="report-charts">
+            <div class="card">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title">Cómo se repartió la asistencia</h3>
+                  <div class="panel-sub">Días-persona del período</div>
                 </div>
               </div>
+              <div id="anDistribution"><div class="skeleton sk-kpi"></div></div>
             </div>
-            
-            <!-- Selector de Rango de Fechas Único -->
-            <div class="field" style="margin: 0; flex: 1.5; min-width: 200px; max-width: 320px;">
-              <label style="font-size: 0.75rem; font-weight: 600; color: var(--text-3); margin-bottom: 6px; display: block;">Rango de Fechas</label>
-              <input type="text" id="anDateRange" placeholder="Seleccionar rango de fechas..." style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border-color: var(--border);" />
-            </div>
-
-            <!-- Selector Rápido de Presets -->
-            <div class="field" style="margin: 0; flex: 1; min-width: 150px; max-width: 180px;">
-              <label style="font-size: 0.75rem; font-weight: 600; color: var(--text-3); margin-bottom: 6px; display: block;">Rango Rápido</label>
-              <select id="anDatePresets" onchange="ReportsPage.applyDatePreset('an', this.value)" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-1);">
-                <option value="">Personalizado</option>
-                <option value="today">Hoy</option>
-                <option value="yesterday">Ayer</option>
-                <option value="last7">Últimos 7 días</option>
-                <option value="last30" selected>Últimos 30 días</option>
-                <option value="thisMonth">Este mes</option>
-                <option value="lastMonth">Mes pasado</option>
-              </select>
-            </div>
-
-            <!-- Botón Filtros Avanzados y Acciones -->
-            <div style="display: flex; gap: 10px; align-items: flex-end; position: relative;">
-              <button class="btn btn-secondary" onclick="document.getElementById('anAdvancedFilters').style.display = document.getElementById('anAdvancedFilters').style.display === 'none' ? 'flex' : 'none';" style="padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 600; font-size: 0.82rem;">
-                <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
-                Filtros
-              </button>
-              
-              <div id="anAdvancedFilters" style="display:none; position:absolute; top:45px; left:0; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius); padding:16px; box-shadow:0 10px 25px rgba(0,0,0,0.1); z-index:100; min-width:240px; flex-direction:column; gap:12px;">
-                <h4 style="margin: 0; font-size: 0.75rem; text-transform: uppercase; color: var(--text-3); letter-spacing: 0.05em; font-weight: 700;">Filtros Adicionales</h4>
-                <select id="anFilterDepartment" onchange="ReportsPage.onDropdownFilterChange('an')" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border-color: var(--border);">
-                  <option value="">Todos los departamentos</option>
-                </select>
-                <select id="anFilterPosition" onchange="ReportsPage.onDropdownFilterChange('an')" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border-color: var(--border);">
-                  <option value="">Todos los cargos</option>
-                </select>
-                <select id="anFilterSchedule" onchange="ReportsPage.onDropdownFilterChange('an')" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border-color: var(--border);">
-                  <option value="">Todos los horarios</option>
-                </select>
+            <div class="card">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title">Entradas por día</h3>
+                  <div class="panel-sub">Toca un día para ver sus tardanzas</div>
+                </div>
+                <button class="btn btn-secondary btn-sm" onclick="ReportsAnalytics.openTrendFullscreen()">Ampliar</button>
               </div>
-
-              <button class="btn btn-secondary" onclick="ReportsPage.clearAllFilters('an')" style="padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 600; font-size: 0.82rem;">
-                Limpiar
-              </button>
-              <button class="btn btn-primary" onclick="ReportsPage.onFilterChange('an')" style="padding: 8px 20px; border-radius: var(--radius-sm); font-weight: 600; font-size: 0.82rem;">
-                Aplicar
-              </button>
+              <div class="chart-container"><canvas id="anLineChart" role="img" aria-label="Entradas a tiempo y tarde por día"></canvas></div>
             </div>
-          </div>
-
-        <div id="repAnalyticsDashboard">
-          <!-- ── TARJETAS DE KPI CORPORATE PRECISION ── -->
-          <div style="margin-bottom: 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border);">
-            <div class="corp-card" style="cursor: pointer; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center;" onclick="ReportsPage.showMetricDetails('punctuality')">
-              <span class="corp-label-caps" style="margin-bottom: 8px; display: block;">Puntualidad General</span>
-              <div style="display: flex; align-items: baseline; justify-content: center;">
-                <span class="corp-display-lg" id="anTasaAsistencia">-</span>
-                <span id="anTasaAsistenciaTrend" class="trend-badge">-</span>
-              </div>
-              <span class="corp-body-sm" style="margin-top: 8px; display: block; color: var(--text-3);">Entradas sin tardanza</span>
-            </div>
-            
-            <div class="corp-card" style="cursor: pointer; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center;" onclick="ReportsPage.showMetricDetails('lates')">
-              <span class="corp-label-caps" style="margin-bottom: 8px; display: block;">Total Tardanzas</span>
-              <div style="display: flex; align-items: baseline; justify-content: center;">
-                <span class="corp-display-lg" id="anTotalTardanzas" style="color: var(--warning);">-</span>
-                <span id="anTotalTardanzasTrend" class="trend-badge">-</span>
-              </div>
-              <span class="corp-body-sm" style="margin-top: 8px; display: block; color: var(--text-3);">Registros con retraso</span>
-            </div>
-
-            <div class="corp-card" style="cursor: pointer; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center;" onclick="ReportsPage.showMetricDetails('critical_day')">
-              <span class="corp-label-caps" style="margin-bottom: 8px; display: block;">Día Crítico</span>
-              <span class="corp-display-lg" id="anDiaCritico" style="color: var(--accent);">-</span>
-              <span class="corp-body-sm" style="margin-top: 8px; display: block; color: var(--text-3);">Día con más tardanzas</span>
-            </div>
-
-            <div class="corp-card" style="cursor: pointer; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center;" onclick="ReportsPage.showMetricDetails('absences')">
-              <span class="corp-label-caps" style="margin-bottom: 8px; display: block;">Tasa de Ausencia</span>
-              <div style="display: flex; align-items: baseline; justify-content: center;">
-                <span class="corp-display-lg" id="anTasaAusencia" style="color: var(--danger);">-</span>
-                <span id="anTasaAusenciaTrend" class="trend-badge">-</span>
-              </div>
-              <span class="corp-body-sm" style="margin-top: 8px; display: block; color: var(--text-3);">Inasistencias injustificadas</span>
-            </div>
-
-            <div class="corp-card" style="cursor: pointer; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center;" onclick="ReportsPage.showMetricDetails('hours_worked')">
-              <span class="corp-label-caps" style="margin-bottom: 8px; display: block;">Horas Trabajadas</span>
-              <div style="display: flex; align-items: baseline; justify-content: center;">
-                <span class="corp-display-lg" id="anHorasTrabajadas" style="color: var(--success);">-</span>
-                <span id="anHorasTrabajadasTrend" class="trend-badge">-</span>
-              </div>
-              <span class="corp-body-sm" style="margin-top: 8px; display: block; color: var(--text-3);">Tiempo total laborado</span>
-            </div>
-
-            <div class="corp-card" style="cursor: pointer; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center;" onclick="ReportsPage.showMetricDetails('early_exits')">
-              <span class="corp-label-caps" style="margin-bottom: 8px; display: block;">Salidas Tempranas</span>
-              <div style="display: flex; align-items: baseline; justify-content: center;">
-                <span class="corp-display-lg" id="anSalidasTempranas" style="color: var(--warning);">-</span>
-                <span id="anSalidasTempranasTrend" class="trend-badge">-</span>
-              </div>
-              <span class="corp-body-sm" style="margin-top: 8px; display: block; color: var(--text-3);">Salidas antes de hora</span>
-            </div>
-          </div>
-
-          <!-- ── GRÁFICOS ANALÍTICOS SINCRONIZADOS ── -->
-          <div style="margin-bottom: 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border);">
-            <div class="corp-card" style="margin:0;">
-              <div style="margin-bottom: 24px; border-bottom: 1px solid var(--border); padding-bottom: 12px;">
-                <span class="corp-label-caps" style="display: block; color: var(--text-2);">Distribución del Estado de Asistencia</span>
-                <span class="corp-body-sm" style="color: var(--text-3); font-family: var(--font-mono); text-transform: uppercase;">Resumen porcentual del comportamiento</span>
-              </div>
-              <div class="chart-container" style="height:250px;"><canvas id="anDoughnutChart"></canvas></div>
-            </div>
-            
-            <div class="corp-card" style="margin:0;">
-              <div style="margin-bottom: 24px; border-bottom: 1px solid var(--border); padding-bottom: 12px;">
-                <span class="corp-label-caps" style="display: block; color: var(--text-2);">Tendencia de Asistencia Diaria</span>
-                <span class="corp-body-sm" style="color: var(--text-3); font-family: var(--font-mono); text-transform: uppercase;">Evolución de puntualidad y retrasos</span>
-              </div>
-              <div class="chart-container" style="height:250px;"><canvas id="anLineChart"></canvas></div>
-            </div>
-          </div>
           </div>
         </div>
-
-        <!-- ── TABLA COMPARATIVA DE ANALÍTICAS ── -->
-        <div id="repAnalyticsTableContainer" style="display:none; margin-bottom: 24px;"></div>
+        <div id="repAnalyticsTableContainer" style="display:none"></div>
       </div>
 
-      <!-- ── PESTAÑA 2: REGISTROS DETALLADOS ── -->
+      <!-- ── REGISTROS DETALLADOS ── -->
       <div id="repTabContentRecords" style="${isRecords ? '' : 'display: none;'}">
-        <!-- ── UNIFICACIÓN: FILTROS Y TABLA EN UN SOLO CUADRO ── -->
-        <div style="border: 1px solid var(--border); background: var(--bg-base); padding: 24px; overflow: visible; z-index: 10;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
-            <div>
-              <div style="font-size: 1.05rem; font-weight: 700; color: var(--accent); display: flex; align-items: center; gap: 8px;">
-                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
-                Reporte Detallado de Asistencia
-              </div>
-              <div style="font-size: 0.75rem; color: var(--text-3); font-weight: 600; margin-top: 2px;">
-                Configure el rango de fechas, filtre colaboradores y exporte el reporte en Excel, PDF o CSV
-              </div>
+        <select id="recGranularity" style="display: none;"><option value="daily" selected></option></select>
+        ${this.filtersHtml('rec', `
+          <div style="position: relative" id="repExportDropdownContainer">
+            <button class="btn btn-primary" onclick="ReportsPage.toggleExportMenu(event)" aria-haspopup="true">${Icons.download()} Exportar ${Icons.chevronDown()}</button>
+            <div id="repExportMenu" class="popover right" style="display: none">
+              ${[["exportReport('excel')", 'Excel', 'Una fila por día y empleado'], ["exportReport('pdf')", 'PDF', 'Listo para imprimir'], ["exportReport('csv')", 'CSV', 'Para importar en otro programa'], ['exportConsolidated()', 'Consolidado diario', 'Resumen por día en Excel']]
+                .map(([fn, name, hint]) => `<button type="button" class="popover-item" onclick="ReportsPage.${fn}; ReportsPage.closeExportMenu()">${name}<small>${hint}</small></button>`).join('')}
             </div>
-            
-            <!-- Dropdown Desplegable Premium de Exportación -->
-            <div style="position: relative;" id="repExportDropdownContainer">
-              <button class="btn btn-primary" onclick="ReportsPage.toggleExportMenu(event)" style="display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 600; font-size: 0.82rem;">
-                <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                Exportar Reporte
-                <svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 2px;"><polyline points="6 9 12 15 18 9"></polyline></svg>
-              </button>
-              <div id="repExportMenu" style="display: none; position: absolute; right: 0; top: 100%; margin-top: 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0; width: 220px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); z-index: 100; overflow: hidden; animation: slideDown 0.2s ease;">
-                <a href="#" onclick="ReportsPage.exportReport('excel'); ReportsPage.closeExportMenu(); return false;" class="export-menu-item">
-                  <span style="font-size: 1.1rem; width: 20px;">📊</span> Excel Detallado
-                </a>
-                <a href="#" onclick="ReportsPage.exportReport('pdf'); ReportsPage.closeExportMenu(); return false;" class="export-menu-item" style="border-top: 1px solid var(--border);">
-                  <span style="font-size: 1.1rem; width: 20px;">📄</span> PDF Imprimible
-                </a>
-                <a href="#" onclick="ReportsPage.exportReport('csv'); ReportsPage.closeExportMenu(); return false;" class="export-menu-item" style="border-top: 1px solid var(--border);">
-                  <span style="font-size: 1.1rem; width: 20px;">📝</span> CSV Delimitado
-                </a>
-                <a href="#" onclick="ReportsPage.exportConsolidated(); ReportsPage.closeExportMenu(); return false;" class="export-menu-item" style="border-top: 1px solid var(--border);">
-                  <span style="font-size: 1.1rem; width: 20px;">📅</span> Consolidado Diario
-                </a>
-              </div>
-            </div>
-          </div>
-          
-          <select id="recGranularity" style="display: none;"><option value="daily" selected></option></select>
-
-          <div style="display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 20px;">
-            <!-- Selector Dinámico de Empleado -->
-            <div class="field" style="margin: 0; flex: 1; min-width: 250px;">
-              <label style="font-size: 0.75rem; font-weight: 600; color: var(--text-3); margin-bottom: 6px; display: block;">Filtrar por Empleado</label>
-              <div class="searchable-select-wrapper rec-select-wrapper" style="position: relative; width: 100%;">
-                <input type="text" id="recFilterEntityInput" placeholder="🔍 Todos los empleados" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-1);" autocomplete="off" />
-                <input type="hidden" id="recFilterEntity" value="" />
-                <div class="searchable-select-dropdown rec-dropdown" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0; max-height: 200px; overflow-y: auto; z-index: 1000; margin-top: 4px; box-shadow: 0 4px 12px rgba(0,0,0,0.08);">
-                  <!-- Se llena dinámicamente -->
-                </div>
-              </div>
-            </div>
-            
-            <!-- Selector de Rango de Fechas Único -->
-            <div class="field" style="margin: 0; flex: 1.5; min-width: 200px; max-width: 320px;">
-              <label style="font-size: 0.75rem; font-weight: 600; color: var(--text-3); margin-bottom: 6px; display: block;">Rango de Fechas</label>
-              <input type="text" id="recDateRange" placeholder="Seleccionar rango de fechas..." style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border-color: var(--border);" />
-            </div>
-
-            <!-- Selector Rápido de Presets -->
-            <div class="field" style="margin: 0; flex: 1; min-width: 150px; max-width: 180px;">
-              <label style="font-size: 0.75rem; font-weight: 600; color: var(--text-3); margin-bottom: 6px; display: block;">Rango Rápido</label>
-              <select id="recDatePresets" onchange="ReportsPage.applyDatePreset('rec', this.value)" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-1);">
-                <option value="">Personalizado</option>
-                <option value="today">Hoy</option>
-                <option value="yesterday">Ayer</option>
-                <option value="last7">Últimos 7 días</option>
-                <option value="last30" selected>Últimos 30 días</option>
-                <option value="thisMonth">Este mes</option>
-                <option value="lastMonth">Mes pasado</option>
-              </select>
-            </div>
-
-            <!-- Botones alineados en la misma fila con Filtros -->
-            <div style="display: flex; gap: 10px; position: relative;">
-              <button class="btn btn-secondary" onclick="document.getElementById('recAdvancedFilters').style.display = document.getElementById('recAdvancedFilters').style.display === 'none' ? 'flex' : 'none';" style="padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 600; font-size: 0.82rem;">
-                <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
-                Filtros
-              </button>
-              
-              <div id="recAdvancedFilters" style="display:none; position:absolute; top:45px; left:0; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius); padding:16px; box-shadow:0 10px 25px rgba(0,0,0,0.1); z-index:100; min-width:240px; flex-direction:column; gap:12px;">
-                <h4 style="margin: 0; font-size: 0.75rem; text-transform: uppercase; color: var(--text-3); letter-spacing: 0.05em; font-weight: 700;">Filtros Adicionales</h4>
-                <select id="recFilterDepartment" onchange="ReportsPage.onDropdownFilterChange('rec')" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border-color: var(--border);">
-                  <option value="">Todos los departamentos</option>
-                </select>
-                <select id="recFilterPosition" onchange="ReportsPage.onDropdownFilterChange('rec')" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border-color: var(--border);">
-                  <option value="">Todos los cargos</option>
-                </select>
-                <select id="recFilterSchedule" onchange="ReportsPage.onDropdownFilterChange('rec')" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.82rem; background: var(--surface-2); border-color: var(--border);">
-                  <option value="">Todos los horarios</option>
-                </select>
-              </div>
-
-              <button class="btn btn-secondary" onclick="ReportsPage.clearAllFilters('rec')" style="padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 600; font-size: 0.82rem;">
-                Limpiar
-              </button>
-              <button class="btn btn-primary" onclick="ReportsPage.onFilterChange('rec')" style="padding: 8px 20px; border-radius: var(--radius-sm); font-weight: 600; font-size: 0.82rem;">
-                Filtrar
-              </button>
-            </div>
-          </div>
-
-          <hr style="border: 0; border-top: 1px solid var(--border); margin: 20px 0;" />
-
-          <div class="table-wrap" style="border:none;">
-            <table class="corp-zebra-table">
-              <thead id="repTableHead">
-                <!-- Generado dinámicamente -->
-              </thead>
-              <tbody id="repTableBody">
-                <tr>
-                  <td colspan="10" style="text-align:center; color:var(--text-3); padding: 40px 20px;">
-                    <div class="spinner" style="margin: 0 auto 12px;"></div>
-                    Cargando reporte estructurado...
-                  </td>
-                </tr>
-              </tbody>
+          </div>`)}
+        <div class="table-card">
+          <div class="table-wrap">
+            <table>
+              <thead id="repTableHead"></thead>
+              <tbody id="repTableBody">${UI.skeletonRows(8, 10)}</tbody>
             </table>
           </div>
-          
-          <div class="pagination" id="repPagination" style="margin-top:16px;"></div>
+          <div class="pagination" id="repPagination"></div>
         </div>
       </div>
     `;
 
     // Fechas por defecto (últimos 30 días)
-    const today = new Date();
-    const thirtyDaysAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    const todayStr = today.toISOString().split('T')[0];
+    const thirtyDaysAgo = UI.daysAgo(29);
+    const todayStr = UI.isoDate();
 
     // Inicializar los selectores de fechas independientes
     flatpickr("#anDateRange", { 
@@ -438,6 +147,7 @@ const ReportsPage = {
       altFormat: "d M Y", 
       defaultDate: [thirtyDaysAgo, todayStr],
       onClose: () => {
+        document.getElementById('anDatePresets').value = '';
         ReportsPage.onFilterChange('an');
       }
     });
@@ -451,6 +161,7 @@ const ReportsPage = {
       altFormat: "d M Y", 
       defaultDate: [thirtyDaysAgo, todayStr],
       onClose: () => {
+        document.getElementById('recDatePresets').value = '';
         ReportsPage.onFilterChange('rec');
       }
     });
@@ -530,6 +241,15 @@ const ReportsPage = {
       }
     });
 
+    if (this.pendingEmployeeId) {
+      const emp = this.filterOptionsData.find(x => x.id == this.pendingEmployeeId);
+      if (emp) {
+        document.getElementById('recFilterEntity').value = emp.id;
+        document.getElementById('recFilterEntityInput').value = emp.text;
+      }
+      this.pendingEmployeeId = null;
+    }
+
     // Resetear banderas de pestañas cargadas
     this.loadedTabs = { analytics: false, records: false };
 
@@ -578,7 +298,7 @@ const ReportsPage = {
         const searchable = fullName.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
         return {
           id: e.id,
-          text: `👤 ${e.first_name} ${e.last_name} (${e.employee_code})`,
+          text: `${e.first_name} ${e.last_name} (${e.employee_code})`,
           searchable,
           department_id: e.department_id,
           position_id: e.position_id,
@@ -592,7 +312,7 @@ const ReportsPage = {
         if (input && hidden) {
           hidden.value = '';
           input.value = '';
-          input.placeholder = '👤 Todos los empleados';
+          input.placeholder = 'Todos los empleados';
         }
         this.renderSearchableSelectItems(this.filterOptionsData, prefix);
       });
@@ -632,7 +352,7 @@ const ReportsPage = {
         if (!isValid) {
           document.getElementById(`${prefix}FilterEntity`).value = '';
           document.getElementById(`${prefix}FilterEntityInput`).value = '';
-          document.getElementById(`${prefix}FilterEntityInput`).placeholder = '👤 Todos los empleados';
+          document.getElementById(`${prefix}FilterEntityInput`).placeholder = 'Todos los empleados';
         }
       }
     }
@@ -648,10 +368,10 @@ const ReportsPage = {
 
     dropdown.innerHTML = '';
 
-    const allText = '👤 Todos los empleados';
+    const allText = 'Todos los empleados';
 
     const allDiv = document.createElement('div');
-    allDiv.className = 'searchable-select-item all-option';
+    allDiv.className = 'searchable-select-item popover-item all-option';
     allDiv.textContent = allText;
     allDiv.addEventListener('click', () => {
       input.value = '';
@@ -664,7 +384,7 @@ const ReportsPage = {
 
     items.forEach(item => {
       const div = document.createElement('div');
-      div.className = 'searchable-select-item';
+      div.className = 'searchable-select-item popover-item';
       div.textContent = item.text;
       div.addEventListener('click', () => {
         input.value = item.text;
@@ -725,7 +445,7 @@ const ReportsPage = {
     const input = document.getElementById(`${prefix}FilterEntityInput`);
     if (input) {
       input.value = '';
-      input.placeholder = '👤 Todos los empleados';
+      input.placeholder = 'Todos los empleados';
     }
     document.getElementById(`${prefix}FilterDepartment`).value = '';
     document.getElementById(`${prefix}FilterPosition`).value = '';
@@ -735,12 +455,12 @@ const ReportsPage = {
       document.getElementById('recGranularity').value = 'daily';
     }
     
-    const today = new Date();
-    const thirtyDaysAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    const todayStr = today.toISOString().split('T')[0];
+    const thirtyDaysAgo = UI.daysAgo(29);
+    const todayStr = UI.isoDate();
     const fp = document.getElementById(`${prefix}DateRange`)?._flatpickr;
     if (fp) {
       fp.setDate([thirtyDaysAgo, todayStr]);
+      document.getElementById(`${prefix}DatePresets`).value = 'last30';
     }
     
     this.onFilterChange(prefix);

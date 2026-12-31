@@ -45,6 +45,26 @@ tbody tr:last-child { border-bottom: none; }
 tbody tr:hover { background: var(--surface-2); }
 tbody td { padding: 10px 14px; vertical-align: middle; font-variant-numeric: tabular-nums; }
 
+/* Tabla dentro de una tarjeta con su paginación */
+.table-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.table-card .table-wrap { border: none; border-radius: 0; }
+.table-card .pagination { margin: 0; padding: 12px 16px; border-top: 1px solid var(--border); }
+.table-card .pagination:empty { display: none; }
+.table-scroll { max-height: min(60vh, 560px); overflow: auto; }
+.table-auto { min-width: 0; }
+th.num, td.num { text-align: right; }
+
+.cell-person { display: flex; align-items: center; gap: 10px; min-width: 180px; font-weight: 600; text-align: left; }
+button.cell-person:hover { color: var(--accent); }
+.cell-date { white-space: nowrap; }
+button.cell-person { font-size: inherit; }
+.cell-muted { color: var(--text-3); }
+.cell-time { font-weight: 500; }
+.cell-strong { font-weight: 600; }
+.cell-note { font-size: .75rem; color: var(--text-3); white-space: nowrap; }
+.cell-note.warning { color: var(--warning); font-weight: 600; }
+.cell-note.danger { color: var(--danger); font-weight: 600; }
+
 .emp-name-link { font-weight: 600; color: var(--text-1); }
 .emp-name-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 
@@ -105,6 +125,8 @@ tbody td { padding: 10px 14px; vertical-align: middle; font-variant-numeric: tab
   box-shadow: var(--focus-ring);
 }
 ::placeholder { color: var(--text-3); opacity: 1; }
+.field select[size] { padding: 4px; }
+.field textarea { resize: vertical; }
 select option { background: var(--surface-1); color: var(--text-1); }
 input:disabled, select:disabled, textarea:disabled { opacity: .6; cursor: not-allowed; }
 
@@ -170,6 +192,35 @@ input[type="color"] {
 .toggle-switch input:checked + .slider::before { transform: translateX(18px); }
 .toggle-switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Filtros: una fila que se reparte según el ancho */
+.filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+.filter-bar .field { margin: 0; flex: 1 1 170px; max-width: 260px; }
+.filter-bar .field.wide { flex-basis: 240px; max-width: 340px; }
+.filter-actions { position: relative; display: flex; gap: 8px; }
+@media (max-width: 800px) {
+  .filter-bar .field, .filter-bar .field.wide { max-width: none; }
+  .filter-actions { flex: 1 1 100%; }
+}
+
+/* Panel flotante: menús, filtros adicionales y listas de búsqueda */
+.popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  width: 260px;
+  max-width: calc(100vw - 40px);
+  background: var(--surface-1);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-inner);
+  box-shadow: var(--shadow-elevated);
+  animation: slideDown .12s ease;
+}
+.popover.right { left: auto; right: 0; }
+.popover-item { display: block; width: 100%; padding: 9px 14px; font-size: .875rem; color: var(--text-1); text-align: left; cursor: pointer; }
+.popover-item small { display: block; color: var(--text-3); font-size: .75rem; }
+.popover-item:hover, .popover-item:focus-visible { background: var(--surface-2); color: var(--text-1); }
+
 /* ── Botones ──────────────────────────────────────────────────── */
 .btn {
   display: inline-flex;
@@ -225,6 +276,55 @@ input[type="color"] {
 }
 .btn-secondary.btn-loading::before { border-color: var(--text-2); border-top-color: transparent; }
 
+/* ── Fichas y proporciones ────────────────────────────────────── */
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.stat { box-shadow: 0 0 0 1px var(--border); display: flex; flex-direction: column; background: var(--surface-1); padding: 16px 18px; text-align: left; transition: background .15s; }
+button.stat:hover { background: var(--surface-2); }
+button.stat:focus-visible { outline-offset: -3px; }
+.stat-label { display: flex; align-items: center; gap: 7px; font-size: .8125rem; font-weight: 500; color: var(--text-2); }
+.stat-value { display: block; font-size: 1.75rem; font-weight: 600; line-height: 1.25; letter-spacing: -.02em; margin-top: 4px; white-space: nowrap; }
+.stat-sub { display: block; font-size: .75rem; color: var(--text-3); margin-top: 2px; }
+.key-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+.share-bar { display: flex; gap: 2px; height: 12px; margin-bottom: 12px; }
+.share-bar span { min-width: 3px; }
+.share-bar span:first-child { border-radius: 99px 0 0 99px; }
+.share-bar span:last-child { border-radius: 0 99px 99px 0; }
+.share-bar span:only-child { border-radius: 99px; }
+.share-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 8px; border-radius: var(--radius-sm); font-size: .875rem; text-align: left; font-variant-numeric: tabular-nums; }
+.share-row + .share-row { border-top: 1px solid var(--border); border-radius: 0; }
+button.share-row:hover { background: var(--surface-2); }
+.share-label { flex: 1; color: var(--text-2); }
+.share-row strong { font-weight: 600; }
+.share-pct { width: 56px; text-align: right; color: var(--text-3); }
+
+.panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.panel-title { font-size: 1rem; font-weight: 600; }
+.panel-sub { font-size: .8125rem; color: var(--text-3); margin-top: 1px; }
+.chart-container { position: relative; height: 260px; }
+
+/* Lista de personas: marcas en vivo, movimientos, podio */
+.person-list > * + * { border-top: 1px solid var(--border); }
+.person-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.person-row .grow { flex: 1; min-width: 0; }
+.person-name { font-size: .875rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-meta { font-size: .75rem; font-weight: 400; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-end { text-align: right; flex-shrink: 0; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Ficha de datos: etiqueta a la izquierda, valor a la derecha */
+.data-list { margin: 18px 0; }
+.data-list div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: .875rem; }
+.data-list dt { color: var(--text-3); }
+.data-list dd { font-weight: 500; text-align: right; }
+.sheet-head { display: flex; align-items: center; gap: 14px; }
+.sheet-head .emp-avatar { width: 64px; height: 64px; font-size: 1.375rem; }
+.sheet-head h3 { font-size: 1.125rem; font-weight: 600; line-height: 1.3; }
+.sheet-actions { display: grid; gap: 8px; }
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 12px; }
+.check-grid label { display: flex; align-items: center; gap: 9px; min-height: 34px; font-size: .875rem; cursor: pointer; }
+.progress { height: 8px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+.progress > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+
 /* ── Pestañas ─────────────────────────────────────────────────── */
 .tabs-container,
 div:has(> .tab-btn, > .att-tab-btn, > .sched-tab-btn, > .user-tab-btn, > .reports-tab-btn) {
@@ -253,6 +353,10 @@ div:has(> .tab-btn, > .att-tab-btn, > .sched-tab-btn, > .user-tab-btn, > .report
   color: var(--accent) !important;
   border-bottom-color: var(--accent) !important;
 }
+/* Acción principal junto a las pestañas */
+.tabs-action { margin-left: auto; padding-bottom: 8px; flex-shrink: 0; }
+.only-mobile { display: none; }
+@media (max-width: 800px) { .tabs-action { display: none; } .only-mobile { display: inline-flex; } }
 .tab-btn:focus-visible, .att-tab-btn:focus-visible, .sched-tab-btn:focus-visible, .user-tab-btn:focus-visible, .reports-tab-btn:focus-visible { outline-offset: -3px; }
 
 /* ── Ventanas ─────────────────────────────────────────────────── */

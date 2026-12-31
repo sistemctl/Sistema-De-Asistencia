@@ -32,4 +32,9 @@
 
   --shadow-elevated: 0 16px 40px -8px rgba(0, 0, 0, .6), 0 2px 6px rgba(0, 0, 0, .3);
   --scrim:           rgba(5, 8, 12, .62);
+
+  --chart-ontime: #1fa777;
+  --chart-late:   #c99200;
+  --chart-absent: #cf4a5c;
+  --chart-leave:  #8c78dc;
 }

@@ -94,6 +94,7 @@ const Theme = {
      '--accent', '--accent-rgb', '--accent-hover', '--on-accent', '--accent-2', '--accent-2-rgb']
       .forEach(name => name in vars ? root.style.setProperty(name, vars[name]) : root.style.removeProperty(name));
 
+    window.dispatchEvent(new Event('themechange')); // los gráficos se redibujan con los colores nuevos
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', surface);
   },
 
