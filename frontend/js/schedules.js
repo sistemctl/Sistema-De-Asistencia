@@ -20,7 +20,7 @@ const SchedulesPage = {
 
   async render(subTab = this.currentSubTab) {
     document.getElementById('paramContent').innerHTML = `
-      <div>
+      <div class="tabs-container">
         ${[['catalog', 'Catálogo'], ['matrix', 'Matriz semanal'], ['calendar', 'Calendario']]
           .map(([id, name]) => `<button class="sched-tab-btn" data-tab="${id}" onclick="SchedulesPage.switchSubTab('${id}')">${name}</button>`).join('')}
       </div>

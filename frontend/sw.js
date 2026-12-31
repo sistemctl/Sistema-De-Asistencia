@@ -1,12 +1,12 @@
-const CACHE_NAME = 'asistencia-pwa-v4';
+const CACHE_NAME = 'asistencia-pwa-v5';
 const ASSETS_TO_CACHE = [
   '/',
   '/app',
   '/manifest.json',
-  '/static/main.css?v=42',
+  '/static/main.css?v=43',
   '/favicon.svg',
   '/js/theme.js?v=2',
-  '/js/app.js?v=28',
+  '/js/app.js?v=29',
   '/js/auth.js?v=11'
 ];
 

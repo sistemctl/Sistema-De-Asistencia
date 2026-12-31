@@ -1,1367 +1,538 @@
-/* system_config.js — Configuración del Sistema (Branding, Email, Backup, Mantenimiento) */
+/* system_config.js — Apariencia, correo, copias de seguridad, limpieza y tareas.
+   Cada formulario guarda con PATCH solo sus campos: el PUT de este API restablece lo que no recibe. */
 
 const SystemConfigPage = {
   currentTab: 'branding',
   settings: {},
+  dirty: false,
+
+  tabs: [
+    ['branding', 'Apariencia'], ['email_settings', 'Correo'], ['backup_settings', 'Copias de seguridad'],
+    ['maintenance', 'Limpieza de datos'], ['scheduler_settings', 'Tareas'], ['audit', 'Auditoría'], ['users', 'Usuarios'],
+  ],
 
   async render(tab = 'branding') {
-    this.currentTab = tab;
-
     document.getElementById('pageContent').innerHTML = `
       <div class="tabs-container">
-        <button class="tab-btn active" data-tab="branding" onclick="SystemConfigPage.switchTab('branding')">
-          Apariencia
-        </button>
-        <button class="tab-btn" data-tab="email_settings" onclick="SystemConfigPage.switchTab('email_settings')">
-          Configuración de Correo
-        </button>
-        <button class="tab-btn" data-tab="backup_settings" onclick="SystemConfigPage.switchTab('backup_settings')">
-          Copias de Seguridad
-        </button>
-        <button class="tab-btn" data-tab="maintenance" onclick="SystemConfigPage.switchTab('maintenance')">
-          Mantenimiento de Datos
-        </button>
-        <button class="tab-btn" data-tab="scheduler_settings" onclick="SystemConfigPage.switchTab('scheduler_settings')">
-          Programador de Tareas
-        </button>
-        <button class="tab-btn" data-tab="audit" onclick="SystemConfigPage.switchTab('audit')">
-          Historial de Auditoría
-        </button>
-        <button class="tab-btn" data-tab="users" onclick="SystemConfigPage.switchTab('users')">
-          Gestión de Usuarios
-        </button>
+        ${this.tabs.map(([id, name]) => `<button class="tab-btn" data-tab="${id}" onclick="SystemConfigPage.switchTab('${id}')">${name}</button>`).join('')}
       </div>
-      <div id="systemTabContent">
-      </div>
-    `;
-
-    await this.switchTab(tab);
+      <div id="systemTabContent"></div>`;
+    await this.switchTab(this.tabs.some(([id]) => id === tab) ? tab : 'branding');
   },
 
   async switchTab(tab) {
+    this.currentTab = tab;
+    // Sincronizar el hash con la pestaña activa
+    if (window.location.hash !== `#system/${tab}`) {
+      window.location.hash = `system/${tab}`;
+      return;
+    }
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
+    document.querySelector('.tab-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    const content = document.getElementById('systemTabContent');
+    if (!content) return;
+    this.dirty = false;
+
+    if (tab === 'users') return UsersPage.render('list', 'systemTabContent');
+    if (tab === 'audit') return AuditPage.render('systemTabContent');
+    if (tab === 'branding') return this.renderBranding(content);
+    return this.renderForm(content, this.forms[tab]);
+  },
+
+  async loadSettings() {
+    this.settings = await API.get('/api/settings') || {};
+    return this.settings;
+  },
+
+  async save(data, message) {
     try {
-      this.currentTab = tab;
-
-      // Sincronizar hash de la SPA según la pestaña activa
-      const targetHash = `#system/${tab}`;
-      if (window.location.hash !== targetHash) {
-        window.location.hash = `system/${tab}`;
-        return;
-      }
-
-      document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tab === tab);
-      });
-
-      const contentEl = document.getElementById('systemTabContent');
-      if (!contentEl) {
-        console.error("systemTabContent element not found!");
-        return;
-      }
-
-      if (tab === 'users') {
-        UsersPage.targetElId = 'systemTabContent';
-        await UsersPage.render('list');
-      } else if (tab === 'branding') {
-      contentEl.innerHTML = `
-        <div class="card settings-panel">
-          <section class="settings-group">
-            <h3>Identidad</h3>
-            <div class="field">
-              <label for="sysSystemName">Nombre del sistema</label>
-              <input id="sysSystemName" type="text" placeholder="Ej. Control de Asistencia" />
-            </div>
-            <div class="field">
-              <label for="sysCompanyName">Nombre de la empresa o sede</label>
-              <input id="sysCompanyName" type="text" placeholder="Ej. Mi Empresa S.A.C." />
-            </div>
-            <div class="field">
-              <label>Logotipo</label>
-              <div class="logo-field">
-                <div id="sysLogoPreviewContainer" class="logo-preview">
-                  <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" id="sysLogoSvgDefault"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-                  <img id="sysLogoImgPreview" alt="Logotipo actual" style="display: none; width: 100%; height: 100%; object-fit: contain;" />
-                </div>
-                <div>
-                  <input id="sysLogoFileInput" type="file" accept=".png,.jpg,.jpeg,.svg" style="display: none;" />
-                  <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('sysLogoFileInput').click()">Seleccionar archivo</button>
-                  <div class="field-hint">PNG transparente o SVG, máximo 2 MB. Se guarda al elegirlo.</div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-group">
-            <h3>Paleta</h3>
-            <div class="preset-grid">
-              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('light')">
-                <span class="preset-swatches"><span style="background:#2563eb"></span><span style="background:#475569"></span><span style="background:#f8fafc"></span></span>
-                Azul claro
-              </button>
-              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('default')">
-                <span class="preset-swatches"><span style="background:#3b82f6"></span><span style="background:#00e676"></span><span style="background:#060912"></span></span>
-                Azul noche
-              </button>
-              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('emerald')">
-                <span class="preset-swatches"><span style="background:#10b981"></span><span style="background:#34d399"></span><span style="background:#030712"></span></span>
-                Esmeralda
-              </button>
-              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('ocean')">
-                <span class="preset-swatches"><span style="background:#0ea5e9"></span><span style="background:#38bdf8"></span><span style="background:#0f172a"></span></span>
-                Océano
-              </button>
-              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('sunset')">
-                <span class="preset-swatches"><span style="background:#f43f5e"></span><span style="background:#fb7185"></span><span style="background:#09050d"></span></span>
-                Coral
-              </button>
-              <button type="button" class="preset-btn" onclick="SystemConfigPage.applyPreset('steel')">
-                <span class="preset-swatches"><span style="background:#a1a1aa"></span><span style="background:#facc15"></span><span style="background:#0f0f11"></span></span>
-                Acero
-              </button>
-            </div>
-            <input type="hidden" id="sysThemePreset" value="default" />
-          </section>
-
-          <section class="settings-group">
-            <h3>Colores personalizados</h3>
-            <div class="form-row">
-            <div class="field">
-              <label for="sysPrimaryColor">Color principal</label>
-              <div class="color-field"><input id="sysPrimaryColor" type="color" /><span id="sysPrimaryColorHex"></span></div>
-              <div class="field-hint">Botones, selección y enlaces. Se ajusta si no se lee bien sobre el fondo.</div>
-            </div>
-            <div class="field">
-              <label for="sysAccentColor">Color secundario</label>
-              <div class="color-field"><input id="sysAccentColor" type="color" /><span id="sysAccentColorHex"></span></div>
-              <div class="field-hint">Detalles e indicadores.</div>
-            </div>
-            <div class="field">
-              <label for="sysBgBaseColor">Fondo de la página</label>
-              <div class="color-field"><input id="sysBgBaseColor" type="color" /><span id="sysBgBaseColorHex"></span></div>
-              <div class="field-hint">Con un fondo oscuro, todo el sistema usa colores oscuros.</div>
-            </div>
-            <div class="field">
-              <label for="sysBgSurfaceColor">Fondo de las tarjetas</label>
-              <div class="color-field"><input id="sysBgSurfaceColor" type="color" /><span id="sysBgSurfaceColorHex"></span></div>
-              <div class="field-hint">También se usa en el menú y las ventanas.</div>
-            </div>
-            </div>
-          </section>
-
-          <!-- Opciones retiradas del diseño. Se conservan sus valores porque el
-               PUT /api/settings reemplaza por defecto lo que no recibe. -->
-          <div hidden>
-            <input id="sysButtonStyle" type="hidden" />
-            <input id="sysSidebarStyle" type="hidden" />
-            <input id="sysCardStyle" type="hidden" />
-            <input id="sysEnableMeshBg" type="checkbox" />
-          </div>
-
-          <div class="modal-footer">
-            <button class="btn btn-primary" id="btnSaveBranding">Guardar cambios</button>
-          </div>
-        </div>
-      `;
-
-      // Vista previa inmediata al cambiar un color
-      const colorIds = ['sysPrimaryColor', 'sysAccentColor', 'sysBgBaseColor', 'sysBgSurfaceColor'];
-      colorIds.forEach(id => {
-        document.getElementById(id).addEventListener('input', (e) => {
-          document.getElementById(`${id}Hex`).textContent = e.target.value.toUpperCase();
-          document.getElementById('sysThemePreset').value = 'custom';
-          this.markPreset(null);
-          window.applyThemeColors(...colorIds.map(i => document.getElementById(i).value));
-        });
-      });
-
-      // Setup file upload listener
-      const logoInput = document.getElementById('sysLogoFileInput');
-      if (logoInput) {
-        logoInput.addEventListener('change', (e) => this.handleLogoUpload(e));
-      }
-
-      document.getElementById('btnSaveBranding')?.addEventListener('click', () => this.saveBranding());
-      
-      await this.loadBranding();
-
-    } else if (tab === 'email_settings') {
-      contentEl.innerHTML = `
-        <div class="section-header" style="margin-top: 10px;">
-          <div class="section-title">Configuración de Alertas por Correo</div>
-        </div>
-        
-        <div style="max-width: 600px; margin-top: 16px;">
-          <div class="card">
-            <div style="font-size: 1.05rem; font-weight: 700; color: var(--accent); margin-bottom: 20px; display: flex; align-items: center; gap: 8px;">
-              <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
-              Servidor SMTP y Notificaciones
-            </div>
-            
-            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 20px; background: var(--surface-2); padding: 16px; border-radius: 12px; border: 1px solid var(--border);">
-              <label class="toggle-switch">
-                <input type="checkbox" id="sysEmailNotificationsEnabled">
-                <span class="slider"></span>
-              </label>
-              <div>
-                <div style="font-weight: 600; font-size: 0.9rem;">Habilitar Notificaciones (Maestro)</div>
-                <div style="font-size: 0.72rem; color: var(--text-3); margin-top: 2px;">Interruptor principal. Si se apaga, no se enviará ningún correo.</div>
-              </div>
-            </div>
-
-            <div style="margin-bottom: 24px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1);">
-              <div style="font-weight: 600; font-size: 0.9rem; margin-bottom: 12px; color: var(--text-1);">Tipos de Alertas a Enviar</div>
-              
-              <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
-                <label class="toggle-switch">
-                  <input type="checkbox" id="sysAlertDeviceOffline">
-                  <span class="slider"></span>
-                </label>
-                <div>
-                  <div style="font-weight: 500; font-size: 0.85rem;">Notificar si el biométrico se desconecta</div>
-                  <div style="font-size: 0.7rem; color: var(--text-3);">Se envía de inmediato al soporte técnico.</div>
-                </div>
-              </div>
-
-              <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
-                <label class="toggle-switch">
-                  <input type="checkbox" id="sysAlertEmployeeLateness">
-                  <span class="slider"></span>
-                </label>
-                <div>
-                  <div style="font-weight: 500; font-size: 0.85rem;">Notificar llegadas tardías (retardos) a empleados</div>
-                  <div style="font-size: 0.7rem; color: var(--text-3);">Envía un correo automático al empleado recomendando puntualidad.</div>
-                </div>
-              </div>
-
-              <div style="display: flex; align-items: center; gap: 12px;">
-                <label class="toggle-switch">
-                  <input type="checkbox" id="sysAlertAdminDailyReport">
-                  <span class="slider"></span>
-                </label>
-                <div>
-                  <div style="font-weight: 500; font-size: 0.85rem;">Enviar reporte diario (19:00) a administradores</div>
-                  <div style="font-size: 0.7rem; color: var(--text-3);">Resumen consolidado de asistencias, faltas y retardos del día.</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="field" style="margin-bottom: 16px;">
-              <label>Servidor SMTP (Host)</label>
-              <input id="sysSmtpHost" type="text" placeholder="Ej. smtp.gmail.com" style="width: 100%; box-sizing: border-box;" />
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
-              <div class="field">
-                <label>Puerto SMTP</label>
-                <input id="sysSmtpPort" type="number" placeholder="Ej. 587" style="width: 100%; box-sizing: border-box;" />
-              </div>
-              <div class="field" style="display: flex; align-items: center; gap: 12px; margin-top: 20px;">
-                <label class="toggle-switch">
-                  <input type="checkbox" id="sysSmtpUseTls">
-                  <span class="slider"></span>
-                </label>
-                <div>
-                  <div style="font-weight: 600; font-size: 0.9rem;">Usar TLS</div>
-                  <div style="font-size: 0.72rem; color: var(--text-3);">STARTTLS. Si está desactivado, usará SSL.</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="field" style="margin-bottom: 16px;">
-              <label>Usuario SMTP (Correo Electrónico)</label>
-              <input id="sysSmtpUsername" type="email" placeholder="Ej. tu_correo@gmail.com" style="width: 100%; box-sizing: border-box;" />
-            </div>
-
-            <div class="field" style="margin-bottom: 16px;">
-              <label>Contraseña SMTP</label>
-              <input id="sysSmtpPassword" type="password" placeholder="••••••••" style="width: 100%; box-sizing: border-box;" />
-            </div>
-
-            <div class="field" style="margin-bottom: 16px;">
-              <label>Destinatarios de Alertas (correos separados por comas)</label>
-              <input id="sysEmailAlertsRecipients" type="text" placeholder="admin1@empresa.com, admin2@empresa.com" style="width: 100%; box-sizing: border-box;" />
-            </div>
-
-            <div style="display: flex; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border); margin-top: 24px;">
-              <button class="btn btn-secondary" id="btnTestEmail" style="flex: 1; padding: 12px; font-weight: bold;">
-                Probar Conexión
-              </button>
-              <button class="btn btn-primary" id="btnSaveEmailSettings" style="flex: 1; padding: 12px; font-weight: bold;">
-                Guardar Configuración
-              </button>
-            </div>
-          </div>
-        </div>
-      `;
-      document.getElementById('btnTestEmail')?.addEventListener('click', () => this.testEmail());
-      document.getElementById('btnSaveEmailSettings')?.addEventListener('click', () => this.saveEmailSettings());
-      await this.loadEmailSettings();
-
-    } else if (tab === 'backup_settings') {
-      contentEl.innerHTML = `
-        <div class="section-header" style="margin-top: 10px;">
-          <div class="section-title">Copias de Seguridad (Backup & Restore)</div>
-        </div>
-        
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 24px; margin-top: 16px; max-width: 1000px;">
-          <!-- Columna de Operaciones Manuales -->
-          <div style="display: flex; flex-direction: column; gap: 24px;">
-            <div class="card">
-              <div style="font-size: 1.05rem; font-weight: 700; color: var(--accent); margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
-                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                Exportar Copia de Seguridad
-              </div>
-              <p style="font-size: 0.85rem; color: var(--text-2); line-height: 1.5; margin-bottom: 20px;">
-                Descarga un archivo comprimido que contiene la base de datos PostgreSQL y todas las imágenes del sistema (logotipo y fotos de empleados).
-              </p>
-              <button class="btn btn-primary" id="btnExportBackup" style="width: 100%; padding: 12px; font-weight: bold;">
-                Generar y Descargar Backup (.zip)
-              </button>
-              <div id="exportProgress" style="display:none; margin-top:16px;">
-                <div style="font-size:0.85rem; color:var(--text-3); margin-bottom:8px;">Generando y descargando archivo, por favor espera...</div>
-                <div style="width: 100%; height: 4px; background-color: var(--surface-3); border-radius: 99px; overflow: hidden;">
-                  <div style="width: 100%; height: 100%; background-color: var(--accent); animation: progressIndeterminate 1.5s infinite linear; transform-origin: left; border-radius: 99px;"></div>
-                </div>
-              </div>
-            </div>
-
-            <div class="card">
-              <div style="font-size: 1.05rem; font-weight: 700; color: var(--danger); margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
-                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                Restaurar Copia de Seguridad
-              </div>
-              <p style="font-size: 0.85rem; color: var(--text-2); line-height: 1.5; margin-bottom: 20px;">
-                Selecciona un archivo de copia de seguridad para restaurar. Si es un archivo .zip, se restaurarán también las imágenes.
-                <br><strong style="color: var(--danger);">ADVERTENCIA: Esto sobrescribirá todos los datos actuales.</strong>
-              </p>
-              
-              <div style="display: flex; gap: 16px; align-items: center; background: var(--surface-2); padding: 16px; border-radius: 12px; border: 1px dashed var(--border); margin-bottom: 16px;">
-                <input id="restoreFileInput" type="file" accept=".zip,.sql,.backup" style="display: none;" />
-                <button class="btn btn-secondary" onclick="document.getElementById('restoreFileInput').click()" style="white-space: nowrap;">Seleccionar archivo</button>
-                <span id="restoreFileName" style="font-size: 0.85rem; color: var(--text-3); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">Ningún archivo seleccionado</span>
-              </div>
-
-              <button class="btn btn-primary" id="btnRestoreBackup" style="width: 100%; padding: 12px; font-weight: bold; background: var(--danger); border-color: var(--danger);">
-                Restaurar Base de Datos
-              </button>
-              <div id="restoreProgress" style="display:none; margin-top:16px;">
-                <div style="font-size:0.85rem; color:var(--text-3); margin-bottom:8px;">Subiendo y restaurando datos, por favor espera...</div>
-                <div style="width: 100%; height: 4px; background-color: var(--surface-3); border-radius: 99px; overflow: hidden;">
-                  <div style="width: 100%; height: 100%; background-color: var(--danger); animation: progressIndeterminate 1.5s infinite linear; transform-origin: left; border-radius: 99px;"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Columna de Configuración Automática -->
-          <div style="display: flex; flex-direction: column;">
-            <div class="card" style="height: 100%; display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box;">
-              <div>
-                <div style="font-size: 1.05rem; font-weight: 700; color: var(--accent); margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
-                  <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
-                  Configuración de Backups Automáticos
-                </div>
-                <p style="font-size: 0.85rem; color: var(--text-2); line-height: 1.5; margin-bottom: 20px;">
-                  Configura la carpeta de destino local y el tiempo de retención para las copias automáticas diarias (ejecutadas a las 04:00 AM).
-                  <br><strong style="color: var(--accent);">Tip:</strong> Si configuras una ruta sincronizada con Google Drive (ej. <code>C:/GoogleDrive/Backups</code>), las copias de seguridad se subirán automáticamente a la nube.
-                </p>
-                
-                <div class="field" style="margin-bottom: 16px;">
-                  <label>Carpeta de Destino (Ruta física o nombre de carpeta)</label>
-                  <div style="display: flex; gap: 8px;">
-                    <input id="sysBackupDir" type="text" placeholder="Ej. backups" style="flex: 1; box-sizing: border-box;" />
-                    <button class="btn btn-secondary" id="btnBrowseBackupDir" style="padding: 0 16px; font-weight: bold; display: flex; align-items: center; gap: 6px; white-space: nowrap;">
-                      <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-                      Seleccionar
-                    </button>
-                  </div>
-                </div>
-
-                <div class="field" style="margin-bottom: 20px;">
-                  <label>Días de Retención (Plan de rotación de backups)</label>
-                  <input id="sysBackupRetentionDays" type="number" placeholder="Ej. 7" style="width: 100%; box-sizing: border-box;" min="1" max="365" />
-                </div>
-              </div>
-
-              <button class="btn btn-primary" id="btnSaveBackupSettings" style="width: 100%; padding: 12px; font-weight: bold; margin-top: auto;">
-                Guardar Configuración de Backups
-              </button>
-            </div>
-          </div>
-        </div>
-      `;
-      const fInput = document.getElementById('restoreFileInput');
-      if (fInput) {
-        fInput.addEventListener('change', (e) => {
-          const fn = e.target.files[0]?.name || 'Ningún archivo seleccionado';
-          document.getElementById('restoreFileName').textContent = fn;
-        });
-      }
-      document.getElementById('btnExportBackup')?.addEventListener('click', () => this.exportBackup());
-      document.getElementById('btnRestoreBackup')?.addEventListener('click', () => this.restoreBackup());
-      document.getElementById('btnBrowseBackupDir')?.addEventListener('click', () => this.selectBackupDirectory());
-      document.getElementById('btnSaveBackupSettings')?.addEventListener('click', () => this.saveBackupSettings());
-      await this.loadBackupSettings();
-
-
-
-    } else if (tab === 'maintenance') {
-      contentEl.innerHTML = `
-        <div class="section-header" style="margin-top: 10px;">
-          <div class="section-title">Mantenimiento y Retención de Datos</div>
-        </div>
-        
-        <div style="max-width: 600px; margin-top: 16px;">
-          <div class="card">
-            <div style="font-size: 1.05rem; font-weight: 700; color: var(--accent); margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
-              <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"></path></svg>
-              Retención y Limpieza
-            </div>
-            <p style="font-size: 0.85rem; color: var(--text-2); line-height: 1.5; margin-bottom: 20px;">
-              Configura la limpieza automática para evitar que la base de datos crezca infinitamente. 
-            </p>
-            
-            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 20px; background: var(--surface-2); padding: 16px; border-radius: 12px; border: 1px solid var(--border);">
-              <label class="toggle-switch">
-                <input type="checkbox" id="sysCleanupEnabled">
-                <span class="slider"></span>
-              </label>
-              <div style="flex:1">
-                <div style="font-weight: 600; font-size: 0.9rem;">Habilitar Limpieza Automática</div>
-                <div style="font-size: 0.72rem; color: var(--text-3); margin-top: 2px;">Si se activa, el sistema borrará información antigua de forma automática.</div>
-              </div>
-              <div>
-                <label style="font-size: 0.75rem; color: var(--text-3); display: block; margin-bottom: 4px;">Hora (HH:MM)</label>
-                <input type="time" id="sysCleanupTime" style="padding: 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-1);">
-              </div>
-            </div>
-
-            <div style="display: grid; gap: 16px; margin-bottom: 24px;">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
-                <div style="display: flex; align-items: center; gap: 12px;">
-                  <input type="checkbox" id="sysCleanupAttendanceEnabled">
-                  <label for="sysCleanupAttendanceEnabled" style="font-size: 0.85rem;">Asistencias y Faltas</label>
-                </div>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <span style="font-size: 0.8rem; color: var(--text-3);">Conservar por</span>
-                  <input type="number" id="sysRetAttendance" min="1" style="width: 70px; padding: 4px 8px;">
-                  <span style="font-size: 0.8rem; color: var(--text-3);">días</span>
-                </div>
-              </div>
-              
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
-                <div style="display: flex; align-items: center; gap: 12px;">
-                  <input type="checkbox" id="sysCleanupAuditEnabled">
-                  <label for="sysCleanupAuditEnabled" style="font-size: 0.85rem;">Logs de Auditoría (Admin)</label>
-                </div>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <span style="font-size: 0.8rem; color: var(--text-3);">Conservar por</span>
-                  <input type="number" id="sysRetAudit" min="1" style="width: 70px; padding: 4px 8px;">
-                  <span style="font-size: 0.8rem; color: var(--text-3);">días</span>
-                </div>
-              </div>
-
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
-                <div style="display: flex; align-items: center; gap: 12px;">
-                  <input type="checkbox" id="sysCleanupSyncEnabled">
-                  <label for="sysCleanupSyncEnabled" style="font-size: 0.85rem;">Logs Técnicos (Biométrico)</label>
-                </div>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <span style="font-size: 0.8rem; color: var(--text-3);">Conservar por</span>
-                  <input type="number" id="sysRetSync" min="1" style="width: 70px; padding: 4px 8px;">
-                  <span style="font-size: 0.8rem; color: var(--text-3);">días</span>
-                </div>
-              </div>
-            </div>
-
-            <div style="display: flex; gap: 12px; border-top: 1px solid var(--border); padding-top: 16px;">
-              <button class="btn btn-secondary" id="btnSaveCleanup" style="flex: 1; padding: 12px; font-weight: bold;">
-                Guardar Config. de Limpieza
-              </button>
-              <button class="btn" id="btnManualCleanup" style="flex: 1; padding: 12px; font-weight: bold; background: rgba(255,59,48,0.1); color: var(--danger); border: 1px solid rgba(255,59,48,0.3);">
-                Ejecutar Limpieza Manual Ahora
-              </button>
-            </div>
-          </div>
-        </div>
-      `;
-      document.getElementById('btnSaveCleanup')?.addEventListener('click', () => this.saveCleanupSettings());
-      document.getElementById('btnManualCleanup')?.addEventListener('click', () => this.runManualCleanup());
-      await this.loadCleanupSettings();
-
-    } else if (tab === 'scheduler_settings') {
-      contentEl.innerHTML = `
-        <div class="section-header" style="margin-top: 10px;">
-          <div class="section-title">Programador de Tareas en Segundo Plano</div>
-        </div>
-        
-        <div style="max-width: 700px; margin-top: 16px; display: grid; gap: 20px;">
-          
-          <!-- TAREA 1: Revisión de Ausencias -->
-          <div class="card">
-            <div style="display: flex; align-items: start; gap: 16px;">
-              <div style="background: rgba(0, 176, 255, 0.1); padding: 12px; border-radius: 12px; border: 1px solid rgba(0, 176, 255, 0.2); color: #00b0ff;">
-                <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-              </div>
-              <div style="flex: 1;">
-                <div style="font-weight: 700; font-size: 1.05rem; color: var(--text-1); margin-bottom: 4px;">Revisión de Ausencias (check_daily_absences)</div>
-                <div style="font-size: 0.8rem; color: var(--text-3); margin-bottom: 16px; line-height: 1.4;">
-                  Escanea diariamente a la hora configurada buscando empleados que debían asistir y no tienen ningún registro de entrada. Envía una notificación de alerta al administrador.
-                </div>
-                
-                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; background: var(--surface-2); padding: 16px; border-radius: 12px; border: 1px solid var(--border);">
-                  <div style="display: flex; align-items: center; gap: 12px;">
-                    <label class="toggle-switch">
-                      <input type="checkbox" id="schedAbsencesEnabled">
-                      <span class="slider"></span>
-                    </label>
-                    <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-2);">Habilitar Revisión</span>
-                  </div>
-                  <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size: 0.8rem; color: var(--text-3);">Hora de revisión</span>
-                    <input type="time" id="schedAbsencesTime" style="padding: 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-1); font-family: 'JetBrains Mono', monospace;">
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- TAREA 3: Reporte Diario -->
-          <div class="card">
-            <div style="display: flex; align-items: start; gap: 16px;">
-              <div style="background: rgba(124, 58, 237, 0.1); padding: 12px; border-radius: 12px; border: 1px solid rgba(124, 58, 237, 0.2); color: var(--accent-2);">
-                <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
-              </div>
-              <div style="flex: 1;">
-                <div style="font-weight: 700; font-size: 1.05rem; color: var(--text-1); margin-bottom: 4px;">Envío de Reporte Diario (send_daily_report)</div>
-                <div style="font-size: 0.8rem; color: var(--text-3); margin-bottom: 16px; line-height: 1.4;">
-                  Compila un reporte consolidado con las estadísticas de asistencia del día (asistencias, retardos, ausencias y justificaciones) y lo envía a los correos de administración.
-                </div>
-                
-                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; background: var(--surface-2); padding: 16px; border-radius: 12px; border: 1px solid var(--border);">
-                  <div style="display: flex; align-items: center; gap: 12px;">
-                    <label class="toggle-switch">
-                      <input type="checkbox" id="schedReportEnabled">
-                      <span class="slider"></span>
-                    </label>
-                    <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-2);">Habilitar Envío</span>
-                  </div>
-                  <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size: 0.8rem; color: var(--text-3);">Hora de envío</span>
-                    <input type="time" id="schedReportTime" style="padding: 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-1); font-family: 'JetBrains Mono', monospace;">
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- TAREA 4: Limpieza Automática -->
-          <div class="card">
-            <div style="display: flex; align-items: start; gap: 16px;">
-              <div style="background: rgba(255, 59, 48, 0.1); padding: 12px; border-radius: 12px; border: 1px solid rgba(255, 59, 48, 0.2); color: var(--danger);">
-                <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"></path></svg>
-              </div>
-              <div style="flex: 1;">
-                <div style="font-weight: 700; font-size: 1.05rem; color: var(--text-1); margin-bottom: 4px;">Limpieza de Datos (run_daily_cleanup)</div>
-                <div style="font-size: 0.8rem; color: var(--text-3); margin-bottom: 16px; line-height: 1.4;">
-                  Elimina los registros antiguos de asistencia, logs de auditoría y logs técnicos del biométrico que superen los límites de días de retención configurados para liberar espacio.
-                </div>
-                
-                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; background: var(--surface-2); padding: 16px; border-radius: 12px; border: 1px solid var(--border);">
-                  <div style="display: flex; align-items: center; gap: 12px;">
-                    <label class="toggle-switch">
-                      <input type="checkbox" id="schedCleanupEnabled">
-                      <span class="slider"></span>
-                    </label>
-                    <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-2);">Habilitar Limpieza</span>
-                  </div>
-                  <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size: 0.8rem; color: var(--text-3);">Hora de limpieza</span>
-                    <input type="time" id="schedCleanupTime" style="padding: 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-1); font-family: 'JetBrains Mono', monospace;">
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          
-          <div style="text-align: right; padding-top: 16px; border-top: 1px solid var(--border); margin-top: 10px; display: flex; justify-content: flex-end;">
-            <button class="btn btn-primary" id="btnSaveSchedulerSettings" style="width: 100%; max-width: 300px; padding: 12px; font-weight: bold;">
-              Guardar Configuración de Tareas
-            </button>
-          </div>
-
-        </div>
-      `;
-      document.getElementById('btnSaveSchedulerSettings')?.addEventListener('click', () => this.saveSchedulerSettings());
-      await this.loadSchedulerSettings();
-
-    } else if (tab === 'audit') {
-        if (typeof AuditPage !== 'undefined') {
-          AuditPage.render('systemTabContent');
-        } else {
-          contentEl.innerHTML = '<p>Cargando módulo de auditoría...</p>';
-        }
-      }
-    } catch (err) {
-      console.error("Error in switchTab:", err);
-      Toast.show("Error al cargar la pestaña: " + err.message, "error");
+      await API.patch('/api/settings', data);
+      Object.assign(this.settings, data);
+      this.dirty = false;
+      Toast.show(message, 'success');
+      return true;
+    } catch (e) {
+      console.error(e);
+      Toast.show(UI.esc(e.message), 'error');
+      return false;
     }
   },
 
-  // ── Branding ─────────────────────────────────────────────────────────────────
+  // ── Formularios de correo, copias, limpieza y tareas ───────────────────────
+  async renderForm(content, form) {
+    content.innerHTML = `
+      <form class="rules" id="sysForm">
+        ${form.html()}
+        <div class="rules-save">${form.extraButton || ''}<button type="submit" class="btn btn-primary" id="btnSaveSystem" disabled>${form.button}</button></div>
+      </form>
+      ${form.after?.() || ''}`;
+    const el = document.getElementById('sysForm');
+    el.addEventListener('input', () => { this.dirty = true; form.update?.(); });
+    el.addEventListener('submit', async e => {
+      e.preventDefault();
+      const data = UI.readFields(form.fields);
+      form.prepare?.(data);
+      if (await this.save(data, form.saved)) form.loaded?.();
+    });
+    try {
+      await this.loadSettings();
+      if (!el.isConnected || !UI.fillFields(form.fields, this.settings)) return;
+      form.loaded?.();
+      form.update?.();
+      el.querySelectorAll('.rules-save .btn').forEach(b => { b.disabled = false; });
+    } catch (e) {
+      console.error(e);
+      Toast.show('No se pudo cargar la configuración', 'error');
+    }
+  },
 
+  emailProblem() {
+    if (!this.settings.email_notifications_enabled) return 'Los correos están desactivados: no se envía ningún aviso ni reporte.';
+    if (!this.settings.email_alerts_recipients) return 'No hay destinatarios: el reporte diario y los avisos no se envían a nadie.';
+    return '';
+  },
+
+  forms: {
+    email_settings: {
+      button: 'Guardar correo',
+      saved: 'Configuración de correo guardada',
+      extraButton: '<button type="button" class="btn btn-secondary" id="btnTestEmail" disabled onclick="SystemConfigPage.testEmail()">Enviar correo de prueba</button>',
+      fields: {
+        sysEmailNotificationsEnabled: ['email_notifications_enabled', false],
+        sysEmailAlertsRecipients: ['email_alerts_recipients', ''],
+        sysAlertAdminDailyReport: ['alert_admin_daily_report', true],
+        sysAlertEmployeeLateness: ['alert_employee_lateness', true],
+        sysSmtpHost: ['smtp_host', 'smtp.gmail.com'],
+        sysSmtpPort: ['smtp_port', 587],
+        sysSmtpUseTls: ['smtp_use_tls', true],
+        sysSmtpUsername: ['smtp_username', ''],
+      },
+      html: () => {
+        const always = '<span class="badge badge-gray">Siempre</span>';
+        return [
+          UI.settingGroup('Correos del sistema', '', [
+            UI.settingRow('Enviar correos', 'Interruptor general. Apagado, no se envía ninguno.', '', 'sysEmailNotificationsEnabled'),
+            `<div class="field"><label for="sysEmailAlertsRecipients">Destinatarios</label>
+              <input id="sysEmailAlertsRecipients" type="text" placeholder="persona1@empresa.com, persona2@empresa.com">
+              <div class="field-hint">Reciben el reporte diario y los avisos. Separa los correos con comas.</div></div>`,
+          ]),
+          UI.settingGroup('Qué se envía', '', [
+            UI.settingRow('Reporte diario', 'Asistencias, faltas y tardanzas del día. La hora se cambia en la pestaña Tareas.', '', 'sysAlertAdminDailyReport'),
+            UI.settingRow('Llegada tarde al empleado', 'Le escribe a quien llega tarde, si tiene correo registrado.', '', 'sysAlertEmployeeLateness'),
+            UI.settingRow('Ausencias del día', 'Lista de quienes no han marcado entrada.', always),
+            UI.settingRow('Biométrico sin conexión', 'Cuando el equipo deja de responder.', always),
+          ]),
+          UI.settingGroup('Cuenta que envía los correos', 'Con Gmail se necesita una contraseña de aplicación, no la de la cuenta.', [
+            `<div class="form-row">
+              <div class="field"><label for="sysSmtpHost">Servidor de correo (SMTP)</label><input id="sysSmtpHost" type="text" required></div>
+              <div class="field"><label for="sysSmtpPort">Puerto</label><input id="sysSmtpPort" type="number" min="1" max="65535" required></div>
+              <div class="field"><label for="sysSmtpUsername">Correo de la cuenta</label><input id="sysSmtpUsername" type="email" autocomplete="off"></div>
+              <div class="field"><label for="sysSmtpPassword">Contraseña</label><input id="sysSmtpPassword" type="password" autocomplete="new-password"></div>
+            </div>`,
+            UI.settingRow('Usar STARTTLS', 'Lo normal con el puerto 587. Apagado usa SSL, habitual en el puerto 465.', '', 'sysSmtpUseTls'),
+          ]),
+        ].join('');
+      },
+      loaded() {
+        const input = document.getElementById('sysSmtpPassword');
+        input.value = '';
+        input.placeholder = SystemConfigPage.settings.smtp_password ? 'Guardada. Escribe otra para cambiarla' : 'Sin configurar';
+      },
+      prepare(data) {
+        // Vacía significa "sin cambios"
+        const password = document.getElementById('sysSmtpPassword').value;
+        if (password) data.smtp_password = password;
+      },
+    },
+
+    backup_settings: {
+      button: 'Guardar copia automática',
+      saved: 'Copia automática guardada',
+      fields: {
+        sysBackupDir: ['backup_dir', 'backups'],
+        sysBackupRetentionDays: ['backup_retention_days', 7],
+      },
+      html: () => UI.settingGroup('Copia automática', 'Todos los días a las 04:00 se guarda una copia de los datos y las fotos.', [
+        `<div class="field"><label for="sysBackupDir">Carpeta del servidor</label>
+          <div class="input-action"><input id="sysBackupDir" type="text" required>
+            <button type="button" class="btn btn-secondary" onclick="SystemConfigPage.selectBackupDirectory()">Elegir carpeta</button></div>
+          <div class="field-hint">Mejor en otro disco: si falla el del sistema, la copia se salva.</div></div>`,
+        UI.settingRow('Conservar las copias', 'Las más antiguas se borran solas.', UI.unitInput('sysBackupRetentionDays', 'Días que se conservan las copias', 'días', 'min="1" max="365" required')),
+      ]),
+      after: () => `
+        <div class="rules rules-after">
+          ${UI.settingGroup('Copia manual', '', [UI.settingRow('Descargar una copia ahora', 'Un archivo .zip con todos los datos y las fotos. Guárdalo en un lugar seguro.',
+            `<button class="btn btn-secondary" id="btnExportBackup" onclick="SystemConfigPage.exportBackup()">${Icons.download()} Descargar</button>`),
+            '<div id="exportProgress" class="busy-row" hidden><span>Preparando la copia. Puede tardar unos minutos.</span><div class="progress busy"><div></div></div></div>'])}
+          <section class="card rule-group danger-zone">
+            <h3>Restaurar una copia</h3>
+            <p>Reemplaza <strong>todos los datos actuales</strong> por los de la copia. Lo registrado después de esa copia se pierde. Descarga antes una copia de hoy.</p>
+            <div class="restore-row">
+              <input id="restoreFileInput" type="file" accept=".zip,.sql,.backup" hidden>
+              <button class="btn btn-secondary" onclick="document.getElementById('restoreFileInput').click()">Elegir archivo</button>
+              <span id="restoreFileName" class="cell-muted">Ningún archivo elegido</span>
+              <button class="btn btn-danger" id="btnRestoreBackup" onclick="SystemConfigPage.restoreBackup()" disabled>Restaurar</button>
+            </div>
+            <div id="restoreProgress" class="busy-row" hidden><span>Restaurando los datos. No cierres esta página.</span><div class="progress busy"><div></div></div></div>
+          </section>
+        </div>`,
+      loaded() {
+        const input = document.getElementById('restoreFileInput');
+        input.onchange = () => {
+          document.getElementById('restoreFileName').textContent = input.files[0]?.name || 'Ningún archivo elegido';
+          document.getElementById('btnRestoreBackup').disabled = !input.files.length;
+        };
+      },
+    },
+
+    maintenance: {
+      button: 'Guardar limpieza',
+      saved: 'Configuración de limpieza guardada',
+      extraButton: '<button type="button" class="btn btn-danger" id="btnManualCleanup" disabled onclick="SystemConfigPage.runManualCleanup()">Limpiar ahora</button>',
+      fields: {
+        sysCleanupEnabled: ['cleanup_enabled', false],
+        sysCleanupTime: ['cleanup_time', '02:00'],
+        sysCleanupAttendanceEnabled: ['cleanup_attendance_enabled', true],
+        sysRetAttendance: ['retention_attendance_days', 1825],
+        sysCleanupAuditEnabled: ['cleanup_audit_enabled', true],
+        sysRetAudit: ['retention_audit_logs_days', 365],
+        sysCleanupSyncEnabled: ['cleanup_sync_enabled', true],
+        sysRetSync: ['retention_sync_logs_days', 30],
+      },
+      // [interruptor, días, nombre, clave en la respuesta del servidor]
+      targets: [
+        ['sysCleanupAttendanceEnabled', 'sysRetAttendance', 'Marcaciones de asistencia', 'attendance'],
+        ['sysCleanupAuditEnabled', 'sysRetAudit', 'Historial de auditoría', 'audit_logs'],
+        ['sysCleanupSyncEnabled', 'sysRetSync', 'Historial de descargas del biométrico', 'sync_logs'],
+      ],
+      html() {
+        return UI.settingGroup('Limpieza automática', 'Borra para siempre los registros antiguos, para que el sistema no crezca sin límite.', [
+          UI.settingRow('Limpiar todos los días', 'A la hora indicada.', UI.timeInput('sysCleanupTime', 'Hora de la limpieza'), 'sysCleanupEnabled'),
+        ]) + UI.settingGroup('Qué se borra y cuánto se conserva', 'Se aplica tanto a la limpieza automática como a «Limpiar ahora».', this.targets.map(([toggle, days, name]) =>
+          UI.settingRow(name, `<span id="${days}Hint"></span>`, UI.unitInput(days, `Días que se conserva: ${name}`, 'días', 'min="1" max="36500" required'), toggle)));
+      },
+      update() {
+        this.targets.forEach(([toggle, days]) => {
+          document.getElementById(`${days}Hint`).textContent = !document.getElementById(toggle).checked ? 'No se borra nunca.'
+            : `Hoy se borraría lo anterior al ${SystemConfigPage.cutoff(document.getElementById(days).value)}.`;
+        });
+      },
+    },
+
+    scheduler_settings: {
+      button: 'Guardar tareas',
+      saved: 'Tareas guardadas',
+      fields: {
+        schedReportEnabled: ['alert_admin_daily_report', true],
+        schedReportTime: ['daily_report_time', '19:00'],
+        schedAbsencesTime: ['absences_check_time', '11:00'],
+        schedCleanupEnabled: ['cleanup_enabled', false],
+        schedCleanupTime: ['cleanup_time', '02:00'],
+      },
+      html: () => `
+        <div id="schedEmailNotice"></div>
+        ${UI.settingGroup('Por correo', '', [
+          UI.settingRow('Aviso de ausencias', 'Lista de quienes no han marcado entrada a esa hora.', UI.timeInput('schedAbsencesTime', 'Hora del aviso de ausencias')),
+          UI.settingRow('Reporte diario', 'Asistencias, faltas y tardanzas del día.', UI.timeInput('schedReportTime', 'Hora del reporte diario'), 'schedReportEnabled'),
+        ])}
+        ${UI.settingGroup('Mantenimiento', '', [
+          UI.settingRow('Limpieza de datos', 'Borra registros antiguos. Lo que se conserva se elige en «Limpieza de datos».', UI.timeInput('schedCleanupTime', 'Hora de la limpieza'), 'schedCleanupEnabled'),
+          UI.settingRow('Ajuste de la hora del biométrico', 'Todos los días, hora fija.', '<span class="fixed-time">03:00</span>'),
+          UI.settingRow('Copia de seguridad', 'Todos los días, hora fija.', '<span class="fixed-time">04:00</span>'),
+        ])}`,
+      loaded() {
+        const problem = SystemConfigPage.emailProblem();
+        document.getElementById('schedEmailNotice').innerHTML = problem
+          ? `<div class="notice">${problem} <button type="button" class="link-btn" onclick="SystemConfigPage.switchTab('email_settings')">Ir a Correo</button></div>` : '';
+      },
+    },
+  },
+
+  // Fecha a partir de la cual se conserva
+  cutoff(days) {
+    const n = parseInt(days, 10);
+    if (!(n > 0)) return '…';
+    return new Date(UI.daysAgo(n) + 'T00:00:00').toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' });
+  },
+
+  // ── Correo ─────────────────────────────────────────────────────────────────
+  testEmail() {
+    // La prueba usa lo guardado en el servidor, no lo que está escrito en pantalla
+    if (this.dirty) return Toast.show('Guarda los cambios antes de enviar la prueba', 'warning');
+    Modal.open('Enviar correo de prueba', `
+      <div class="field"><label for="testEmailRecipient">Enviar a</label>
+        <input type="email" id="testEmailRecipient" value="${UI.esc(this.settings.smtp_username)}"></div>`, `
+      <button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
+      <button class="btn btn-primary" id="btnSendTestEmailSubmit">Enviar prueba</button>`);
+    document.getElementById('btnSendTestEmailSubmit').onclick = async () => {
+      const input = document.getElementById('testEmailRecipient');
+      if (!input.value.trim() || !input.checkValidity()) return Toast.show('Escribe un correo válido', 'warning');
+      const recipient = input.value.trim();
+      Modal.close();
+      Toast.show('Enviando la prueba…', 'info');
+      try {
+        await API.post('/api/settings/test-email', { recipient });
+        Toast.show(`Prueba enviada a ${UI.esc(recipient)}`, 'success');
+      } catch (e) {
+        console.error(e);
+        Toast.show(UI.esc(e.message), 'error', 8000);
+      }
+    };
+  },
+
+  // ── Copias de seguridad ────────────────────────────────────────────────────
+  async exportBackup() {
+    const button = document.getElementById('btnExportBackup'), progress = document.getElementById('exportProgress');
+    button.disabled = true;
+    progress.hidden = false;
+    try {
+      await UI.download('/api/backup/export', `copia_asistencia_${UI.isoDate()}.zip`);
+      Toast.show('Copia descargada', 'success');
+    } catch (e) {
+      console.error(e);
+      Toast.show(UI.esc(e.message), 'error');
+    } finally {
+      button.disabled = false;
+      progress.hidden = true;
+    }
+  },
+
+  restoreBackup() {
+    const file = document.getElementById('restoreFileInput').files[0];
+    if (!file) return;
+    Modal.confirm('Reemplazar todos los datos',
+      `Los datos actuales se reemplazarán por los de <strong>${UI.esc(file.name)}</strong>. No se puede deshacer.`,
+      async () => {
+        const button = document.getElementById('btnRestoreBackup'), progress = document.getElementById('restoreProgress');
+        button.disabled = true;
+        progress.hidden = false;
+        const form = new FormData();
+        form.append('file', file);
+        try {
+          await API.postForm('/api/backup/restore', form);
+          Toast.show('Datos restaurados. Recargando…', 'success');
+          setTimeout(() => window.location.reload(), 2000);
+        } catch (e) {
+          console.error(e);
+          Toast.show(UI.esc(e.message), 'error', 8000);
+          button.disabled = false;
+          progress.hidden = true;
+        }
+      });
+  },
+
+  selectBackupDirectory() {
+    const folder = '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>';
+    Modal.open('Elegir carpeta', `
+      <p class="form-intro">Carpeta del servidor: <strong id="dirBrowserPath"></strong></p>
+      <div id="dirBrowserBody" class="dir-list"></div>`, `
+      <button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
+      <button class="btn btn-primary" id="btnSelectDirSubmit" disabled>Usar esta carpeta</button>`);
+    let current = '';
+
+    const open = async path => {
+      const list = document.getElementById('dirBrowserBody');
+      list.innerHTML = '<div class="loading-overlay"><div class="spinner"></div></div>';
+      try {
+        // Para el servidor "/" significa su propia carpeta; "/." es la raíz del disco
+        const data = await API.get(`/api/backup/browse-directories?path=${encodeURIComponent(path === '/' ? '/.' : path)}`);
+        if (!data || !list.isConnected) return;
+        current = data.current_path;
+        document.getElementById('dirBrowserPath').textContent = current;
+        document.getElementById('btnSelectDirSubmit').disabled = false;
+        const item = (target, name, icon) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'dir-item';
+          b.innerHTML = UI.icon(icon) + `<span>${UI.esc(name)}</span>`;
+          b.onclick = () => open(target);
+          return b;
+        };
+        list.replaceChildren(
+          ...(data.parent_path ? [item(data.parent_path, 'Subir un nivel', '<path d="M12 19V5M5 12l7-7 7 7"/>')] : []),
+          ...(data.subdirectories || []).map(d => item(d.path, d.name, folder)));
+        if (!data.subdirectories?.length) list.insertAdjacentHTML('beforeend', '<p class="field-hint dir-empty">No hay carpetas dentro de esta.</p>');
+      } catch (e) {
+        list.innerHTML = `<div class="notice">${UI.esc(e.message)}</div>`;
+        const home = document.createElement('button');
+        home.type = 'button';
+        home.className = 'btn btn-secondary btn-sm';
+        home.textContent = 'Ir a la carpeta del sistema';
+        home.onclick = () => open('');
+        list.append(home);
+      }
+    };
+
+    open(document.getElementById('sysBackupDir').value.trim());
+    document.getElementById('btnSelectDirSubmit').onclick = () => {
+      document.getElementById('sysBackupDir').value = current;
+      this.dirty = true;
+      Modal.close();
+    };
+  },
+
+  // ── Limpieza ───────────────────────────────────────────────────────────────
+  runManualCleanup() {
+    // El servidor borra según lo guardado: con cambios pendientes se borraría algo distinto de lo que se ve
+    if (this.dirty) return Toast.show('Guarda los cambios antes de limpiar', 'warning');
+    const { targets, fields } = this.forms.maintenance;
+    const active = targets.filter(([toggle]) => this.settings[fields[toggle][0]]);
+    if (!active.length) return Toast.show('No hay nada elegido para borrar', 'warning');
+    Modal.confirm('Borrar registros antiguos', `Se borrará para siempre:<span class="confirm-list">${active.map(([, days, name]) =>
+      `<span>${name}: lo anterior al ${this.cutoff(this.settings[fields[days][0]])}</span>`).join('')}</span>`,
+      async () => {
+        const button = document.getElementById('btnManualCleanup');
+        button.classList.add('btn-loading');
+        try {
+          const { stats } = await API.post('/api/settings/manual-cleanup', {});
+          Modal.open('Limpieza terminada', `<dl class="data-list">${targets.map(([, , name, key]) =>
+            `<div><dt>${name}</dt><dd>${Number(stats?.[key] || 0).toLocaleString('es-CO')} borrados</dd></div>`).join('')}</dl>`,
+            '<button class="btn btn-primary" onclick="Modal.close()">Aceptar</button>');
+        } catch (e) {
+          console.error(e);
+          Toast.show(UI.esc(e.message), 'error');
+        } finally {
+          button.classList.remove('btn-loading');
+        }
+      });
+  },
+
+  // ── Apariencia ─────────────────────────────────────────────────────────────
   presets: {
-    default:  { p: '#3b82f6', a: '#00e676', b: '#060912', s: '#0c101e' },
-    emerald:  { p: '#10b981', a: '#34d399', b: '#030712', s: '#0f172a' },
-    ocean:    { p: '#0ea5e9', a: '#38bdf8', b: '#0f172a', s: '#1e293b' },
-    sunset:   { p: '#f43f5e', a: '#fb7185', b: '#09050d', s: '#150d22' },
-    light:    { p: '#2563eb', a: '#475569', b: '#f8fafc', s: '#ffffff' },
-    steel:    { p: '#a1a1aa', a: '#facc15', b: '#0f0f11', s: '#18181b' }
+    light:    { name: 'Azul claro', p: '#2563eb', a: '#475569', b: '#f8fafc', s: '#ffffff' },
+    default:  { name: 'Azul noche', p: '#3b82f6', a: '#00e676', b: '#060912', s: '#0c101e' },
+    emerald:  { name: 'Esmeralda',  p: '#10b981', a: '#34d399', b: '#030712', s: '#0f172a' },
+    ocean:    { name: 'Océano',     p: '#0ea5e9', a: '#38bdf8', b: '#0f172a', s: '#1e293b' },
+    sunset:   { name: 'Coral',      p: '#f43f5e', a: '#fb7185', b: '#09050d', s: '#150d22' },
+    steel:    { name: 'Acero',      p: '#a1a1aa', a: '#facc15', b: '#0f0f11', s: '#18181b' },
   },
 
-  applyPreset(preset) {
-    const colors = this.presets[preset];
-    if (!colors) return;
+  brandFields: {
+    sysSystemName: ['system_name', ''],
+    sysCompanyName: ['company_name', ''],
+    sysPrimaryColor: ['primary_color', '#1e3a5f'],
+    sysAccentColor: ['accent_color', '#00e676'],
+    sysBgBaseColor: ['bg_base_color', '#f8fafc'],
+    sysBgSurfaceColor: ['bg_surface_color', '#ffffff'],
+  },
+  colorIds: ['sysPrimaryColor', 'sysAccentColor', 'sysBgBaseColor', 'sysBgSurfaceColor'],
 
-    document.getElementById('sysPrimaryColor').value = colors.p;
-    document.getElementById('sysPrimaryColorHex').textContent = colors.p.toUpperCase();
-    document.getElementById('sysAccentColor').value = colors.a;
-    document.getElementById('sysAccentColorHex').textContent = colors.a.toUpperCase();
-    document.getElementById('sysBgBaseColor').value = colors.b;
-    document.getElementById('sysBgBaseColorHex').textContent = colors.b.toUpperCase();
-    document.getElementById('sysBgSurfaceColor').value = colors.s;
-    document.getElementById('sysBgSurfaceColorHex').textContent = colors.s.toUpperCase();
-    document.getElementById('sysThemePreset').value = preset;
+  async renderBranding(content) {
+    const color = (id, name, hint) => `
+      <div class="field"><label for="${id}">${name}</label>
+        <div class="color-field"><input id="${id}" type="color"><span id="${id}Hex"></span></div>
+        <div class="field-hint">${hint}</div></div>`;
+    content.innerHTML = `
+      <form class="rules" id="brandForm">
+        ${UI.settingGroup('Identidad', '', [`
+          <div class="form-row">
+            <div class="field"><label for="sysSystemName">Nombre del sistema</label><input id="sysSystemName" type="text" required></div>
+            <div class="field"><label for="sysCompanyName">Nombre de la empresa o sede</label><input id="sysCompanyName" type="text" required></div>
+          </div>
+          <span class="field-label">Logotipo</span>
+          <div class="logo-field">
+            <div id="sysLogoPreviewContainer" class="logo-preview">
+              ${UI.icon('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>', 24)}
+              <img id="sysLogoImgPreview" alt="Logotipo actual" hidden>
+            </div>
+            <div>
+              <input id="sysLogoFileInput" type="file" accept=".png,.jpg,.jpeg,.svg" hidden>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('sysLogoFileInput').click()">Elegir archivo</button>
+              <div class="field-hint">PNG o SVG, máximo 2 MB. Se guarda al elegirlo.</div>
+            </div>
+          </div>`])}
+        ${UI.settingGroup('Paleta', '', [`
+          <div class="preset-grid">
+            ${Object.entries(this.presets).map(([id, c]) => `
+              <button type="button" class="preset-btn" data-preset="${id}" onclick="SystemConfigPage.applyPreset('${id}')">
+                <span class="preset-swatches">${[c.p, c.s, c.b].map(x => `<span style="background:${x}"></span>`).join('')}</span>${c.name}
+              </button>`).join('')}
+          </div>`])}
+        ${UI.settingGroup('Colores personalizados', '', [`
+          <div class="form-row">
+            ${color('sysPrimaryColor', 'Color principal', 'Botones, selección y enlaces. Se ajusta si no se lee bien sobre el fondo.')}
+            ${color('sysAccentColor', 'Color secundario', 'Línea de los encabezados en los reportes PDF.')}
+            ${color('sysBgBaseColor', 'Fondo de la página', 'Con un fondo oscuro, todo el sistema usa colores oscuros.')}
+            ${color('sysBgSurfaceColor', 'Fondo de las tarjetas', 'También se usa en el menú y las ventanas.')}
+          </div>`])}
+        <div class="rules-save"><button type="submit" class="btn btn-primary" id="btnSaveBranding" disabled>Guardar apariencia</button></div>
+      </form>`;
 
-    window.applyThemeColors(colors.p, colors.a, colors.b, colors.s);
-    this.markPreset(preset);
+    this.colorIds.forEach(id => document.getElementById(id).addEventListener('input', () => {
+      this.preset = 'custom';
+      this.previewColors();
+    }));
+    document.getElementById('sysLogoFileInput').addEventListener('change', e => this.handleLogoUpload(e));
+    document.getElementById('brandForm').addEventListener('submit', e => { e.preventDefault(); this.saveBranding(); });
+
+    try {
+      const data = await this.loadSettings();
+      if (!UI.fillFields(this.brandFields, data)) return;
+      // Solo se resalta la paleta si los colores guardados siguen siendo los suyos
+      const saved = this.presets[data.theme_preset];
+      this.preset = data.theme_preset;
+      this.showColors(!!saved && saved.p === data.primary_color && saved.b === data.bg_base_color);
+      this.showLogo(data.logo_path);
+      document.getElementById('btnSaveBranding').disabled = false;
+    } catch (e) {
+      console.error(e);
+      Toast.show('No se pudo cargar la apariencia', 'error');
+    }
   },
 
-  // Resalta la paleta activa (null = colores personalizados)
-  markPreset(preset) {
+  applyPreset(id) {
+    const c = this.presets[id];
+    [c.p, c.a, c.b, c.s].forEach((value, i) => { document.getElementById(this.colorIds[i]).value = value; });
+    this.preset = id;
+    this.previewColors();
+  },
+
+  showColors(isPreset) {
+    this.colorIds.forEach(id => { document.getElementById(`${id}Hex`).textContent = document.getElementById(id).value.toUpperCase(); });
     document.querySelectorAll('.preset-btn').forEach(btn => {
-      const active = !!preset && btn.getAttribute('onclick').includes(`'${preset}'`);
+      const active = isPreset && btn.dataset.preset === this.preset;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
   },
 
-  async loadBranding() {
-    try {
-      const data = await API.get('/api/settings');
-      this.settings = data;
+  previewColors() {
+    this.showColors(this.preset !== 'custom');
+    window.applyThemeColors(...this.colorIds.map(id => document.getElementById(id).value));
+    // Al salir sin guardar se recuperan los colores guardados
+    if (this.previewing) return;
+    this.previewing = true;
+    window.addEventListener('hashchange', () => { this.previewing = false; window.loadSystemBranding(); }, { once: true });
+  },
 
-      document.getElementById('sysSystemName').value = data.system_name || '';
-      document.getElementById('sysCompanyName').value = data.company_name || '';
-      document.getElementById('sysPrimaryColor').value = data.primary_color || '#1e3a5f';
-      document.getElementById('sysPrimaryColorHex').textContent = (data.primary_color || '#1e3a5f').toUpperCase();
-      document.getElementById('sysAccentColor').value = data.accent_color || '#00e676';
-      document.getElementById('sysAccentColorHex').textContent = (data.accent_color || '#00e676').toUpperCase();
-
-      document.getElementById('sysBgBaseColor').value = data.bg_base_color || '#f3f5fa';
-      document.getElementById('sysBgBaseColorHex').textContent = (data.bg_base_color || '#f3f5fa').toUpperCase();
-      document.getElementById('sysBgSurfaceColor').value = data.bg_surface_color || '#ffffff';
-      document.getElementById('sysBgSurfaceColorHex').textContent = (data.bg_surface_color || '#ffffff').toUpperCase();
-
-      document.getElementById('sysButtonStyle').value = data.button_style || 'rounded';
-      document.getElementById('sysSidebarStyle').value = data.sidebar_style || 'dark';
-      document.getElementById('sysCardStyle').value = data.card_style || 'glass';
-      document.getElementById('sysEnableMeshBg').checked = data.enable_mesh_bg ?? true;
-      document.getElementById('sysThemePreset').value = data.theme_preset || 'default';
-
-      // Solo se resalta la paleta si los colores guardados siguen siendo los suyos
-      const saved = this.presets[data.theme_preset];
-      this.markPreset(saved && saved.p === data.primary_color && saved.b === data.bg_base_color ? data.theme_preset : null);
-
-      const svgDef = document.getElementById('sysLogoSvgDefault');
-      const imgPrev = document.getElementById('sysLogoImgPreview');
-      const prevContainer = document.getElementById('sysLogoPreviewContainer');
-      if (data.logo_path) {
-        svgDef.style.display = 'none';
-        imgPrev.src = data.logo_path;
-        imgPrev.style.display = 'block';
-        if (prevContainer) {
-          prevContainer.style.background = 'none';
-          prevContainer.style.border = 'none';
-          prevContainer.style.width = '64px';
-          prevContainer.style.height = '64px';
-          prevContainer.style.borderRadius = '50%';
-          prevContainer.style.overflow = 'hidden';
-          imgPrev.style.width = '100%';
-          imgPrev.style.height = '100%';
-          imgPrev.style.objectFit = 'cover';
-          imgPrev.style.maxWidth = '';
-        }
-      } else {
-        svgDef.style.display = 'block';
-        imgPrev.style.display = 'none';
-        if (prevContainer) {
-          prevContainer.style.background = '';
-          prevContainer.style.width = '';
-          prevContainer.style.height = '';
-          prevContainer.style.border = '';
-          prevContainer.style.borderRadius = '';
-          prevContainer.style.overflow = '';
-        }
-      }
-    } catch (e) {
-      console.error(e);
-      Toast.show('Error al cargar la personalización de marca', 'error');
-    }
+  showLogo(path) {
+    const img = document.getElementById('sysLogoImgPreview');
+    img.hidden = !path;
+    if (path) img.src = path;
+    document.getElementById('sysLogoPreviewContainer').classList.toggle('has-logo', !!path);
   },
 
   async handleLogoUpload(event) {
     const file = event.target.files[0];
     if (!file) return;
-
-    const formData = new FormData();
-    formData.append('file', file);
-
-    Toast.show('Subiendo logotipo...', 'info');
-
+    if (file.size > 2 * 1024 * 1024) return Toast.show('El logotipo no puede pesar más de 2 MB', 'warning');
+    const form = new FormData();
+    form.append('file', file);
     try {
-      const data = await API.postForm('/api/settings/logo', formData);
-      Toast.show('Logotipo actualizado con éxito', 'success');
-      
-      const svgDef = document.getElementById('sysLogoSvgDefault');
-      const imgPrev = document.getElementById('sysLogoImgPreview');
-      const prevContainer = document.getElementById('sysLogoPreviewContainer');
-      svgDef.style.display = 'none';
-      imgPrev.src = data.logo_path;
-      imgPrev.style.display = 'block';
-      if (prevContainer) {
-        prevContainer.style.background = 'none';
-        prevContainer.style.border = 'none';
-        prevContainer.style.width = '64px';
-        prevContainer.style.height = '64px';
-        prevContainer.style.borderRadius = '50%';
-        prevContainer.style.overflow = 'hidden';
-        imgPrev.style.width = '100%';
-        imgPrev.style.height = '100%';
-        imgPrev.style.objectFit = 'cover';
-        imgPrev.style.maxWidth = '';
-      }
-
-      if (window.loadSystemBranding) {
-        await window.loadSystemBranding();
-      }
+      const data = await API.postForm('/api/settings/logo', form);
+      this.showLogo(data.logo_path);
+      Toast.show('Logotipo guardado', 'success');
+      await window.loadSystemBranding();
+      if (this.previewing) window.applyThemeColors(...this.colorIds.map(id => document.getElementById(id).value));
     } catch (e) {
       console.error(e);
-      Toast.show(e.message, 'error');
+      Toast.show(UI.esc(e.message), 'error');
     }
   },
+
   async saveBranding() {
-    const systemName = document.getElementById('sysSystemName').value.trim();
-    const companyName = document.getElementById('sysCompanyName').value.trim();
-    const primaryColor = document.getElementById('sysPrimaryColor').value;
-    const accentColor = document.getElementById('sysAccentColor').value;
-    const bgBaseColor = document.getElementById('sysBgBaseColor').value;
-    const bgSurfaceColor = document.getElementById('sysBgSurfaceColor').value;
-    const buttonStyle = document.getElementById('sysButtonStyle').value;
-    const sidebarStyle = document.getElementById('sysSidebarStyle').value;
-    const themePreset = document.getElementById('sysThemePreset').value;
-    const cardStyle = document.getElementById('sysCardStyle').value;
-    const enableMeshBg = document.getElementById('sysEnableMeshBg').checked;
-
-    if (!systemName) {
-      Toast.show('Por favor, ingresa el nombre del sistema', 'warning');
-      return;
-    }
-    if (!companyName) {
-      Toast.show('Por favor, ingresa el nombre de la empresa', 'warning');
-      return;
-    }
-
-    try {
-      if (!this.settings || !this.settings.work_days) {
-        const currentData = await API.get('/api/settings');
-        this.settings = currentData;
-      }
-
-      const payload = {
-        ...this.settings,
-        system_name: systemName,
-        company_name: companyName,
-        primary_color: primaryColor,
-        accent_color: accentColor,
-        bg_base_color: bgBaseColor,
-        bg_surface_color: bgSurfaceColor,
-        button_style: buttonStyle,
-        sidebar_style: sidebarStyle,
-        theme_preset: themePreset,
-        card_style: cardStyle,
-        enable_mesh_bg: enableMeshBg
-      };
-
-      await API.put('/api/settings', payload);
-
-      Toast.show('Apariencia y marca guardadas correctamente', 'success');
-
-      if (window.loadSystemBranding) {
-        await window.loadSystemBranding();
-      }
-    } catch (e) {
-      console.error(e);
-      Toast.show(e.message, 'error');
-    }
+    const data = { ...UI.readFields(this.brandFields), theme_preset: this.preset || 'custom' };
+    if (!data.system_name || !data.company_name) return Toast.show('Escribe el nombre del sistema y el de la empresa', 'warning');
+    if (await this.save(data, 'Apariencia guardada')) await window.loadSystemBranding();
   },
-
-  // ── Email/SMTP ───────────────────────────────────────────────────────────────
-
-  async loadEmailSettings() {
-    try {
-      const data = await API.get('/api/settings');
-      this.settings = data;
-
-      document.getElementById('sysEmailNotificationsEnabled').checked = data.email_notifications_enabled ?? false;
-      document.getElementById('sysSmtpHost').value = data.smtp_host || 'smtp.gmail.com';
-      document.getElementById('sysSmtpPort').value = data.smtp_port ?? 587;
-      document.getElementById('sysSmtpUseTls').checked = data.smtp_use_tls ?? true;
-      document.getElementById('sysSmtpUsername').value = data.smtp_username || '';
-      document.getElementById('sysSmtpPassword').value = data.smtp_password ? '••••••••' : '';
-      document.getElementById('sysEmailAlertsRecipients').value = data.email_alerts_recipients || '';
-      
-      document.getElementById('sysAlertDeviceOffline').checked = data.alert_device_offline ?? true;
-      document.getElementById('sysAlertEmployeeLateness').checked = data.alert_employee_lateness ?? true;
-      document.getElementById('sysAlertAdminDailyReport').checked = data.alert_admin_daily_report ?? true;
-    } catch (e) {
-      console.error(e);
-      Toast.show('Error al cargar la configuración de correo', 'error');
-    }
-  },
-
-  async saveEmailSettings() {
-    const enabled = document.getElementById('sysEmailNotificationsEnabled').checked;
-    const host = document.getElementById('sysSmtpHost').value.trim();
-    const port = parseInt(document.getElementById('sysSmtpPort').value) || 587;
-    const username = document.getElementById('sysSmtpUsername').value.trim();
-    const password = document.getElementById('sysSmtpPassword').value;
-    const useTls = document.getElementById('sysSmtpUseTls').checked;
-    const recipients = document.getElementById('sysEmailAlertsRecipients').value.trim();
-    const alertDeviceOffline = document.getElementById('sysAlertDeviceOffline').checked;
-    const alertEmployeeLateness = document.getElementById('sysAlertEmployeeLateness').checked;
-    const alertAdminDailyReport = document.getElementById('sysAlertAdminDailyReport').checked;
-
-    try {
-      if (!this.settings.work_days) {
-        const currentData = await API.get('/api/settings');
-        this.settings = currentData;
-      }
-
-      await API.put('/api/settings', {
-        ...this.settings,
-        smtp_host: host,
-        smtp_port: port,
-        smtp_username: username,
-        smtp_password: password,
-        smtp_use_tls: useTls,
-        email_notifications_enabled: enabled,
-        email_alerts_recipients: recipients,
-        alert_device_offline: alertDeviceOffline,
-        alert_employee_lateness: alertEmployeeLateness,
-        alert_admin_daily_report: alertAdminDailyReport
-      });
-
-      Toast.show('Configuración de correo guardada correctamente', 'success');
-      
-      this.settings.smtp_host = host;
-      this.settings.smtp_port = port;
-      this.settings.smtp_username = username;
-      if (password && password !== '••••••••') this.settings.smtp_password = password;
-      this.settings.smtp_use_tls = useTls;
-      this.settings.email_notifications_enabled = enabled;
-      this.settings.email_alerts_recipients = recipients;
-      this.settings.alert_device_offline = alertDeviceOffline;
-      this.settings.alert_employee_lateness = alertEmployeeLateness;
-      this.settings.alert_admin_daily_report = alertAdminDailyReport;
-    } catch (e) {
-      console.error(e);
-      Toast.show(e.message, 'error');
-    }
-  },
-
-  async testEmail() {
-    const defaultEmail = this.settings.smtp_username || '';
-    const html = `
-      <div style="padding: 10px 0;">
-        <p style="font-size: 0.85rem; color: var(--text-2); margin-bottom: 16px; line-height: 1.4;">
-          Introduce la dirección de correo electrónico a la que deseas enviar el mensaje de prueba:
-        </p>
-        <div class="field">
-          <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-1);">Correo de Destino</label>
-          <input type="email" id="testEmailRecipient" placeholder="ejemplo@correo.com" value="${defaultEmail}" style="width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-1);" />
-        </div>
-      </div>
-    `;
-    const footer = `
-      <button class="btn btn-secondary" onclick="Modal.close()" style="margin-right: 8px;">Cancelar</button>
-      <button class="btn btn-primary" id="btnSendTestEmailSubmit">Enviar Prueba</button>
-    `;
-    Modal.open("Enviar Correo de Prueba", html, footer);
-
-    document.getElementById('btnSendTestEmailSubmit')?.addEventListener('click', async () => {
-      const recipient = document.getElementById('testEmailRecipient').value.trim();
-      if (!recipient) {
-        Toast.show('Introduce un correo electrónico válido', 'warning');
-        return;
-      }
-      Modal.close();
-      Toast.show('Enviando correo de prueba...', 'info');
-      try {
-        const response = await API.post('/api/settings/test-email', { recipient: recipient });
-        Toast.show(response.message || '¡Correo de prueba enviado con éxito!', 'success');
-      } catch (e) {
-        console.error(e);
-        Toast.show('Error al enviar correo de prueba: ' + e.message, 'error');
-      }
-    });
-  },
-
-  // ── Backup & Restore ────────────────────────────────────────────────────────
-
-  async exportBackup() {
-    const btn = document.getElementById('btnExportBackup');
-    const progress = document.getElementById('exportProgress');
-    if (btn) btn.disabled = true;
-    if (progress) progress.style.display = 'block';
-    
-    Toast.show('Generando copia de seguridad...', 'info');
-    try {
-      const token = API.token();
-      const response = await fetch('/api/backup/export', {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      if (!response.ok) throw new Error('Error al generar la copia de seguridad.');
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `backup_${new Date().toISOString().slice(0,10)}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      Toast.show('Copia de seguridad descargada.', 'success');
-    } catch (e) {
-      console.error(e);
-      Toast.show(e.message, 'error');
-    } finally {
-      if (btn) btn.disabled = false;
-      if (progress) progress.style.display = 'none';
-    }
-  },
-
-  async restoreBackup() {
-    const fileInput = document.getElementById('restoreFileInput');
-    const file = fileInput.files[0];
-    if (!file) {
-      Toast.show('Selecciona un archivo de copia de seguridad (.zip, .sql o .backup).', 'warning');
-      return;
-    }
-
-    Modal.confirm(
-      '¿Restaurar Base de Datos e Imágenes?',
-      '¿Estás seguro de restaurar? Todos los datos actuales del sistema y las fotos de los empleados serán sobrescritos por el respaldo. El servidor podría reiniciarse.',
-      async () => {
-        const btn = document.getElementById('btnRestoreBackup');
-        const progress = document.getElementById('restoreProgress');
-        if (btn) btn.disabled = true;
-        if (progress) progress.style.display = 'block';
-
-        Toast.show('Restaurando base de datos, por favor espera...', 'info');
-        const formData = new FormData();
-        formData.append('file', file);
-
-        try {
-          const token = API.token();
-          const response = await fetch('/api/backup/restore', {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${token}`
-            },
-            body: formData
-          });
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.detail || 'Fallo al restaurar.');
-          Toast.show('Base de datos restaurada correctamente. Recargando la aplicación...', 'success');
-          setTimeout(() => window.location.reload(), 2000);
-        } catch (e) {
-          console.error(e);
-          Toast.show(e.message || 'Error al restaurar base de datos.', 'error');
-          if (btn) btn.disabled = false;
-          if (progress) progress.style.display = 'none';
-        }
-      },
-      'danger'
-    );
-  },
-
-  async loadBackupSettings() {
-    try {
-      const data = await API.get('/api/settings');
-      this.settings = data;
-      
-      document.getElementById('sysBackupDir').value = data.backup_dir || 'backups';
-      document.getElementById('sysBackupRetentionDays').value = data.backup_retention_days ?? 7;
-    } catch(e) {
-      console.error(e);
-      Toast.show('Error al cargar la configuración de backups automáticos', 'error');
-    }
-  },
-
-  async saveBackupSettings() {
-    const backupDir = document.getElementById('sysBackupDir').value.trim();
-    const retentionDays = parseInt(document.getElementById('sysBackupRetentionDays').value) || 7;
-    
-    try {
-      if (!this.settings || !this.settings.work_days) {
-        const currentData = await API.get('/api/settings');
-        this.settings = currentData;
-      }
-      
-      await API.put('/api/settings', {
-        ...this.settings,
-        backup_dir: backupDir,
-        backup_retention_days: retentionDays
-      });
-      
-      Toast.show('Configuración de copias de seguridad guardada correctamente', 'success');
-      this.settings.backup_dir = backupDir;
-      this.settings.backup_retention_days = retentionDays;
-    } catch(e) {
-      console.error(e);
-      Toast.show('Error al guardar la configuración de backups: ' + e.message, 'error');
-    }
-  },
-
-  async selectBackupDirectory() {
-    const inputVal = document.getElementById('sysBackupDir').value.trim() || '/';
-    
-    // Función para renderizar el explorador de carpetas en el modal
-    const renderBrowser = async (targetPath) => {
-      const modalBody = document.getElementById('dirBrowserBody');
-      if (!modalBody) return;
-      
-      modalBody.innerHTML = `
-        <div style="display:flex; justify-content:center; align-items:center; padding: 20px; color: var(--text-2); gap: 10px;">
-          <div class="spinner"></div> Cargando directorios...
-        </div>
-      `;
-      
-      try {
-        let url = '/api/backup/browse-directories';
-        if (targetPath) {
-          url += `?path=${encodeURIComponent(targetPath)}`;
-        }
-        
-        const token = API.token();
-        const response = await fetch(url, {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        
-        if (!response.ok) {
-          const errData = await response.json();
-          throw new Error(errData.detail || 'Error al listar carpetas');
-        }
-        
-        const data = await response.json();
-        const currentPath = data.current_path;
-        const parentPath = data.parent_path;
-        const subdirs = data.subdirectories || [];
-        
-        // Guardar la ruta actual en un atributo para recuperarla al confirmar
-        modalBody.dataset.currentPath = currentPath;
-        
-        // Actualizar la barra de dirección en la UI del modal
-        const pathInput = document.getElementById('dirBrowserPath');
-        if (pathInput) pathInput.value = currentPath;
-        
-        let htmlList = '';
-        
-        // Mostrar botón de retroceso si no estamos en la raíz absoluta
-        if (parentPath) {
-          htmlList += `
-            <div class="dir-item" data-path="${parentPath}" style="display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 8px; cursor: pointer; background: var(--surface-2); margin-bottom: 8px; border: 1px dashed var(--border); transition: all 0.2s;" onmouseover="this.style.background='var(--surface-3)'" onmouseout="this.style.background='var(--surface-2)'">
-              <svg viewBox="0 0 24 24" width="18" height="18" stroke="var(--accent)" stroke-width="2" fill="none"><polyline points="15 18 9 12 15 6"></polyline></svg>
-              <span style="font-weight: bold; font-size: 0.85rem; color: var(--text-1);">.. (Subir un nivel)</span>
-            </div>
-          `;
-        }
-        
-        if (subdirs.length === 0) {
-          htmlList += `
-            <div style="text-align: center; color: var(--text-3); padding: 30px; font-size: 0.85rem;">
-              No hay subcarpetas en este directorio.
-            </div>
-          `;
-        } else {
-          htmlList += `<div style="max-height: 250px; overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 4px;">`;
-          subdirs.forEach(dir => {
-            const isDrive = dir.name.endsWith(':\\') || dir.name.endsWith(':/') || (dir.name.length === 3 && dir.name.includes(':'));
-            const iconSvg = isDrive 
-              ? `<svg viewBox="0 0 24 24" width="18" height="18" stroke="var(--accent)" stroke-width="2" fill="none"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>`
-              : `<svg viewBox="0 0 24 24" width="18" height="18" stroke="var(--accent)" stroke-width="2" fill="none"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`;
-            
-            htmlList += `
-              <div class="dir-item" data-path="${dir.path}" style="display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; transition: all 0.2s;" onmouseover="this.style.background='var(--surface-3)'; this.style.borderColor='var(--border)'" onmouseout="this.style.background='transparent'; this.style.borderColor='transparent'">
-                ${iconSvg}
-                <span style="font-size: 0.85rem; color: var(--text-2); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${dir.name}</span>
-              </div>
-            `;
-          });
-          htmlList += `</div>`;
-        }
-        
-        modalBody.innerHTML = htmlList;
-        
-        // Asignar los eventos de click a los elementos de la lista
-        modalBody.querySelectorAll('.dir-item').forEach(el => {
-          el.addEventListener('click', () => {
-            const newPath = el.getAttribute('data-path');
-            renderBrowser(newPath);
-          });
-        });
-        
-      } catch (err) {
-        modalBody.innerHTML = `
-          <div style="text-align: center; color: var(--danger); padding: 25px; font-size: 0.85rem; font-weight: bold;">
-            Error: ${err.message}
-          </div>
-        `;
-      }
-    };
-    
-    // Contenido del modal
-    const html = `
-      <div style="padding: 5px 0;">
-        <p style="font-size: 0.85rem; color: var(--text-2); margin-bottom: 12px; line-height: 1.4;">
-          Navega por las carpetas del servidor y selecciona dónde se almacenarán los backups.
-        </p>
-        <div class="field" style="margin-bottom: 12px;">
-          <label style="font-weight: 600; font-size: 0.8rem; color: var(--text-1);">Ruta Seleccionada</label>
-          <input type="text" id="dirBrowserPath" readonly style="width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-family: monospace; font-size: 0.8rem;" />
-        </div>
-        <div id="dirBrowserBody" style="background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px; min-height: 200px;">
-        </div>
-      </div>
-    `;
-    
-    const footer = `
-      <button class="btn btn-secondary" onclick="Modal.close()" style="margin-right: 8px;">Cancelar</button>
-      <button class="btn btn-primary" id="btnSelectDirSubmit" style="font-weight: bold;">Seleccionar Esta Carpeta</button>
-    `;
-    
-    Modal.open("Seleccionar Carpeta", html, footer);
-    
-    // Cargar explorador
-    renderBrowser(inputVal);
-    
-    document.getElementById('btnSelectDirSubmit')?.addEventListener('click', () => {
-      const modalBody = document.getElementById('dirBrowserBody');
-      const selectedPath = modalBody?.dataset.currentPath;
-      if (selectedPath) {
-        document.getElementById('sysBackupDir').value = selectedPath;
-        Modal.close();
-      }
-    });
-  },
-
-  // ── Maintenance/Cleanup ──────────────────────────────────────────────────────
-
-  async loadCleanupSettings() {
-    try {
-      const data = await API.get('/api/settings');
-      this.settings = data;
-      
-      document.getElementById('sysCleanupEnabled').checked = data.cleanup_enabled ?? false;
-      document.getElementById('sysCleanupTime').value = data.cleanup_time || '02:00';
-      
-      document.getElementById('sysCleanupAttendanceEnabled').checked = data.cleanup_attendance_enabled ?? true;
-      document.getElementById('sysRetAttendance').value = data.retention_attendance_days || 1825;
-      
-      document.getElementById('sysCleanupAuditEnabled').checked = data.cleanup_audit_enabled ?? true;
-      document.getElementById('sysRetAudit').value = data.retention_audit_logs_days || 365;
-      
-      document.getElementById('sysCleanupSyncEnabled').checked = data.cleanup_sync_enabled ?? true;
-      document.getElementById('sysRetSync').value = data.retention_sync_logs_days || 30;
-      
-    } catch(e) {
-      console.error(e);
-      Toast.show('Error al cargar la configuración de limpieza', 'error');
-    }
-  },
-
-  async saveCleanupSettings() {
-    const enabled = document.getElementById('sysCleanupEnabled').checked;
-    const time = document.getElementById('sysCleanupTime').value || '02:00';
-    
-    const attEnabled = document.getElementById('sysCleanupAttendanceEnabled').checked;
-    const attDays = parseInt(document.getElementById('sysRetAttendance').value) || 1825;
-    
-    const auditEnabled = document.getElementById('sysCleanupAuditEnabled').checked;
-    const auditDays = parseInt(document.getElementById('sysRetAudit').value) || 365;
-    
-    const syncEnabled = document.getElementById('sysCleanupSyncEnabled').checked;
-    const syncDays = parseInt(document.getElementById('sysRetSync').value) || 30;
-
-    try {
-      if (!this.settings.work_days) {
-        this.settings = await API.get('/api/settings');
-      }
-
-      await API.put('/api/settings', {
-        ...this.settings,
-        cleanup_enabled: enabled,
-        cleanup_time: time,
-        cleanup_attendance_enabled: attEnabled,
-        retention_attendance_days: attDays,
-        cleanup_audit_enabled: auditEnabled,
-        retention_audit_logs_days: auditDays,
-        cleanup_sync_enabled: syncEnabled,
-        retention_sync_logs_days: syncDays
-      });
-
-      Toast.show('Configuración de mantenimiento guardada correctamente', 'success');
-      
-      this.settings.cleanup_enabled = enabled;
-      this.settings.cleanup_time = time;
-      this.settings.cleanup_attendance_enabled = attEnabled;
-      this.settings.retention_attendance_days = attDays;
-      this.settings.cleanup_audit_enabled = auditEnabled;
-      this.settings.retention_audit_logs_days = auditDays;
-      this.settings.cleanup_sync_enabled = syncEnabled;
-      this.settings.retention_sync_logs_days = syncDays;
-      
-    } catch (e) {
-      console.error(e);
-      Toast.show(e.message, 'error');
-    }
-  },
-
-  async runManualCleanup() {
-    Modal.confirm(
-      '⚠️ Ejecutar Limpieza Manual',
-      '¿Estás seguro? Estás a punto de borrar definitivamente todos los registros y logs anteriores a las fechas configuradas. Esta acción NO se puede deshacer y los registros desaparecerán de los reportes.',
-      async () => {
-        const btn = document.getElementById('btnManualCleanup');
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner" style="width:14px;height:14px;display:inline-block;border-width:2px;margin-right:6px"></span> Limpiando...';
-        }
-        
-        try {
-          const response = await API.post('/api/settings/manual-cleanup', {});
-          Toast.show('¡Mantenimiento exitoso!', 'success');
-          
-          const detailsHtml = `
-            <div style="padding: 10px 0; text-align: left;">
-              <div style="font-size: 0.95rem; color: var(--success); font-weight: 600; margin-bottom: 16px; display: flex; align-items: center; gap: 8px;">
-                <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                Limpieza de base de datos completada
-              </div>
-              <p style="font-size: 0.85rem; color: var(--text-2); line-height: 1.4; margin-bottom: 16px;">
-                Se han depurado los registros históricos obsoletos del sistema:
-              </p>
-              <table style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
-                <tr style="border-bottom: 1px solid var(--border);">
-                  <td style="padding: 10px 8px; color: var(--text-2);">Asistencias y Faltas:</td>
-                  <td style="padding: 10px 8px; font-weight: 700; text-align: right; color: var(--text-1);">${response.stats.attendance} registros</td>
-                </tr>
-                <tr style="border-bottom: 1px solid var(--border);">
-                  <td style="padding: 10px 8px; color: var(--text-2);">Logs de Biométrico:</td>
-                  <td style="padding: 10px 8px; font-weight: 700; text-align: right; color: var(--text-1);">${response.stats.sync_logs} registros</td>
-                </tr>
-                <tr style="border-bottom: 1px solid var(--border);">
-                  <td style="padding: 10px 8px; color: var(--text-2);">Logs de Auditoría:</td>
-                  <td style="padding: 10px 8px; font-weight: 700; text-align: right; color: var(--text-1);">${response.stats.audit_logs} registros</td>
-                </tr>
-              </table>
-            </div>
-          `;
-          Modal.open('Resultado de Limpieza', detailsHtml, `<button class="btn btn-primary" onclick="Modal.close()" style="width:100%; padding:12px;">Aceptar</button>`);
-        } catch (e) {
-          console.error(e);
-          Toast.show(e.message || 'Error al ejecutar la limpieza', 'error');
-        } finally {
-          if (btn) {
-              btn.disabled = false;
-              btn.innerHTML = 'Ejecutar Limpieza Manual Ahora';
-          }
-        }
-      },
-      'danger'
-    );
-  },
-
-  async loadSchedulerSettings() {
-    try {
-      const sysData = await API.get('/api/settings');
-      this.settings = sysData;
-      
-      // Revisión de Ausencias (email_notifications_enabled y email_alerts_recipients de SystemConfig)
-      document.getElementById('schedAbsencesEnabled').checked = (sysData.email_notifications_enabled && sysData.email_alerts_recipients) ? true : false;
-      document.getElementById('schedAbsencesTime').value = (sysData.absences_check_time && sysData.absences_check_time.length >= 5) ? sysData.absences_check_time.slice(0, 5) : '11:00';
-      
-      // Envío de Reporte Diario (alert_admin_daily_report)
-      document.getElementById('schedReportEnabled').checked = (sysData.email_notifications_enabled && sysData.alert_admin_daily_report) ? true : false;
-      document.getElementById('schedReportTime').value = (sysData.daily_report_time && sysData.daily_report_time.length >= 5) ? sysData.daily_report_time.slice(0, 5) : '19:00';
-      
-      // Limpieza de datos
-      document.getElementById('schedCleanupEnabled').checked = sysData.cleanup_enabled ?? false;
-      document.getElementById('schedCleanupTime').value = (sysData.cleanup_time && sysData.cleanup_time.length >= 5) ? sysData.cleanup_time.slice(0, 5) : '02:00';
-      
-    } catch(e) {
-      console.error(e);
-      Toast.show('Error al cargar la configuración de tareas: ' + e.message, 'error');
-    }
-  },
-
-  async saveSchedulerSettings() {
-    try {
-      const absencesEnabled = document.getElementById('schedAbsencesEnabled').checked;
-      const absencesTime = document.getElementById('schedAbsencesTime').value || '11:00';
-      
-      const reportEnabled = document.getElementById('schedReportEnabled').checked;
-      const reportTime = document.getElementById('schedReportTime').value || '19:00';
-      
-      const cleanupEnabled = document.getElementById('schedCleanupEnabled').checked;
-      const cleanupTime = document.getElementById('schedCleanupTime').value || '02:00';
-      
-      // Si no tenemos cargada la configuración, la obtenemos para no pisar otros campos
-      if (!this.settings.work_days) {
-        this.settings = await API.get('/api/settings');
-      }
-      
-      // Actualizar el correo global maestro de notificaciones a True si cualquiera de las alertas se activa
-      let emailGlobalEnabled = this.settings.email_notifications_enabled;
-      if (absencesEnabled || reportEnabled) {
-        emailGlobalEnabled = true;
-      }
-      
-      await API.put('/api/settings', {
-        ...this.settings,
-        email_notifications_enabled: emailGlobalEnabled,
-        alert_admin_daily_report: reportEnabled,
-        absences_check_time: absencesTime,
-        daily_report_time: reportTime,
-        cleanup_enabled: cleanupEnabled,
-        cleanup_time: cleanupTime
-      });
-      
-      // Actualizar variables en memoria
-      this.settings.email_notifications_enabled = emailGlobalEnabled;
-      this.settings.alert_admin_daily_report = reportEnabled;
-      this.settings.absences_check_time = absencesTime;
-      this.settings.daily_report_time = reportTime;
-      this.settings.cleanup_enabled = cleanupEnabled;
-      this.settings.cleanup_time = cleanupTime;
-      
-      Toast.show('Programación de tareas guardada correctamente.', 'success');
-      
-    } catch(e) {
-      console.error(e);
-      Toast.show('Error al guardar la configuración de tareas: ' + e.message, 'error');
-    }
-  }
 };

@@ -27,7 +27,6 @@
   --surface-1:    #ffffff;
   --surface-2:    #f4f6f9;
   --surface-3:    #e8ecf1;
-  --bg-raised:    var(--surface-1);
 
   --border:       #e2e7ee;
   --border-light: #d3dae4;
@@ -65,28 +64,17 @@
   --radius-sm:    6px;
   --radius-inner: 8px;
 
-  --shadow:          none;
   --shadow-elevated: 0 12px 32px -8px rgba(23, 33, 47, .22), 0 2px 6px rgba(23, 33, 47, .08);
   --focus-ring:      0 0 0 3px rgba(var(--accent-rgb), .2);
   --scrim:           rgba(23, 33, 47, .42);
 
   --font-body:    'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-display: var(--font-body);
   --font-mono:    'IBM Plex Mono', ui-monospace, Consolas, monospace;
 
   --control-h:    36px;
   --sidebar-w:    244px;
   --topbar-h:     60px;
   --ease-out:     cubic-bezier(.2, .8, .2, 1);
-
-  /* Alias de nombres que usan algunas pantallas */
-  --bg-body:       var(--bg-base);
-  --bg-card:       var(--surface-1);
-  --border-color:  var(--border);
-  --primary-color: var(--accent);
-  --accent-glow:   rgba(var(--accent-rgb), .15);
-  --error:         var(--danger);
-  --text-4:        var(--text-3);
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -116,10 +104,6 @@ img { max-width: 100%; height: auto; }
 
 /* Monoespaciada solo para códigos. Las horas van en la fuente general con cifras alineadas. */
 code, kbd, samp, pre { font-family: var(--font-mono); font-size: .92em; }
-[style*="font-family"][style*="mono"] {
-  font-family: var(--font-body) !important;
-  font-variant-numeric: tabular-nums;
-}
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }

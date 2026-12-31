@@ -30,18 +30,13 @@ const SystemSettingsPage = {
   },
 
   async render() {
-    const row = (title, hint, control = '', toggleId = '') => `
-      <div class="rule-row">
-        <div class="rule-text"><strong>${title}</strong>${hint ? `<span>${hint}</span>` : ''}</div>
-        <div class="rule-control">${control}${toggleId ? UI.toggle(toggleId, title) : ''}</div>
-      </div>`;
-    const minutes = (id, label, max = 600) => `<span class="input-unit"><input type="number" class="form-control" id="${id}" min="0" max="${max}" aria-label="${label}"><span>min</span></span>`;
+    const row = UI.settingRow, group = UI.settingGroup;
+    const minutes = (id, label, max = 600) => UI.unitInput(id, label, 'min', `min="0" max="${max}"`);
     const time = (id, label) => `<input type="time" class="form-control" id="${id}" aria-label="${label}">`;
     const status = (id, label) => `
       <select class="form-control" id="${id}" aria-label="${label}">
         <option value="Absent">Ausente</option><option value="Present">Presente</option><option value="Normal">Normal</option>
       </select>`;
-    const group = (title, text, rows) => `<section class="card rule-group"><h3>${title}</h3>${text ? `<p>${text}</p>` : ''}${rows.join('')}</section>`;
     const days = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
     document.getElementById('paramContent').innerHTML = `

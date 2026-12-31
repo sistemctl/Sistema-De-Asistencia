@@ -4,14 +4,13 @@
    sin versión, el navegador puede conservar los archivos antiguos.
    ════════════════════════════════════════════════════════════════ */
 
-@import url('tokens.css?v=42');
-@import url('dark_mode.css?v=42');
-@import url('layout.css?v=42');
-@import url('components.css?v=42');
-@import url('dashboard.css?v=42');
-@import url('reports.css?v=42');
-@import url('management.css?v=42');
-@import url('vendors.css?v=42');
-@import url('animations.css?v=42');
-@import url('utilities.css?v=42');
-@import url('print.css?v=42');
+@import url('tokens.css?v=43');
+@import url('dark_mode.css?v=43');
+@import url('layout.css?v=43');
+@import url('components.css?v=43');
+@import url('dashboard.css?v=43');
+@import url('reports.css?v=43');
+@import url('management.css?v=43');
+@import url('vendors.css?v=43');
+@import url('animations.css?v=43');
+@import url('print.css?v=43');

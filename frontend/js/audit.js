@@ -1,206 +1,115 @@
+/* audit.js — Historial de cambios hechos por los usuarios del sistema */
+
 const AuditPage = {
-    render: function(containerId = "pageContent") {
+  page: 1,
+
+  actions: {
+    CREATE: ['Creación', 'green'], UPDATE: ['Cambio', 'blue'], DELETE: ['Eliminación', 'red'],
+    DEVICE_CONTROL: ['Control del equipo', 'purple'], SYNC: ['Envío al biométrico', 'gray'],
+    EXPORT: ['Descarga', 'gray'], RESTORE: ['Restauración', 'yellow'],
+  },
+  entities: {
+    Employee: 'Empleados', AttendanceRecord: 'Marcaciones', AttendanceJustification: 'Justificaciones',
+    Department: 'Departamentos', Position: 'Cargos', SystemConfig: 'Configuración', Device: 'Biométrico',
+    Database: 'Copias de seguridad', System: 'Limpieza de datos',
+  },
+
+  async render(containerId = 'pageContent') {
     const content = document.getElementById(containerId);
     if (!content) return;
-    const isSubTab = containerId !== "pageContent";
+    const options = entries => entries.map(([value, name]) => `<option value="${value}">${name}</option>`).join('');
 
     content.innerHTML = `
-        ${!isSubTab ? `
-        <div class="page-header">
-            <div class="header-left">
-                <h2>Auditoría del Sistema</h2>
-                <p class="subtitle">Historial de acciones y cambios realizados por administradores.</p>
-            </div>
-            <div class="header-actions" style="display:flex; gap:10px;">
-                <button class="btn btn-outline" id="btnExportAudit">
-                    <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" style="vertical-align:middle;margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    Exportar CSV
-                </button>
-                <button class="btn btn-outline" id="btnRefreshAudit">
-                    <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
-                    Actualizar
-                </button>
-            </div>
+      <div class="filter-bar">
+        <div class="field"><label for="filterAuditAction">Acción</label>
+          <select id="filterAuditAction"><option value="">Todas</option>${options(Object.entries(this.actions).map(([k, v]) => [k, v[0]]))}</select></div>
+        <div class="field"><label for="filterAuditEntity">Módulo</label>
+          <select id="filterAuditEntity"><option value="">Todos</option>${options(Object.entries(this.entities))}</select></div>
+        <div class="field"><label for="filterAuditFrom">Desde</label><input type="date" id="filterAuditFrom"></div>
+        <div class="field"><label for="filterAuditTo">Hasta</label><input type="date" id="filterAuditTo"></div>
+        <div class="filter-end">
+          <button class="btn btn-secondary" id="btnRefreshAudit">Actualizar</button>
+          <button class="btn btn-secondary" id="btnExportAudit">${Icons.download()} Exportar CSV</button>
         </div>
-        ` : `
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; margin-top: 10px;">
-            <div style="font-weight: 700; font-size: 1.05rem; color: var(--accent);">Historial de Cambios y Seguridad</div>
-            <div style="display:flex; gap:8px;">
-                <button class="btn btn-outline btn-sm" id="btnExportAudit">
-                    <svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none" style="vertical-align:middle;margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    Exportar
-                </button>
-                <button class="btn btn-outline btn-sm" id="btnRefreshAudit">
-                    <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" style="vertical-align:middle; margin-right:4px;"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
-                    Actualizar
-                </button>
-            </div>
+      </div>
+      <div class="table-card">
+        <div class="table-wrap">
+          <table class="table-auto audit-table">
+            <thead><tr><th>Fecha</th><th class="hide-mobile">Usuario</th><th class="hide-mobile">Acción</th><th class="hide-mobile">Módulo</th><th>Detalle</th></tr></thead>
+            <tbody id="auditTableBody">${UI.skeletonRows(8, 5)}</tbody>
+          </table>
         </div>
-        `}
+        <div class="pagination" id="auditPagination"></div>
+      </div>`;
 
-        <div class="card" style="margin-bottom: 24px; padding: 16px 20px;">
-            <div class="filters-row" style="display:flex; gap:16px; align-items:flex-end;">
-                <div class="field" style="margin-bottom: 0;">
-                    <label style="margin-bottom: 6px; font-weight: 600; font-size: 0.8rem; color: var(--text-2);">Filtrar por Acción</label>
-                    <select id="filterAuditAction" style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-size: 0.85rem; width: 200px;">
-                        <option value="">Todas</option>
-                        <option value="CREATE">Creaciones (CREATE)</option>
-                        <option value="UPDATE">Actualizaciones (UPDATE)</option>
-                        <option value="DELETE">Eliminaciones (DELETE)</option>
-                    </select>
-                </div>
-                <div class="field" style="margin-bottom: 0;">
-                    <label style="margin-bottom: 6px; font-weight: 600; font-size: 0.8rem; color: var(--text-2);">Módulo</label>
-                    <select id="filterAuditEntity" style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-size: 0.85rem; width: 200px;">
-                        <option value="">Todos</option>
-                        <option value="Employee">Empleados</option>
-                        <option value="SystemConfig">Configuración</option>
-                        <option value="Schedule">Horarios</option>
-                        <option value="Department">Departamentos</option>
-                        <option value="Position">Cargos</option>
-                    </select>
-                </div>
-                <button class="btn btn-primary" id="btnApplyAuditFilters" style="height:38px;">Filtrar</button>
-            </div>
-        </div>
+    ['filterAuditAction', 'filterAuditEntity', 'filterAuditFrom', 'filterAuditTo']
+      .forEach(id => document.getElementById(id).addEventListener('change', () => this.load(1)));
+    document.getElementById('btnRefreshAudit').addEventListener('click', () => this.load(this.page));
+    document.getElementById('btnExportAudit').addEventListener('click', e => this.exportCsv(e.currentTarget));
+    await this.load(1);
+  },
 
-        <div class="card" style="padding:0; overflow:hidden;">
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Fecha y Hora</th>
-                            <th>Usuario (Admin)</th>
-                            <th>Acción</th>
-                            <th>Módulo / Entidad</th>
-                            <th>Detalles</th>
-                        </tr>
-                    </thead>
-                    <tbody id="auditTableBody">
-                        <tr><td colspan="5" class="empty-state">Cargando registros...</td></tr>
-                    </tbody>
-                </table>
-            </div>
-            
-            <!-- Paginación -->
-            <div class="pagination" id="auditPagination" style="padding: 16px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: none;">
-                <span class="pagination-info" id="auditPageInfo">Mostrando 0 - 0 de 0</span>
-                <div class="pagination-btns" style="display: flex; gap: 8px;">
-                    <button class="page-btn" id="btnAuditPrev" disabled>Anterior</button>
-                    <button class="page-btn" id="btnAuditNext" disabled>Siguiente</button>
-                </div>
-            </div>
-        </div>
-    `;
-
-    let currentPage = 1;
-
-    async function loadAuditLogs(page = 1) {
-        const tbody = document.getElementById("auditTableBody");
-        const action = document.getElementById("filterAuditAction").value;
-        const entity = document.getElementById("filterAuditEntity").value;
-        
-        tbody.innerHTML = `<tr><td colspan="5" class="empty-state"><div class="spinner"></div></td></tr>`;
-        
-        try {
-            let url = `/api/audit?page=${page}&limit=20`;
-            if (action) url += `&action=${action}`;
-            if (entity) url += `&entity=${entity}`;
-
-            const data = await API.get(url);
-            
-            if (!data.items || data.items.length === 0) {
-                tbody.innerHTML = `
-                    <tr>
-                        <td colspan="5" class="empty-state">
-                            <div class="empty-illustration">
-                                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
-                            </div>
-                            <p>No se encontraron registros de auditoría</p>
-                        </td>
-                    </tr>
-                `;
-                document.getElementById("auditPageInfo").textContent = "Mostrando 0 registros";
-                document.getElementById("btnAuditPrev").disabled = true;
-                document.getElementById("btnAuditNext").disabled = true;
-                return;
-            }
-
-            tbody.innerHTML = "";
-            data.items.forEach(log => {
-                const tr = document.createElement("tr");
-                
-                // Formatear Fecha
-                const dateObj = new Date(log.created_at);
-                const dateStr = dateObj.toLocaleDateString("es-ES", { day:"2-digit", month:"short", year:"numeric" });
-                const timeStr = dateObj.toLocaleTimeString("es-ES", { hour:"2-digit", minute:"2-digit" });
-
-                // Badge Color for Action
-                let actionColor = "var(--text-2)";
-                let actionBg = "var(--surface-2)";
-                if (log.action.includes("CREATE")) { actionColor = "#059669"; actionBg = "#d1fae5"; }
-                if (log.action.includes("UPDATE")) { actionColor = "#0284c7"; actionBg = "#e0f2fe"; }
-                if (log.action.includes("DELETE")) { actionColor = "#dc2626"; actionBg = "#fee2e2"; }
-
-                tr.innerHTML = `
-                    <td style="white-space: nowrap;">
-                        <div style="font-weight: 500;">${dateStr}</div>
-                        <div style="font-size: 0.8em; color: var(--text-2);">${timeStr}</div>
-                    </td>
-                    <td>
-                        <div style="font-weight: 500;">${log.user ? log.user.full_name : 'Sistema'}</div>
-                    </td>
-                    <td>
-                        <span style="display:inline-block; padding: 4px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; color: ${actionColor}; background: ${actionBg};">
-                            ${log.action}
-                        </span>
-                    </td>
-                    <td><span style="font-family: monospace; font-size: 0.85em; background: var(--bg-body); padding: 2px 6px; border-radius: 4px; border: 1px solid var(--border);">${log.entity}</span></td>
-                    <td style="max-width: 300px;">
-                        <div style="font-size: 0.9em; white-space: normal; line-height: 1.4; color: var(--text-1);">
-                            ${log.details || '-'}
-                        </div>
-                    </td>
-                `;
-                tbody.appendChild(tr);
-            });
-
-            // Pagination update
-            currentPage = data.page;
-            document.getElementById("auditPageInfo").textContent = `Mostrando página ${data.page} de ${data.pages} (Total: ${data.total})`;
-            document.getElementById("btnAuditPrev").disabled = data.page <= 1;
-            document.getElementById("btnAuditNext").disabled = data.page >= data.pages;
-
-        } catch (error) {
-            console.error("Error cargando auditoría:", error);
-            tbody.innerHTML = `<tr><td colspan="5" class="empty-state" style="color:var(--error);">Error al cargar los registros.</td></tr>`;
-        }
+  query() {
+    const value = id => document.getElementById(id).value;
+    const q = new URLSearchParams();
+    if (value('filterAuditAction')) q.set('action', value('filterAuditAction'));
+    if (value('filterAuditEntity')) q.set('entity', value('filterAuditEntity'));
+    if (value('filterAuditFrom')) q.set('date_from', value('filterAuditFrom'));
+    if (value('filterAuditTo')) {
+      // El servidor compara con las 00:00 de la fecha: se pide el día siguiente para incluir el elegido
+      const end = new Date(value('filterAuditTo') + 'T00:00:00');
+      end.setDate(end.getDate() + 1);
+      q.set('date_to', UI.isoDate(end));
     }
+    return q;
+  },
 
-    // Event Listeners
-    document.getElementById("btnRefreshAudit").addEventListener("click", () => loadAuditLogs(currentPage));
-    document.getElementById("btnApplyAuditFilters").addEventListener("click", () => loadAuditLogs(1));
-    
-    document.getElementById("btnExportAudit").addEventListener("click", () => {
-        const action = document.getElementById("filterAuditAction").value;
-        const entity = document.getElementById("filterAuditEntity").value;
-        let url = `/api/audit/export?`;
-        const params = [];
-        if (action) params.push(`action=${action}`);
-        if (entity) params.push(`entity=${entity}`);
-        
-        window.open(url + params.join('&'), '_blank');
-    });
-
-    document.getElementById("btnAuditPrev").addEventListener("click", () => {
-        if (currentPage > 1) loadAuditLogs(currentPage - 1);
-    });
-    
-    document.getElementById("btnAuditNext").addEventListener("click", () => {
-        loadAuditLogs(currentPage + 1);
-    });
-
-    // Carga inicial
-    loadAuditLogs(1);
+  async load(page) {
+    const q = this.query();
+    q.set('page', page);
+    q.set('limit', 20);
+    try {
+      const data = await API.get(`/api/audit?${q}`);
+      const tbody = document.getElementById('auditTableBody');
+      if (!tbody || !data) return;
+      this.page = data.page;
+      tbody.innerHTML = data.items?.length ? data.items.map(log => this.row(log)).join('')
+        : `<tr><td colspan="5">${UI.empty('No hay registros', 'Prueba con otros filtros.')}</td></tr>`;
+      document.getElementById('auditPagination').innerHTML = data.items?.length ? UI.pagination(data, 'AuditPage.load') : '';
+    } catch (e) {
+      console.error(e);
+      const tbody = document.getElementById('auditTableBody');
+      if (tbody) tbody.innerHTML = `<tr><td colspan="5">${UI.empty('No se pudo cargar el historial', UI.esc(e.message))}</td></tr>`;
     }
+  },
+
+  row(log) {
+    const [name, color] = this.actions[log.action] || [UI.esc(log.action), 'gray'];
+    const badge = `<span class="badge badge-${color}">${name}</span>`;
+    const entity = this.entities[log.entity] || UI.esc(log.entity);
+    const user = log.user ? UI.esc(log.user.full_name) : 'Sistema';
+    return `
+      <tr>
+        <td class="cell-date">${UI.dateTime(log.created_at)}</td>
+        <td class="hide-mobile cell-strong">${user}</td>
+        <td class="hide-mobile">${badge}</td>
+        <td class="hide-mobile">${entity}</td>
+        <td class="audit-detail">
+          <div class="only-mobile-block audit-mobile">${badge}<div class="cell-note">${user} · ${entity}</div></div>
+          ${UI.esc(log.details || '—')}
+        </td>
+      </tr>`;
+  },
+
+  async exportCsv(button) {
+    button.disabled = true;
+    try {
+      await UI.download(`/api/audit/export?${this.query()}`, `auditoria_${UI.isoDate()}.csv`);
+      Toast.show('Historial exportado', 'success');
+    } catch (e) {
+      Toast.show(UI.esc(e.message), 'error');
+    } finally {
+      button.disabled = false;
+    }
+  },
 };

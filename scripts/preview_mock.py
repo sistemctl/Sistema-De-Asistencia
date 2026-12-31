@@ -212,11 +212,11 @@ def get(path, q):
                     distribution=dict(ontime=5210, late=142, absent=388, leaves=64),
                     trend=dict(labels=labels, present=[270 + (i * 7) % 30 - (150 if i % 7 > 4 else 0) for i in range(30)], late=[8 + i % 9 for i in range(30)]))
     if path == "/api/audit":
-        acts = [("CREATE_EMPLOYEE", "Employee"), ("UPDATE_SETTINGS", "SystemConfig"), ("DELETE_LEAVE", "EmployeeLeave"), ("LOGIN", "User")]
-        return _page([dict(id=i, user_id=1, action=acts[i % 4][0], entity=acts[i % 4][1], entity_id=str(i), details=json.dumps({"campo": "valor de prueba"}),
+        acts = [("CREATE", "Employee"), ("UPDATE", "SystemConfig"), ("DEVICE_CONTROL", "Device"), ("DELETE", "Department"), ("OTRA_ACCION", "OtroModulo")]
+        return _page([dict(id=i, user_id=1, action=acts[i % 5][0], entity=acts[i % 5][1], entity_id=str(i), details="Registro de prueba actualizado",
                            ip_address="192.0.2.25", created_at=(NOW - timedelta(hours=i)).isoformat(), user=USERS[0]) for i in range(1, 31)], q, "limit")
     if path == "/api/backup/browse-directories":
-        return dict(current_path="/demo", parent_path="/", directories=[dict(name="respaldos", path="/demo/respaldos")])
+        return dict(current_path="/demo", parent_path="/", subdirectories=[dict(name="respaldos", path="/demo/respaldos")])
     return None
 
 

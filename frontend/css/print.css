@@ -3,7 +3,6 @@
 @media print {
   /* Hide UI elements from screen */
   body > *:not(#modalOverlay),
-  .mesh-glows,
   .toast-container,
   .sidebar,
   .main,

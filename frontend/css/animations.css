@@ -3,14 +3,11 @@
 @keyframes modalFadeIn { from { opacity: 0; } }
 @keyframes slideDown { from { opacity: 0; transform: translateY(-4px); } }
 @keyframes skeletonPulse { 50% { opacity: .5; } }
-@keyframes rowExit { to { opacity: 0; } }
 @keyframes cellUpdateFlash { from { box-shadow: inset 0 0 0 2px var(--accent); } to { box-shadow: inset 0 0 0 2px transparent; } }
 @keyframes pageFadeIn { from { opacity: 0; } }
 
 .page-fade-in { animation: pageFadeIn .15s ease; }
-.row-destroying, .row-delete-exit { animation: rowExit .2s ease forwards; }
 .cell-updated { animation: cellUpdateFlash .8s ease; }
-.syncing-badge::after { animation: spin .7s linear infinite; }
 
 .copy-tooltip {
   position: absolute;

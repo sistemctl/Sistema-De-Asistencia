@@ -10,8 +10,8 @@ const PAGES = {
   parameters: { module: ParametersPage, title: 'Configuración General', sub: 'Configuración de departamentos, cargos y horarios' },
   reports:    { module: ReportsPage,    title: 'Reportes',    sub: 'Exportar datos' },
   device:     { module: DevicePage,     title: 'Dispositivo', sub: 'DS-K1T323MBWX' },
-  system:     { module: SystemConfigPage,     title: 'Configuración del Sistema', sub: 'Personalización de marca y auditoría' },
-  users:      { module: UsersPage,      title: 'Usuarios',    sub: 'Gestionar administradores' },
+  system:     { module: SystemConfigPage,     title: 'Configuración del Sistema', sub: 'Apariencia, correo, copias de seguridad y auditoría' },
+  users:      { module: UsersPage,      title: 'Usuarios',    sub: 'Quién puede entrar y qué puede hacer' },
 };
 
 let currentPage = '';
@@ -24,10 +24,11 @@ function navigate(page) {
 
   // Control de accesos en el frontend
   const user = Auth.user();
-  if (basePage === 'users' && !Auth.canManageUsers()) {
-    page = 'dashboard';
-  } else if ((basePage === 'device' || basePage === 'system') && user?.role !== 'admin') {
-    page = 'dashboard';
+  // Volver a entrar con la página permitida: cambiar solo el nombre dejaba cargar la pantalla
+  // original y las dos se peleaban por la dirección sin parar
+  if ((basePage === 'users' && !Auth.canManageUsers()) ||
+      ((basePage === 'device' || basePage === 'system') && user?.role !== 'admin')) {
+    return navigate('dashboard');
   }
 
   const previousBasePage = currentPage.split('/')[0];

@@ -14,7 +14,5 @@
 .advanced-filters { padding: 14px; flex-direction: column; gap: 10px; }
 .advanced-filters h4 { font-size: .8125rem; font-weight: 600; }
 
-/* La barra superior ya muestra el título de la página */
-.content .section-header .section-title { display: none; }
 @media (max-width: 1200px) { #repAnalyticsDashboard .stat-grid { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 640px) { #repAnalyticsDashboard .stat-grid { grid-template-columns: 1fr 1fr; } }

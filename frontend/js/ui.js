@@ -85,6 +85,58 @@ const UI = {
       </label>`;
   },
 
+  /* Fila de configuración: texto a la izquierda, control e interruptor a la derecha */
+  settingRow(title, hint, control = '', toggleId = '') {
+    return `
+      <div class="rule-row">
+        <div class="rule-text"><strong>${title}</strong>${hint ? `<span>${hint}</span>` : ''}</div>
+        <div class="rule-control">${control}${toggleId ? UI.toggle(toggleId, title) : ''}</div>
+      </div>`;
+  },
+
+  settingGroup: (title, text, rows) => `<section class="card rule-group"><h3>${title}</h3>${text ? `<p>${text}</p>` : ''}${rows.join('')}</section>`,
+
+  unitInput: (id, label, unit, attrs = 'min="0"') => `<span class="input-unit"><input type="number" class="form-control" id="${id}" ${attrs} aria-label="${label}"><span>${unit}</span></span>`,
+
+  timeInput: (id, label) => `<input type="time" class="form-control" id="${id}" aria-label="${label}" required>`,
+
+  /* fields: id del control → [campo del API, valor si falta]. Devuelve false si se cambió de pantalla */
+  fillFields(fields, data) {
+    for (const [id, [field, fallback]] of Object.entries(fields)) {
+      const el = document.getElementById(id);
+      if (!el) return false;
+      const value = data[field] ?? fallback;
+      if (el.type === 'checkbox') el.checked = value;
+      else el.value = el.type === 'time' ? String(value || fallback).slice(0, 5) : value;
+    }
+    return true;
+  },
+
+  readFields(fields) {
+    const data = {};
+    for (const [id, [field, fallback]] of Object.entries(fields)) {
+      const el = document.getElementById(id);
+      if (el.type === 'checkbox') data[field] = el.checked;
+      else if (el.type === 'number') data[field] = el.value === '' ? fallback : parseInt(el.value, 10);
+      else data[field] = el.value.trim() || fallback;
+    }
+    return data;
+  },
+
+  /* Descarga un archivo del API. Un enlace normal no sirve: no envía la sesión */
+  async download(path, filename) {
+    const r = await fetch(path, { headers: { Authorization: `Bearer ${API.token()}` } });
+    if (r.status === 401) return Auth.logout();
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'No se pudo generar el archivo');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  },
+
+  dateTime: v => new Date(v).toLocaleString('es', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }),
+
   options(items, selected, label = i => i.name) {
     return items.map(i => `<option value="${i.id}" ${String(i.id) === String(selected ?? '') ? 'selected' : ''}>${UI.esc(label(i))}</option>`).join('');
   },

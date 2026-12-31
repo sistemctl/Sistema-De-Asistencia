@@ -8,7 +8,7 @@ const AttendancePage = {
     this.currentTab = tab;
 
     document.getElementById('pageContent').innerHTML = `
-      <div>
+      <div class="tabs-container">
         <button class="att-tab-btn active" data-tab="records" onclick="AttendancePage.switchTab('records')">Registros diarios</button>
         <button class="att-tab-btn" data-tab="recent" onclick="AttendancePage.switchTab('recent')">Últimos movimientos</button>
         ${Auth.canManageEmployees() ? `

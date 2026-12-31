@@ -1,4 +1,4 @@
-/* Pantallas de gestión: empleados, horarios, listas, reglas y novedades */
+/* Pantallas de gestión y administración */
 
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -198,4 +198,58 @@ button.shift:hover { border-color: var(--accent); }
   .rule-group .rule-row:has(.form-control) .rule-control { width: 100%; justify-content: space-between; }
   .rules-save { bottom: -16px; }
   .rules-save .btn { width: 100%; }
+}
+
+/* ── Biométrico, usuarios y configuración del sistema ─────────── */
+.form-end { display: flex; justify-content: flex-end; margin-top: 16px; }
+.device-form { margin-top: 16px; }
+.device-form .form-row, .rule-group > .form-row { margin-top: 14px; }
+.rule-group > .field { margin: 14px 0 0; }
+.rule-group > .preset-grid { margin-top: 14px; }
+.rules > :empty { display: none; }
+.rules > div > .notice { margin: 0; }
+@media (min-width: 801px) { .cell-person .only-mobile-block { display: none; } }
+.rule-group > .form-row:last-child .field:last-child { margin-bottom: 0; }
+.state-on { color: var(--success); }
+.state-off { color: var(--danger); }
+.sync-progress { margin-bottom: 16px; }
+.sync-progress strong { display: block; margin-bottom: 10px; font-size: .875rem; font-weight: 600; }
+.rule-control > .btn { min-width: 124px; }
+.rule-control > .badge:last-child, .fixed-time { margin-right: 54px; }
+.rule-control > .btn:last-child { margin-right: 0; }
+.fixed-time { width: 130px; padding-left: 13px; font-size: .875rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.rules-save { gap: 10px; }
+.rules-after { margin-top: 16px; }
+.input-action { display: flex; gap: 8px; }
+.restore-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 14px; font-size: .875rem; }
+.restore-row span { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
+.busy-row { padding-top: 14px; font-size: .8125rem; color: var(--text-2); }
+.busy-row .progress { margin-top: 8px; }
+.danger-zone { border-color: rgba(var(--danger-rgb), .35); }
+.link-btn { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.confirm-list { display: grid; gap: 4px; margin-top: 10px; text-align: left; }
+.dir-list { min-height: 180px; }
+.dir-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: var(--radius-sm); font-size: .875rem; text-align: left; overflow-wrap: anywhere; }
+.dir-item:hover { background: var(--surface-2); }
+.dir-item svg { color: var(--text-3); flex-shrink: 0; }
+.dir-empty { padding: 9px 10px; }
+.password-hint { margin: -8px 0 14px; }
+.own-hint { margin: -8px 0 14px; }
+#uPerms { margin-bottom: 14px; }
+.password-hint + .choice { margin-bottom: 18px; }
+.perm-matrix { max-width: 860px; }
+.perm-matrix th:not(:first-child), .perm-matrix td:not(:first-child) { text-align: center; }
+.perm-matrix th { white-space: normal; }
+.perm-yes { color: var(--success); display: inline-flex; }
+.audit-detail { min-width: 200px; font-size: .8125rem; overflow-wrap: anywhere; }
+.audit-mobile { margin-bottom: 6px; }
+@media (max-width: 800px) {
+  .device-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .device-actions .btn-primary { grid-column: 1 / -1; order: -1; }
+  .rule-row:has(.btn) { flex-wrap: wrap; }
+  .rule-row:has(.btn) .rule-control, .rule-row .rule-control > .btn { width: 100%; }
+  .rule-control > .badge:last-child, .fixed-time { margin-right: 0; width: auto; }
+  .audit-table .cell-date { white-space: normal; vertical-align: top; }
+  .audit-detail { min-width: 0; }
+  .perm-matrix th, .perm-matrix td { padding-left: 8px; padding-right: 8px; font-size: .8125rem; }
 }

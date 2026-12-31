@@ -693,7 +693,7 @@ const EmployeesPage = {
                 <div id="qrcodeBadge" style="padding:3px; background:#fff; border-radius:6px; border:1px solid #e2e8f0; display: inline-flex;"></div>
               </div>
               
-              <div style="font-size: 0.62rem; color: #64748b; font-family: monospace; font-weight: 600; letter-spacing: 0.5px; margin-bottom: 4px;">ID: ${emp.employee_code}</div>
+              <div style="font-size: 0.62rem; color: #64748b; font-family: var(--font-body); font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: 0.5px; margin-bottom: 4px;">ID: ${emp.employee_code}</div>
             </div>
             
             <!-- Franja inferior -->
