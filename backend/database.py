@@ -42,6 +42,8 @@ def init_db():
     run_migration(engine)
     from migrations.migration_access_devices import run_migration as run_access_migration
     run_access_migration(engine)
+    from migrations.migration_employee_inactive import run_migration as run_inactive_migration
+    run_inactive_migration(engine)
     _seed_initial_data()
 
 

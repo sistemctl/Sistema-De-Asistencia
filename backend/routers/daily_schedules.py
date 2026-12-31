@@ -4,13 +4,16 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from backend.auth import get_current_user, check_permission, check_permission_or
+from backend.auth import check_permission, check_permission_or
 require_manage_schedules = check_permission("perm_manage_schedules")
 require_view_schedules = check_permission_or("perm_manage_schedules", "perm_view_employees")
 
 from backend.database import get_db
 from backend.models import EmployeeDailySchedule, Schedule, Employee
 from backend.schemas import DailyScheduleOut, DailyScheduleGenerateInput, DailyScheduleAssignInput
+from backend.services.audit import log_action
+
+MAX_DAYS = 366
 
 router = APIRouter(prefix="/api/employees/daily-schedules", tags=["daily-schedules"])
 
@@ -37,9 +40,13 @@ def get_daily_schedules(
 def generate_daily_schedules(
     data: DailyScheduleGenerateInput,
     db: Session = Depends(get_db),
-    _=Depends(require_manage_schedules)
+    user=Depends(require_manage_schedules)
 ):
     """Genera horarios cíclicos rotativos en lote para uno o más empleados."""
+    if data.end_date < data.start_date:
+        raise HTTPException(status_code=400, detail="La fecha final debe ser igual o posterior a la inicial")
+    if (data.end_date - data.start_date).days >= MAX_DAYS:
+        raise HTTPException(status_code=400, detail=f"Elige hasta {MAX_DAYS} días por vez")
     if data.sequence:
         total_length = sum(step.days for step in data.sequence)
         if total_length <= 0:
@@ -82,6 +89,8 @@ def generate_daily_schedules(
     valid_emp_ids = set(
         r[0] for r in db.query(Employee.id).filter(Employee.id.in_(data.employee_ids)).all()
     )
+    if not valid_emp_ids:
+        raise HTTPException(status_code=404, detail="Ninguno de los empleados elegidos existe")
 
     for emp_id in data.employee_ids:
         if emp_id not in valid_emp_ids:
@@ -133,6 +142,7 @@ def generate_daily_schedules(
             generated_count += 1
 
     db.commit()
+    log_action(db, user.id, "UPDATE", "DailySchedule", None, f"Turnos rotativos del {data.start_date} al {data.end_date} para {len(valid_emp_ids)} empleados: {generated_count} días")
     return {"message": "Horarios generados con éxito", "total_records": generated_count}
 
 
@@ -140,9 +150,21 @@ def generate_daily_schedules(
 def assign_daily_schedule(
     data: DailyScheduleAssignInput,
     db: Session = Depends(get_db),
-    _=Depends(require_manage_schedules)
+    user=Depends(require_manage_schedules)
 ):
     """Asigna manualmente un horario para un día específico (excepción/modificación individual)."""
+    emp = db.get(Employee, data.employee_id)
+    if not emp:
+        raise HTTPException(status_code=404, detail="Empleado no encontrado")
+    if data.is_off:
+        data.schedule_id = None  # Un descanso no lleva turno
+    schedule = db.get(Schedule, data.schedule_id) if data.schedule_id is not None else None
+    if data.schedule_id is not None and not schedule:
+        raise HTTPException(status_code=404, detail="El horario elegido ya no existe. Recarga la página.")
+
+    def log(text):
+        log_action(db, user.id, "UPDATE", "DailySchedule", str(emp.id), f"Turno de {emp.employee_code} ({emp.full_name}) el {data.date}: {text}")
+
     # Buscar si ya existe
     daily = db.query(EmployeeDailySchedule).filter(
         EmployeeDailySchedule.employee_id == data.employee_id,
@@ -155,6 +177,7 @@ def assign_daily_schedule(
         if daily:
             db.delete(daily)
             db.commit()
+            log("su horario habitual")
         return DailyScheduleOut(
             id=0,
             employee_id=data.employee_id,
@@ -173,5 +196,6 @@ def assign_daily_schedule(
     daily.schedule_id = data.schedule_id
     daily.is_off = data.is_off
     db.commit()
+    log("descanso" if data.is_off else schedule.name)
     db.refresh(daily)
     return daily

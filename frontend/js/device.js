@@ -306,7 +306,7 @@ const DevicePage = {
         ${item(!r.conflicts.length, r.conflicts.length ? `${n(r.conflicts.length)} números del equipo son de otra persona. Hay que corregirlo en el equipo antes de activarlo.` : 'Ningún número está asignado a otra persona.')}
         ${door ? `${r.employees ? item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} personas autorizadas.` : `Tiene a las ${n(r.employees)} personas autorizadas.`) : item(false, 'Todavía no has elegido quién entra.')}
         ${r.extra ? item(false, `${n(r.extra)} empleados están en el equipo sin permiso. Se retiran al completar o activar.`) : ''}
-        ${r.unknown.length ? item(false, `${n(r.unknown.length)} usuarios no están en el sistema y pueden abrir la puerta.`) : ''}` : item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} empleados activos.` : `Tiene a los ${n(r.employees)} empleados activos.`)}
+        ${r.unknown.length ? item(false, `${n(r.unknown.length)} usuarios no están en el sistema y pueden abrir la puerta.`) : ''}` : item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} empleados activos.` : `Tiene a los ${n(r.employees)} empleados activos.`) + (r.extra ? item(false, `${n(r.extra)} empleados inactivos siguen en el equipo y pueden marcar. Se retiran al completar o activar.`) : '')}
         ${r.missing_faces ? item(false, `${n(r.missing_faces)} empleados con foto en el sistema no tienen rostro en el equipo.`) : ''}
         ${item(r.clock_ok, r.clock_ok ? 'La hora es correcta.' : 'La hora o la zona horaria está mal. Se corrige al activarlo.')}
         ${item(true, `${n(r.users)} usuarios: ${n(r.faces)} con rostro y ${n(r.fingerprints)} con huella.`)}

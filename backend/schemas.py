@@ -1,9 +1,10 @@
 """
 Pydantic schemas para validación de requests y serialización de responses.
 """
+import re
 from datetime import datetime, date
-from typing import Optional, List
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from typing import Annotated, List, Literal, Optional
+from pydantic import BaseModel, BeforeValidator, EmailStr, Field, StringConstraints, field_validator, model_validator
 
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
@@ -102,19 +103,65 @@ class PositionOut(PositionCreate):
 
 # ── Schedules ─────────────────────────────────────────────────────────────────
 
+def _clean(value):
+    """Sin espacios sobrantes; lo vacío es «sin dato»."""
+    return (value.strip() or None) if isinstance(value, str) else value
+
+
+def _required(value):
+    if value is None:
+        raise ValueError("Este dato no puede quedar vacío")
+    return value
+
+
+def _text(limit: int, required=False):
+    limited = Annotated[str, StringConstraints(max_length=limit)]
+    if required:
+        return Annotated[limited, BeforeValidator(lambda v: _required(_clean(v)))]
+    return Annotated[Optional[limited], BeforeValidator(_clean)]
+
+
+Time = Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+OptionalTime = Annotated[Optional[Time], BeforeValidator(_clean)]
+
+
 class ScheduleCreate(BaseModel):
-    name: str
-    shift_type: str = "continuous"  # continuous / split / flexible
-    work_start_time: str = "07:00"
-    work_end_time: str = "18:00"
-    lunch_start_time: Optional[str] = None
-    lunch_end_time: Optional[str] = None
+    name: _text(100, required=True)
+    shift_type: Literal["continuous", "split", "flexible"] = "continuous"
+    work_start_time: Time = "07:00"
+    work_end_time: Time = "18:00"
+    lunch_start_time: OptionalTime = None
+    lunch_end_time: OptionalTime = None
     work_days: str = "1,2,3,4,5"
     mark_late_entries: bool = False
     late_tolerance_minutes: int = Field(0, ge=0, le=240)
-    entry_cutoff_time: Optional[str] = None
+    entry_cutoff_time: OptionalTime = None
+
+    @field_validator("work_days")
+    @classmethod
+    def check_days(cls, v: str) -> str:
+        days = {d.strip() for d in v.split(",") if d.strip()}
+        if not days:
+            raise ValueError("Elige al menos un día de trabajo")
+        if days - set("1234567"):
+            raise ValueError("Los días de trabajo van de 1 (lunes) a 7 (domingo)")
+        return ",".join(sorted(days))
+
+    @model_validator(mode="after")
+    def check_split(self):
+        if self.shift_type != "split":
+            return self
+        if not self.lunch_start_time or not self.lunch_end_time:
+            raise ValueError("Completa las horas de almuerzo")
+        if not self.work_start_time <= self.lunch_start_time < self.lunch_end_time <= self.work_end_time:
+            raise ValueError("El almuerzo debe quedar dentro de la jornada y terminar después de empezar")
+        if self.entry_cutoff_time and not self.work_start_time < self.entry_cutoff_time < self.lunch_start_time:
+            raise ValueError("La hora límite debe estar entre la entrada y la salida a almorzar")
+        return self
+
 
 class ScheduleUpdate(BaseModel):
+    """Cambios parciales. Se validan ya unidos al horario actual, con las reglas de ScheduleCreate."""
     name: Optional[str] = None
     shift_type: Optional[str] = None
     work_start_time: Optional[str] = None
@@ -123,8 +170,9 @@ class ScheduleUpdate(BaseModel):
     lunch_end_time: Optional[str] = None
     work_days: Optional[str] = None
     mark_late_entries: Optional[bool] = None
-    late_tolerance_minutes: Optional[int] = Field(None, ge=0, le=240)
+    late_tolerance_minutes: Optional[int] = None
     entry_cutoff_time: Optional[str] = None
+
 
 class ReportPunches(BaseModel):
     entry_1: Optional[datetime] = None
@@ -199,7 +247,7 @@ class DailyScheduleOut(BaseModel):
 
 
 class CycleStepInput(BaseModel):
-    days: int
+    days: int = Field(ge=0, le=366)
     schedule_id: Optional[int] = None
     is_off: bool = False
 
@@ -225,40 +273,41 @@ class DailyScheduleAssignInput(BaseModel):
 
 # ── Employees ─────────────────────────────────────────────────────────────────
 
-class EmployeeCreate(BaseModel):
-    employee_code: str
-    first_name: str
-    last_name: str
-    email: Optional[str] = None
-    phone: Optional[str] = None
+class _EmployeeData(BaseModel):
+    email: _text(150) = None
+    phone: _text(30) = None
     position_id: Optional[int] = None
     department_id: Optional[int] = None
     schedule_id: Optional[int] = None
-    card_number: Optional[str] = None
+    card_number: _text(50) = None
+
+
+class EmployeeCreate(_EmployeeData):
+    employee_code: _text(32, required=True)
+    first_name: _text(100, required=True)
+    last_name: _text(100, required=True)
     qr_enabled: bool = False
-    work_start_time: str = "07:00"
-    work_end_time: str = "18:00"
+    work_start_time: Time = "07:00"
+    work_end_time: Time = "18:00"
 
     @field_validator('employee_code')
     @classmethod
     def validate_employee_code(cls, v: str) -> str:
-        if not v.isdigit():
+        if not re.fullmatch("[0-9]+", v):
             raise ValueError("El código de empleado debe contener únicamente números (dígitos del 0 al 9)")
         return v
 
-class EmployeeUpdate(BaseModel):
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
-    email: Optional[str] = None
-    phone: Optional[str] = None
-    position_id: Optional[int] = None
-    department_id: Optional[int] = None
-    schedule_id: Optional[int] = None
-    card_number: Optional[str] = None
-    qr_enabled: Optional[bool] = None
-    work_start_time: Optional[str] = None
-    work_end_time: Optional[str] = None
-    is_active: Optional[bool] = None
+
+class EmployeeUpdate(_EmployeeData):
+    """Solo se cambia lo que se envía. Lo obligatorio se puede omitir, pero no enviar vacío."""
+    first_name: _text(100, required=True) = None
+    last_name: _text(100, required=True) = None
+    qr_enabled: bool = None
+    work_start_time: Time = None
+    work_end_time: Time = None
+    is_active: bool = None
+    inactive_since: date = None
+
 
 class EmployeeOut(BaseModel):
     id: int
@@ -279,7 +328,9 @@ class EmployeeOut(BaseModel):
     card_number: Optional[str]
     qr_enabled: bool
     is_active: bool
+    inactive_since: Optional[date] = None
     synced_to_device: bool
+    pending_devices: List[str] = []  # Equipos a los que falta enviarlo, o de los que falta retirarlo
     work_start_time: str
     work_end_time: str
     created_at: datetime

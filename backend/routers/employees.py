@@ -3,23 +3,29 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-import os
-import shutil
-from typing import Optional
+import secrets
+from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user, check_permission, check_permission_or
 require_admin = check_permission("perm_manage_employees")
+require_device = check_permission("perm_manage_device")
 require_view_employees = check_permission_or("perm_manage_employees", "perm_view_employees")
 from backend.config import UPLOADS_DIR
 
 
 from backend.database import get_db
-from backend.models import Department, Position, Employee
+from backend.models import (
+    AccessRecord, AttendanceJustification, AttendanceRecord, Department, Employee, EmployeeDailySchedule, EmployeeDeviceSync, EmployeeLeave,
+    Position, Schedule,
+)
 from backend.services import devices
+from backend.services.audit import log_action
 from backend.schemas import (
     EmployeeCreate, EmployeeOut, EmployeeUpdate,
     DepartmentCreate, DepartmentOut,
@@ -45,7 +51,6 @@ def create_department(data: DepartmentCreate, db: Session = Depends(get_db), cur
     db.commit()
     db.refresh(dept)
     
-    from backend.services.audit import log_action
     log_action(db, current_user.id, "CREATE", "Department", str(dept.id), f"Creado departamento {dept.name}")
     
     return dept
@@ -68,7 +73,6 @@ def update_department(dept_id: int, data: DepartmentCreate, db: Session = Depend
     db.commit()
     db.refresh(dept)
     
-    from backend.services.audit import log_action
     log_action(db, current_user.id, "UPDATE", "Department", str(dept.id), f"Actualizado departamento {old_name} -> {dept.name}")
     return dept
 
@@ -82,7 +86,6 @@ def delete_department(dept_id: int, db: Session = Depends(get_db), current_user=
     db.delete(dept)
     db.commit()
 
-    from backend.services.audit import log_action
     log_action(db, current_user.id, "DELETE", "Department", str(dept_id), f"Eliminado departamento {dept_name}")
 
 
@@ -102,7 +105,6 @@ def create_position(data: PositionCreate, db: Session = Depends(get_db), current
     db.commit()
     db.refresh(pos)
     
-    from backend.services.audit import log_action
     log_action(db, current_user.id, "CREATE", "Position", str(pos.id), f"Creado cargo {pos.name}")
     
     return pos
@@ -125,7 +127,6 @@ def update_position(pos_id: int, data: PositionCreate, db: Session = Depends(get
     db.commit()
     db.refresh(pos)
     
-    from backend.services.audit import log_action
     log_action(db, current_user.id, "UPDATE", "Position", str(pos.id), f"Actualizado cargo {old_name} -> {pos.name}")
     return pos
 
@@ -139,11 +140,83 @@ def delete_position(pos_id: int, db: Session = Depends(get_db), current_user=Dep
     db.delete(pos)
     db.commit()
 
-    from backend.services.audit import log_action
     log_action(db, current_user.id, "DELETE", "Position", str(pos_id), f"Eliminado cargo {pos_name}")
 
 
 # ── Empleados ─────────────────────────────────────────────────────────────────
+
+def _find(db: Session, emp_id: int) -> Employee:
+    emp = db.query(Employee).filter(Employee.id == emp_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Empleado no encontrado")
+    return emp
+
+
+def _ready(db: Session, emp: Employee) -> Employee:
+    db.refresh(emp)
+    return devices.fill_pending(db, [emp])[0]
+
+
+def _check(db: Session, fields: dict, emp_id: int = None):
+    """Revisa que exista lo que se asigna y que la tarjeta no sea de otra persona."""
+    for field, model, name in (("department_id", Department, "El departamento"), ("position_id", Position, "El cargo"), ("schedule_id", Schedule, "El horario")):
+        if fields.get(field) is not None and not db.get(model, fields[field]):
+            raise HTTPException(status_code=404, detail=f"{name} elegido ya no existe. Recarga la página.")
+    if fields.get("card_number"):
+        owner = db.query(Employee).filter(Employee.card_number == fields["card_number"], Employee.id != emp_id).first()
+        if owner:
+            raise HTTPException(status_code=409, detail=f"Esa tarjeta ya es de {owner.full_name}{'' if owner.is_active else ' (inactivo)'}")
+
+
+def _new_card(db: Session) -> str:
+    """Código para el carné QR que no tenga nadie más."""
+    while True:
+        code = str(10 ** 9 + secrets.randbelow(9 * 10 ** 9))
+        if not db.query(Employee.id).filter(Employee.card_number == code).first():
+            return code
+
+
+def _clear_future_shifts(db: Session, employee_ids: list):
+    """Al cambiar el horario habitual, los turnos planeados desde hoy dejan de valer. Los pasados se conservan."""
+    from backend.utils import get_local_now
+    db.query(EmployeeDailySchedule).filter(
+        EmployeeDailySchedule.employee_id.in_(employee_ids), EmployeeDailySchedule.date >= get_local_now().date()
+    ).delete(synchronize_session=False)
+
+
+def _history(db: Session, emp: Employee) -> str:
+    """Lo que se perdería al eliminarlo. Vacío: se puede eliminar."""
+    found = []
+    for model, one, many in ((AttendanceRecord, "marca", "marcas"), (AccessRecord, "acceso a puertas", "accesos a puertas"),
+                             (EmployeeLeave, "novedad", "novedades"), (AttendanceJustification, "justificación", "justificaciones")):
+        n = db.query(model).filter(model.employee_id == emp.id).count()
+        if n:
+            found.append(f"{n} {one if n == 1 else many}")
+    return " y ".join(filter(None, [", ".join(found[:-1]), *found[-1:]]))
+
+
+def _delete(db: Session, emp: Employee) -> str:
+    """Elimina a quien no tiene historial. Devuelve por qué no se pudo; vacío si se eliminó."""
+    kept = _history(db, emp)
+    if kept:
+        return kept
+    photo = UPLOADS_DIR.parent / emp.photo_path if emp.photo_path else None
+    try:
+        # Primero la base: si llegó una marca hace un instante lo impide, y no se ha borrado nada más
+        db.delete(emp)
+        db.flush()
+        devices.remove_from_devices(db, [emp])
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return "marcas recientes"
+    try:
+        if photo:
+            photo.unlink(missing_ok=True)
+    except OSError as e:
+        logger.error(f"No se pudo borrar la foto {photo}: {e}")
+    return ""
+
 
 @router.get("", response_model=list[EmployeeOut])
 def list_employees(
@@ -193,7 +266,7 @@ def list_employees(
         q = q.join(Employee.schedule).filter(Schedule.shift_type == shift_type)
     if is_active is not None:
         q = q.filter(Employee.is_active == is_active)
-    return q.order_by(Employee.last_name).offset(skip).limit(limit).all()
+    return devices.fill_pending(db, q.order_by(Employee.last_name, Employee.id).offset(skip).limit(limit).all())
 
 
 @router.get("/device-capture")
@@ -224,84 +297,68 @@ def capture_photo_from_device(device_id: Optional[int] = None, db: Session = Dep
 
 @router.get("/{emp_id}", response_model=EmployeeOut)
 def get_employee(emp_id: int, db: Session = Depends(get_db), _=Depends(require_view_employees)):
-    emp = db.query(Employee).filter(Employee.id == emp_id).first()
-    if not emp:
-        raise HTTPException(status_code=404, detail="Empleado no encontrado")
-    return emp
+    return _ready(db, _find(db, emp_id))
 
 
 @router.post("", response_model=EmployeeOut, status_code=201)
 def create_employee(data: EmployeeCreate, db: Session = Depends(get_db), current_user=Depends(require_admin)):
     if db.query(Employee).filter(Employee.employee_code == data.employee_code).first():
         raise HTTPException(status_code=400, detail="El código de empleado ya existe")
-        
+    fields = data.model_dump()
+    _check(db, fields)
     if data.qr_enabled and not data.card_number:
-        import random
-        data.card_number = str(random.randint(10000000, 99999999))
+        fields["card_number"] = _new_card(db)
 
-    emp = Employee(**data.model_dump())
+    emp = Employee(**fields)
     db.add(emp)
     db.commit()
     db.refresh(emp)
-
-    from backend.services.audit import log_action
     log_action(db, current_user.id, "CREATE", "Employee", str(emp.id), f"Creado empleado {emp.employee_code} ({emp.full_name})")
 
     # Enviar a los biométricos activos; si alguno no responde, queda pendiente
     devices.push_to_active(db, [emp])
-    db.refresh(emp)
+    return _ready(db, emp)
 
-    return emp
-
-
-import random
 
 @router.post("/bulk-qr-generate")
 def bulk_qr_generate(db: Session = Depends(get_db), current_user=Depends(require_admin)):
+    """Da un código QR a los activos que no tienen tarjeta. Las tarjetas físicas no se tocan."""
     employees = db.query(Employee).filter(
-        (Employee.qr_enabled == False) | (Employee.card_number == None) | (Employee.card_number == "")
+        Employee.is_active == True,  # noqa: E712
+        Employee.card_number.is_(None) | (Employee.card_number == ""),
     ).all()
-    
-    count = 0
     for emp in employees:
-        emp.qr_enabled = True
-        emp.card_number = str(random.randint(1000000000, 9999999999))
-        count += 1
-        
+        emp.qr_enabled, emp.card_number = True, _new_card(db)
+        db.flush()
     db.commit()
-    from backend.services.audit import log_action
-    log_action(db, current_user.id, "UPDATE", "Employee", "Bulk", f"Generados QRs masivamente para {count} empleados")
-    return {"status": "success", "message": f"Se han generado y habilitado QRs para {count} empleados.", "generated_count": count}
+    log_action(db, current_user.id, "UPDATE", "Employee", "Bulk", f"Generados QRs masivamente para {len(employees)} empleados")
+    devices.queue_changes(db, employees)
+    count = len(employees)
+    return {"status": "success", "generated_count": count,
+            "message": f"Códigos QR generados para {count} empleados. Se están enviando a los biométricos." if count else "Todos los empleados activos ya tienen tarjeta o código."}
+
 
 @router.post("/{emp_id}/regenerate-qr")
 def regenerate_qr(emp_id: int, db: Session = Depends(get_db), current_user=Depends(require_admin)):
-    emp = db.query(Employee).filter(Employee.id == emp_id).first()
-    if not emp:
-        raise HTTPException(status_code=404, detail="Empleado no encontrado")
-        
+    emp = _find(db, emp_id)
     old_card = emp.card_number
     emp.qr_enabled = True
-    emp.card_number = str(random.randint(1000000000, 9999999999))
+    emp.card_number = _new_card(db)
     db.commit()
-    db.refresh(emp)
-    
-    from backend.services.audit import log_action
     log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"QR regenerado. Anterior: {old_card}, Nuevo: {emp.card_number}")
-    
     devices.push_to_active(db, [emp])
-
     return {"status": "success", "message": "Código QR regenerado exitosamente", "new_card_number": emp.card_number}
 
-from pydantic import BaseModel
-from typing import List
 
 class BulkUpdateInput(BaseModel):
     employee_ids: List[int]
     department_id: Optional[int] = None
     schedule_id: Optional[int] = None
 
+
 class BulkActionInput(BaseModel):
     employee_ids: List[int]
+
 
 @router.put("/bulk-update")
 def bulk_update_employees(
@@ -311,114 +368,93 @@ def bulk_update_employees(
 ):
     if not data.employee_ids:
         raise HTTPException(status_code=400, detail="Debe seleccionar al menos un empleado")
-    
-    fields = data.model_dump(exclude_unset=True)
 
-    if fields.get("department_id") is not None:
-        dept = db.query(Department).filter(Department.id == fields["department_id"]).first()
-        if not dept:
-            raise HTTPException(status_code=404, detail="Departamento no encontrado")
-
-    if fields.get("schedule_id") is not None:
-        from backend.models import Schedule
-        sched = db.query(Schedule).filter(Schedule.id == fields["schedule_id"]).first()
-        if not sched:
-            raise HTTPException(status_code=404, detail="Horario no encontrado")
-
+    fields = data.model_dump(exclude_unset=True, exclude={"employee_ids"})
+    _check(db, fields)
     employees = db.query(Employee).filter(Employee.id.in_(data.employee_ids)).all()
     if not employees:
         raise HTTPException(status_code=404, detail="Ninguno de los empleados seleccionados fue encontrado")
 
     if "schedule_id" in fields:
-        from datetime import date
-        from backend.models import EmployeeDailySchedule
-        today = date.today()
-        db.query(EmployeeDailySchedule).filter(
-            EmployeeDailySchedule.employee_id.in_([emp.id for emp in employees]),
-            EmployeeDailySchedule.date >= today
-        ).delete(synchronize_session=False)
-
+        _clear_future_shifts(db, [e.id for e in employees if e.schedule_id != fields["schedule_id"]])
     for emp in employees:
-        if "department_id" in fields:
-            emp.department_id = fields["department_id"]
-        if "schedule_id" in fields:
-            emp.schedule_id = fields["schedule_id"]
-
+        for field, value in fields.items():
+            setattr(emp, field, value)
     db.commit()
     devices.push_to_active(db, employees)
 
-    from backend.services.audit import log_action
     emp_codes_names = [f"{emp.employee_code} ({emp.full_name})" for emp in employees]
     log_action(db, current_user.id, "UPDATE", "Employee", None, f"Actualizados en lote {len(employees)} empleados: {', '.join(emp_codes_names)}")
-
     return {"status": "success", "updated_count": len(employees)}
 
 
 @router.put("/{emp_id}", response_model=EmployeeOut)
 def update_employee(emp_id: int, data: EmployeeUpdate, db: Session = Depends(get_db), current_user=Depends(require_admin)):
-    emp = db.query(Employee).filter(Employee.id == emp_id).first()
-    if not emp:
-        raise HTTPException(status_code=404, detail="Empleado no encontrado")
-    
+    from backend.utils import get_local_now
+    emp = _find(db, emp_id)
     fields = data.model_dump(exclude_unset=True)
-    
-    if "qr_enabled" in fields:
-        if fields["qr_enabled"] and not emp.card_number and not fields.get("card_number"):
-            import random
-            fields["card_number"] = str(random.randint(10000000, 99999999))
-        elif not fields["qr_enabled"]:
-            fields["card_number"] = None
+    _check(db, fields, emp_id)
 
-    if "schedule_id" in fields:
-        from datetime import date
-        from backend.models import EmployeeDailySchedule
-        today = date.today()
-        db.query(EmployeeDailySchedule).filter(
-            EmployeeDailySchedule.employee_id == emp_id,
-            EmployeeDailySchedule.date >= today
-        ).delete(synchronize_session=False)
+    if fields.get("qr_enabled") and not (fields.get("card_number") or emp.card_number):
+        fields["card_number"] = _new_card(db)
+    elif fields.get("qr_enabled") is False and emp.qr_enabled and "card_number" not in fields:
+        fields["card_number"] = None  # Era el código de su carné
 
+    today = get_local_now().date()
+    if fields.get("is_active", emp.is_active):
+        if "inactive_since" in fields:
+            raise HTTPException(status_code=400, detail="El último día de trabajo solo se anota a un empleado inactivo")
+        fields["inactive_since"] = None
+    elif emp.is_active:
+        fields.setdefault("inactive_since", today)
+    if fields.get("inactive_since") and fields["inactive_since"] > today:
+        raise HTTPException(status_code=400, detail="El último día de trabajo no puede ser futuro")
+
+    if "schedule_id" in fields and fields["schedule_id"] != emp.schedule_id:
+        _clear_future_shifts(db, [emp.id])
+    was_active = emp.is_active
     for field, value in fields.items():
         setattr(emp, field, value)
     db.commit()
-    db.refresh(emp)
-
-    from backend.services.audit import log_action
-    log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"Actualizado empleado {emp.employee_code}")
+    state = "" if was_active == emp.is_active else ": reactivado" if emp.is_active else f": inactivo, último día {emp.inactive_since}"
+    log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"Actualizado empleado {emp.employee_code}{state}")
 
     devices.push_to_active(db, [emp])
-    db.refresh(emp)
-
-    return emp
+    return _ready(db, emp)
 
 
 @router.delete("/{emp_id}", status_code=204)
 def delete_employee(emp_id: int, db: Session = Depends(get_db), current_user=Depends(require_admin)):
-    emp = db.query(Employee).filter(Employee.id == emp_id).first()
-    if not emp:
-        raise HTTPException(status_code=404, detail="Empleado no encontrado")
+    emp = _find(db, emp_id)
+    code, name = emp.employee_code, emp.full_name
+    kept = _delete(db, emp)
+    if kept:
+        raise HTTPException(status_code=409, detail=f"{name} tiene {kept}. Para conservar su historial, desactívalo en vez de eliminarlo.")
+    log_action(db, current_user.id, "DELETE", "Employee", str(emp_id), f"Eliminado empleado {code} ({name})")
 
-    # 1. Eliminar foto local si existe
-    if emp.photo_path:
-        try:
-            path = UPLOADS_DIR.parent / emp.photo_path
-            if path.exists():
-                path.unlink()
-                logger.info(f"Foto de perfil eliminada localmente: {path}")
-        except Exception as e:
-            logger.error(f"Error al eliminar la foto de perfil del empleado {emp.employee_code}: {e}")
 
-    # 2. Borrarlo de los biométricos; si uno no responde, se borra cuando vuelva
-    devices.remove_from_devices(db, [emp])
+# ── Puertas ───────────────────────────────────────────────────────────────────
 
-    # 3. Eliminar de la base de datos
-    emp_code = emp.employee_code
-    emp_name = emp.full_name
-    db.delete(emp)
-    db.commit()
+class PersonDoors(BaseModel):
+    rules: Dict[int, Literal["department", "allow", "block"]]
 
-    from backend.services.audit import log_action
-    log_action(db, current_user.id, "DELETE", "Employee", str(emp_id), f"Eliminado empleado {emp_code} ({emp_name})")
+
+@router.get("/{emp_id}/doors")
+def get_doors(emp_id: int, db: Session = Depends(get_db), _=Depends(require_device)):
+    return devices.employee_doors(db, _find(db, emp_id))
+
+
+@router.put("/{emp_id}/doors")
+def set_doors(emp_id: int, data: PersonDoors, db: Session = Depends(get_db), current_user=Depends(require_device)):
+    """Permiso o bloqueo individual en cada puerta. Es la misma excepción que se ve en «Quién entra»."""
+    emp = _find(db, emp_id)
+    try:
+        changes = devices.set_person_rules(db, emp, data.rules)
+    except devices.DeviceError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    if changes:
+        log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"Puertas de {emp.employee_code} ({emp.full_name}). {'; '.join(changes)}")
+    return devices.employee_doors(db, emp)
 
 
 # ── Foto ──────────────────────────────────────────────────────────────────────
@@ -492,6 +528,8 @@ def sync_employee_to_device(emp_id: int, db: Session = Depends(get_db), _=Depend
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
 
     results = devices.push_to_active(db, [emp])
+    if not emp.is_active and all(r["ok"] for r in results):
+        raise HTTPException(status_code=409, detail=f"{emp.full_name} está inactivo: no se envía a los biométricos")
     if not results:
         raise HTTPException(status_code=503, detail="No hay biométricos activos")
     if not any(r["ok"] for r in results):
@@ -536,11 +574,11 @@ def enroll_fingerprint(
 
     El empleado debe colocar el dedo en el lector; la captura es bloqueante
     (el equipo controla los reintentos de lectura)."""
-    from backend.services.audit import log_action
-
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
+    if not emp.is_active:
+        raise HTTPException(status_code=409, detail=f"{emp.full_name} está inactivo. Actívalo antes de registrar su huella.")
     if body.finger_id < 1 or body.finger_id > 10:
         raise HTTPException(status_code=400, detail="El número de dedo debe estar entre 1 y 10")
     cfg = devices.get_device(db, body.device_id)
@@ -582,8 +620,6 @@ def delete_fingerprint(
     current_user=Depends(require_admin),
 ):
     """Elimina una huella específica de un empleado en todos los equipos activos."""
-    from backend.services.audit import log_action
-
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
@@ -647,6 +683,8 @@ def import_employees_from_device(db: Session = Depends(get_db), _=Depends(requir
             start_pos += len(users_page)
             time.sleep(0.1)  # Pequeña pausa para no saturar el dispositivo
 
+        # Quien ya se sabía que estaba en el equipo conserva su estado: puede tener cambios sin enviar
+        known = {i for (i,) in db.query(EmployeeDeviceSync.employee_id).filter_by(device_id=cfg.id)}
         imported_count = 0
         updated_count = 0
         photos_imported = 0
@@ -675,12 +713,11 @@ def import_employees_from_device(db: Session = Depends(get_db), _=Depends(requir
             
             if emp:
                 # Actualizar información
+                # Manda lo que hay en el sistema: el equipo guarda los nombres sin tildes ni eñes
                 emp.device_user_id = device_uid
-                emp.first_name = first_name
-                emp.last_name = last_name
-                if card_number:
+                if card_number and not emp.card_number and not db.query(Employee.id).filter(Employee.card_number == card_number).first():
                     emp.card_number = card_number
-                updated_count += 1
+                    updated_count += 1
             else:
                 # Crear nuevo empleado con el horario de 7:00 AM a 6:00 PM por defecto
                 emp = Employee(
@@ -697,10 +734,11 @@ def import_employees_from_device(db: Session = Depends(get_db), _=Depends(requir
                 db.add(emp)
                 imported_count += 1
             db.flush()
-            devices.mark(db, emp, cfg, True)
+            if emp.id not in known:
+                devices.mark(db, emp, cfg, True)
             
             # Descargar foto de rostro del dispositivo si existe
-            if face_url:
+            if face_url and not devices.photo_file(emp):
                 try:
                     r = requests.get(
                         face_url,
@@ -745,13 +783,14 @@ def bulk_sync_employees(
     if not data.employee_ids:
         raise HTTPException(status_code=400, detail="Debe seleccionar al menos un empleado")
 
-    employees = db.query(Employee).filter(Employee.id.in_(data.employee_ids)).all()
+    employees = db.query(Employee).filter(Employee.id.in_(data.employee_ids), Employee.is_active == True).all()  # noqa: E712
+    if not employees:
+        raise HTTPException(status_code=409, detail="Los empleados elegidos están inactivos: no se envían a los biométricos")
     results = devices.push_to_active(db, employees, photo=True, pause=0.2)
     if not any(r["online"] for r in results):
         raise HTTPException(status_code=503, detail="Ningún biométrico responde. Los cambios se enviarán cuando vuelva la conexión.")
     summary = _send_summary(results, len(employees))
 
-    from backend.services.audit import log_action
     names = ', '.join(f"{e.employee_code} ({e.full_name})" for e in employees)
     log_action(db, current_user.id, "SYNC", "Employee", None, f"Sincronizados en lote {summary['synced']} empleados con los biométricos (Fallidos: {summary['failed']}): {names}")
 
@@ -763,15 +802,14 @@ def export_all_to_device(
     db: Session = Depends(get_db),
     current_user=Depends(require_admin)
 ):
-    """Exporta TODOS los empleados del software a los biométricos activos (info + foto)."""
-    employees = db.query(Employee).all()
+    """Exporta a todos los empleados activos a los biométricos activos (info + foto)."""
+    employees = db.query(Employee).filter(Employee.is_active == True).all()  # noqa: E712
     results = devices.push_to_active(db, employees, photo=True, pause=0.2)
     if not any(r["online"] for r in results):
         raise HTTPException(status_code=503, detail="Ningún biométrico responde")
     summary = _send_summary(results, len(employees))
     photos = len({e.id for e in employees if e.photo_path} - {r["employee_id"] for r in results if r["photo_error"] or not r["ok"]})
 
-    from backend.services.audit import log_action
     log_action(
         db, current_user.id, "SYNC", "Employee", None,
         f"Exportación masiva a los biométricos: {summary['synced']}/{len(employees)} empleados, {photos} fotos (Fallidos: {summary['failed']})"
@@ -793,27 +831,17 @@ def bulk_delete_employees(
     if not employees:
         raise HTTPException(status_code=404, detail="Ninguno de los empleados seleccionados fue encontrado")
 
-    devices.remove_from_devices(db, employees)
-    emp_details = [f"{emp.employee_code} ({emp.full_name})" for emp in employees]
-    deleted_count = 0
+    deleted, kept = [], []
     for emp in employees:
-        if emp.photo_path:
-            try:
-                path = UPLOADS_DIR.parent / emp.photo_path
-                if path.exists():
-                    path.unlink()
-            except Exception as e:
-                logger.error(f"Error al eliminar foto local en lote para {emp.employee_code}: {e}")
-
-        db.delete(emp)
-        deleted_count += 1
-
-    db.commit()
-
-    from backend.services.audit import log_action
-    log_action(db, current_user.id, "DELETE", "Employee", None, f"Eliminados en lote {deleted_count} empleados: {', '.join(emp_details)}")
-
-    return {"status": "success", "deleted_count": deleted_count}
+        label, name, emp_id = f"{emp.employee_code} ({emp.full_name})", emp.full_name, emp.id
+        reason = _delete(db, emp)
+        if reason:
+            kept.append(dict(id=emp_id, name=name, reason=reason))
+        else:
+            deleted.append(label)
+    if deleted:
+        log_action(db, current_user.id, "DELETE", "Employee", None, f"Eliminados en lote {len(deleted)} empleados: {', '.join(deleted)}")
+    return {"status": "success", "deleted_count": len(deleted), "kept": kept}
 
 
 # ── Perfil de Asistencia por Empleado ─────────────────────────────────────────
@@ -886,6 +914,7 @@ def get_employee_attendance_summary(
             "schedule": emp.schedule.name if emp.schedule else "Sin horario",
             "photo_path": emp.photo_path,
             "is_active": emp.is_active,
+            "inactive_since": emp.inactive_since,
         },
         "devices": devices.employee_devices(db, emp.id),
         "doors": devices.employee_doors(db, emp),

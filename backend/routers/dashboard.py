@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from backend.auth import get_current_user
 from backend.database import get_db
 from backend.models import AttendanceRecord, Employee
+from backend.services.attendance_processor import process_daily_attendance_bulk, worked_on, worked_since
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -23,7 +24,6 @@ def get_kpis(date: str = None, db: Session = Depends(get_db), _=Depends(get_curr
     else:
         target_date = get_local_now().date()
 
-    from backend.services.attendance_processor import process_daily_attendance_bulk
     
     summaries = process_daily_attendance_bulk(db, target_date)
     total_employees = len(summaries)
@@ -51,7 +51,7 @@ def get_kpis(date: str = None, db: Session = Depends(get_db), _=Depends(get_curr
         current_time_str = get_local_now().strftime("%H:%M")
         
         # Batch query all active employees with their schedules
-        active_employees = db.query(Employee).options(joinedload(Employee.schedule)).filter(Employee.is_active == True).all()
+        active_employees = db.query(Employee).options(joinedload(Employee.schedule)).filter(worked_since(target_date)).all()
         emp_dict = {e.id: e for e in active_employees}
         
         # Batch query all employee IDs with active leaves today
@@ -92,10 +92,7 @@ def get_weekly_data(db: Session = Depends(get_db), _=Depends(get_current_user)):
     today = get_local_now().date()
     labels, present_list, absent_list, late_list = [], [], [], []
 
-    from backend.services.attendance_processor import process_daily_attendance_bulk
     
-    total_employees = db.query(Employee).filter(Employee.is_active == True).count()
-
     for i in range(6, -1, -1):
         day = today - timedelta(days=i)
         
@@ -105,7 +102,7 @@ def get_weekly_data(db: Session = Depends(get_db), _=Depends(get_current_user)):
 
         labels.append(day.strftime("%a %d/%m"))
         present_list.append(present)
-        absent_list.append(max(total_employees - present, 0))
+        absent_list.append(len(summaries) - present)
         late_list.append(late)
 
     return {"labels": labels, "present": present_list, "absent": absent_list, "late": late_list}
@@ -142,7 +139,6 @@ def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(g
 @router.get("/kpis/details")
 def get_kpi_details(type: str, date: str = None, db: Session = Depends(get_db), _=Depends(get_current_user)):
     from backend.utils import get_local_now
-    from backend.services.attendance_processor import process_daily_attendance_bulk
     
     if date:
         try:
@@ -153,8 +149,8 @@ def get_kpi_details(type: str, date: str = None, db: Session = Depends(get_db), 
         today = get_local_now().date()
     summaries = process_daily_attendance_bulk(db, today)
     
-    # Cargar todos los empleados activos
-    employees_by_id = {emp.id: emp for emp in db.query(Employee).filter(Employee.is_active == True).all()}
+    # Quienes trabajaban ese día
+    employees_by_id = {emp.id: emp for emp in db.query(Employee).filter(worked_since(today)).all()}
     
     result = []
     if type == "total":
@@ -249,7 +245,7 @@ def get_kpi_details(type: str, date: str = None, db: Session = Depends(get_db), 
         }
         for leave in active_leaves:
             emp = leave.employee
-            if emp and emp.is_active:
+            if emp and worked_on(emp, today):
                 result.append({
                     "employee_code": emp.employee_code,
                     "full_name": emp.full_name,

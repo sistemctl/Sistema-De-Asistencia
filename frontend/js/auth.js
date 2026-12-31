@@ -8,13 +8,26 @@ const API = {
     return { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.token()}` };
   },
 
+  /* Error listo para mostrar. `fields` dice qué dato rechazó el servidor, para marcarlo en el formulario */
+  async error(r) {
+    let detail;
+    try { detail = (await r.json()).detail; } catch (e) { /* no respondió con un mensaje */ }
+    const fields = {};
+    if (Array.isArray(detail)) {
+      for (const d of detail) fields[d.loc?.at(-1)] ??= d.type === 'value_error' ? d.msg.replace(/^Value error, /, '')
+        : d.type === 'string_too_long' ? `Usa máximo ${d.ctx.max_length} caracteres` : 'Este dato no es válido';
+      detail = Object.values(fields)[0];
+    }
+    return Object.assign(new Error(detail || 'No se pudo completar. Inténtalo de nuevo.'), { status: r.status, fields });
+  },
+
   async get(path, cache = false) {
     if (cache && this._cache[path]) {
       return this._cache[path];
     }
     const r = await fetch(path, { headers: this.headers() });
     if (r.status === 401) { Auth.logout(); return null; }
-    if (!r.ok) throw new Error((await r.json()).detail || 'Error');
+    if (!r.ok) throw await this.error(r);
     const data = await r.json();
     if (cache) {
       this._cache[path] = data;
@@ -26,7 +39,7 @@ const API = {
     this._cache = {}; // Invalidate cache on modification
     const r = await fetch(path, { method: 'POST', headers: this.headers(), body: JSON.stringify(body) });
     if (r.status === 401) { Auth.logout(); return null; }
-    if (!r.ok) throw new Error((await r.json()).detail || 'Error');
+    if (!r.ok) throw await this.error(r);
     return r.json();
   },
 
@@ -34,7 +47,7 @@ const API = {
     this._cache = {}; // Invalidate cache on modification
     const r = await fetch(path, { method: 'PUT', headers: this.headers(), body: JSON.stringify(body) });
     if (r.status === 401) { Auth.logout(); return null; }
-    if (!r.ok) throw new Error((await r.json()).detail || 'Error');
+    if (!r.ok) throw await this.error(r);
     return r.json();
   },
 
@@ -42,7 +55,7 @@ const API = {
     this._cache = {}; // Invalidate cache on modification
     const r = await fetch(path, { method: 'PATCH', headers: this.headers(), body: JSON.stringify(body) });
     if (r.status === 401) { Auth.logout(); return null; }
-    if (!r.ok) throw new Error((await r.json()).detail || 'Error');
+    if (!r.ok) throw await this.error(r);
     return r.json();
   },
 
@@ -50,7 +63,7 @@ const API = {
     this._cache = {}; // Invalidate cache on modification
     const r = await fetch(path, { method: 'DELETE', headers: this.headers() });
     if (r.status === 401) { Auth.logout(); return null; }
-    if (!r.ok) throw new Error((await r.json()).detail || 'Error');
+    if (!r.ok) throw await this.error(r);
     return r.status === 204 ? null : r.json();
   },
 
@@ -58,7 +71,7 @@ const API = {
     this._cache = {}; // Invalidate cache on modification
     const r = await fetch(path, { method: 'POST', headers: { 'Authorization': `Bearer ${this.token()}` }, body: formData });
     if (r.status === 401) { Auth.logout(); return null; }
-    if (!r.ok) throw new Error((await r.json()).detail || 'Error');
+    if (!r.ok) throw await this.error(r);
     return r.json();
   },
 };
@@ -132,7 +145,7 @@ const Modal = {
       EmployeesPage.stopWebcam();
     }
   },
-  confirm(title, message, onConfirm, type = 'danger') {
+  confirm(title, message, onConfirm, type = 'danger', accept = 'Aceptar') {
     const isDanger = type !== 'warning';
     const modalBox = document.getElementById('modalBox');
     modalBox.classList.add('modal-sm');
@@ -153,7 +166,7 @@ const Modal = {
 
     const footerHTML = `
       <button class="btn btn-secondary" id="btnConfirmCancel" style="flex:1;">Cancelar</button>
-      <button class="btn ${isDanger ? 'btn-danger' : 'btn-primary'}" id="btnConfirmAccept" style="flex:1;">Aceptar</button>
+      <button class="btn ${isDanger ? 'btn-danger' : 'btn-primary'}" id="btnConfirmAccept" style="flex:1;">${accept}</button>
     `;
 
     this.open('', bodyHTML, footerHTML);

@@ -1,0 +1,153 @@
+"""Base temporal y biométricos simulados para las pruebas. Se importa antes que nada: así ninguna toca la base ni los equipos reales."""
+import json
+import logging
+import os
+import re
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import sqlalchemy
+import sqlalchemy.event
+
+folder = tempfile.TemporaryDirectory()
+real_engine = sqlalchemy.create_engine
+sqlalchemy.create_engine = lambda *a, **k: real_engine(f"sqlite:///{folder.name}/prueba.db", connect_args={"timeout": 20})
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from backend import database as D  # noqa: E402
+
+# Como en PostgreSQL: la base revisa que las relaciones existan
+sqlalchemy.event.listen(D.engine, "connect", lambda connection, _: connection.execute("PRAGMA foreign_keys=ON"))
+assert D.engine.dialect.name == "sqlite", "La prueba no usa la base temporal"
+
+from backend import models as M  # noqa: E402,F401
+from backend.auth import get_current_user  # noqa: E402,F401
+from backend.main import app  # noqa: E402,F401
+from backend.services import devices, scheduler as S  # noqa: E402,F401
+
+logging.disable(logging.CRITICAL)
+TZ = timezone(timedelta(hours=-5))
+TODAY = datetime.now(TZ).replace(tzinfo=None, microsecond=0)
+failures = 0
+
+
+def ok(name, condition, detail=""):
+    global failures
+    failures += not condition
+    print(("ok    " if condition else "FALLA ") + name, "" if condition else detail)
+
+
+class Fake:
+    """Biométrico simulado: responde lo mismo que usa el cliente ISAPI."""
+
+    def __init__(self):
+        self.users, self.fps, self.faces, self.events, self.calls = {}, {}, set(), [], []
+        self.online, self.auth, self.clock_error, self.zone, self.clock_locked = True, True, 0, -5, False
+        self.reject_photo = False
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def handle_any(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if not fake.online:
+                    self.close_connection = True
+                    return self.connection.close()
+                fake.calls.append((self.command, self.path.split("/ISAPI")[1].split("?")[0]))
+                status, body = (200, fake.reply(self.command, self.path, raw)) if fake.auth else (401, "{}")
+                if body is None:
+                    status, body = 400, json.dumps(dict(subStatusCode="faceQualityBad", statusString="x"))
+                body = body if isinstance(body, str) else json.dumps(body)
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body.encode())))
+                self.end_headers()
+                self.wfile.write(body.encode())
+
+            do_GET = do_POST = do_PUT = handle_any
+
+            def log_message(self, *a):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_port
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def now(self):
+        return (datetime.now(timezone.utc) + timedelta(seconds=self.clock_error)).astimezone(timezone(timedelta(hours=self.zone)))
+
+    def mark(self, serial, when, code):
+        self.events.append(dict(serialNo=serial, time=when.replace(tzinfo=TZ).isoformat(), employeeNoString=code, currentVerifyMode="face"))
+        self.events.sort(key=lambda e: e["time"])
+
+    def reply(self, method, path, raw):
+        if "deviceInfo" in path:
+            return "<DeviceInfo><model>DEMO</model><firmwareVersion>V1</firmwareVersion><serialNumber>S</serialNumber></DeviceInfo>"
+        if "System/time" in path:
+            if method == "PUT":
+                if self.clock_locked:
+                    return None
+                assert b"<timeZone>CST+5:00:00</timeZone>" in raw, raw
+                self.clock_error, self.zone = 0, -5
+                return "<ok/>"
+            return f"<Time><timeMode>NTP</timeMode><localTime>{self.now().isoformat(timespec='seconds')}</localTime></Time>"
+        if "UserInfo/capabilities" in path:
+            return dict(UserInfo=dict(maxRecordNum=1000))
+        data = json.loads(raw) if raw[:1] == b"{" else {}
+        if "UserInfo/Search" in path:
+            start = data["UserInfoSearchCond"]["searchResultPosition"]
+            rows = [dict(employeeNo=c, name=u["name"], numOfFace=int(c in self.faces), numOfFP=len(self.fps.get(c, {})), numOfCard=int(bool(u.get("card"))),
+                         **(dict(CardInfo=[dict(cardNo=u["card"])]) if u.get("card") else {}))
+                    for c, u in self.users.items()]
+            return dict(UserInfoSearch=dict(UserInfo=rows[start:start + 30], responseStatusStrg="MORE" if start + 30 < len(rows) else "OK"))
+        if "UserInfo/SetUp" in path:
+            u = data["UserInfo"]
+            self.users[u["employeeNo"]] = dict(name=u["name"])
+        if "CardInfo/SetUp" in path:
+            self.users[data["CardInfo"]["employeeNo"]]["card"] = data["CardInfo"]["cardNo"]
+        if "UserInfo/Delete" in path:
+            for u in data["UserInfoDelCond"]["EmployeeNoList"]:
+                # El equipo real también borra su rostro y sus huellas
+                self.users.pop(u["employeeNo"], None)
+                self.fps.pop(u["employeeNo"], None)
+                self.faces.discard(u["employeeNo"])
+        if "FaceDataRecord" in path:
+            if self.reject_photo:
+                return None
+            self.faces.add(re.search(rb'"employeeNo": "([^"]+)"', raw).group(1).decode())
+        if "FingerPrintUpload" in path:
+            found = self.fps.get(data["FingerPrintCond"]["employeeNo"], {})
+            return dict(FingerPrintInfo=dict(FingerPrintList=[dict(fingerPrintID=i, fingerData=d) for i, d in found.items()]))
+        if "FingerPrintDownload" in path:
+            f = data["FingerPrintCfg"]
+            self.fps.setdefault(f["employeeNo"], {})[f["fingerPrintID"]] = f["fingerData"]
+        if "CaptureFingerPrint" in path:
+            return "<C><fingerData>NUEVA</fingerData><fingerPrintQuality>90</fingerPrintQuality></C>"
+        if "AcsEvent" in path:
+            c = data["AcsEventCond"]
+            rows = [e for e in self.events if c["startTime"] <= e["time"] <= c["endTime"]]
+            page = rows[c["searchResultPosition"]:][:c["maxResults"]]
+            more = c["searchResultPosition"] + len(page) < len(rows)
+            return dict(AcsEvent=dict(InfoList=page, responseStatusStrg="MORE" if more else "OK"))
+        return dict(statusCode=1)
+
+
+def settle(device_id):
+    """Espera a que terminen los envíos en segundo plano."""
+    for _ in range(200):
+        if devices.job_status(device_id)["status"] != "running":
+            time.sleep(0.05)
+            if devices.job_status(device_id)["status"] != "running":
+                return
+        time.sleep(0.05)
+
+
+def finish():
+    print(f"FALLAS: {failures}")
+    folder.cleanup()
+    sys.exit(1 if failures else 0)

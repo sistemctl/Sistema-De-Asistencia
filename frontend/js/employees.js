@@ -105,9 +105,9 @@ const EmployeesPage = {
 
   moreActions(button) {
     UI.menu(button, [
-      { label: 'Traer del biométrico', hint: 'Agrega o actualiza empleados con los del equipo', run: () => this.importFromDevice() },
-      { label: 'Enviar al biométrico', hint: 'Copia todos los empleados y sus fotos al equipo', run: () => this.exportToDevice() },
-      { label: 'Generar códigos QR', hint: 'Para los empleados que aún no tienen', run: () => this.generateBulkQR() },
+      { label: 'Traer del biométrico', hint: 'Agrega a quienes están en el equipo y no en el sistema', run: () => this.importFromDevice() },
+      { label: 'Enviar al biométrico', hint: 'Copia a todos los empleados activos y sus fotos', run: () => this.exportToDevice() },
+      { label: 'Generar códigos QR', hint: 'Para los activos sin tarjeta ni código', run: () => this.generateBulkQR() },
     ]);
   },
 
@@ -115,9 +115,10 @@ const EmployeesPage = {
     const e = this.items.find(x => x.id === id);
     UI.menu(button, [
       { label: 'Ver ficha', run: () => this.showProfile(id) },
-      { label: 'Registrar huella', run: () => this.enrollFingerprint(id) },
+      e.is_active && { label: 'Registrar huella', run: () => this.enrollFingerprint(id) },
       e.qr_enabled && { label: 'Imprimir carné', run: () => this.showBadge(id) },
-      { label: 'Enviar al biométrico', run: () => this.syncEmployeeToDevice(id) },
+      e.is_active && { label: 'Enviar al biométrico', run: () => this.syncEmployeeToDevice(id) },
+      e.is_active && { label: 'Desactivar', hint: 'Deja de marcar y conserva su historial', run: () => this.deactivate(id, e.full_name) },
       { label: 'Eliminar', danger: true, run: () => this.deleteEmployee(id) },
     ]);
   },
@@ -201,10 +202,12 @@ const EmployeesPage = {
   },
 
   syncText(e, isAdmin) {
-    if (e.synced_to_device) return `<span class="sync-ok">${Icons.check()} Al día</span>`;
-    return isAdmin
+    const where = UI.esc((e.pending_devices || []).join(', '));
+    if (!e.is_active) return where ? `<span class="badge badge-red" title="Todavía puede usar ese equipo">Falta retirar</span><div class="cell-note">${where}</div>` : '<span class="cell-muted">Retirado</span>';
+    if (e.synced_to_device && !where) return `<span class="sync-ok">${Icons.check()} Al día</span>`;
+    return `${isAdmin
       ? `<button type="button" class="btn btn-secondary btn-sm" id="sync-badge-${e.id}" onclick="EmployeesPage.syncEmployeeToDevice(${e.id})" title="No está en el biométrico, o tiene cambios sin enviar">Enviar</button>`
-      : '<span class="badge badge-yellow">Pendiente</span>';
+      : '<span class="badge badge-yellow">Pendiente</span>'}${where ? `<div class="cell-note">Falta en ${where}</div>` : ''}`;
   },
 
   credentials(e) {
@@ -212,7 +215,8 @@ const EmployeesPage = {
     return `<span class="creds">${item(e.photo_path, Icons.face(), 'Rostro registrado', 'Sin rostro')}${item(e.card_number, Icons.card(), `Tarjeta ${UI.esc(e.card_number)}`, 'Sin tarjeta')}</span>`;
   },
 
-  status: e => e.is_active ? '<span class="badge badge-green">Activo</span>' : '<span class="badge badge-gray">Inactivo</span>',
+  day: iso => new Date(`${iso}T00:00:00`).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }),
+  status: e => e.is_active ? '<span class="badge badge-green">Activo</span>' : `<span class="badge badge-gray">Inactivo</span>${e.inactive_since ? `<div class="cell-note">Hasta ${EmployeesPage.day(e.inactive_since)}</div>` : ''}`,
 
   actions(e) {
     return `<div class="row-actions">
@@ -347,28 +351,51 @@ const EmployeesPage = {
   applyBulkDelete() {
     const ids = this.getSelectedEmployeeIds();
     if (!ids.length) return;
-    Modal.confirm(`¿Eliminar ${ids.length} ${ids.length === 1 ? 'empleado' : 'empleados'}?`, 'Se borrarán del sistema y del biométrico, junto con sus fotos. No se puede deshacer.', async () => {
+    Modal.confirm(`¿Eliminar ${ids.length} ${ids.length === 1 ? 'empleado' : 'empleados'}?`, 'Se borrarán del sistema y de los biométricos, junto con sus fotos. No se puede deshacer. Quienes tengan marcas u otro historial no se eliminan.', async () => {
       try {
-        const res = await API.post('/api/employees/bulk-delete', { employee_ids: ids });
-        Toast.show(`Empleados eliminados: ${res.deleted_count}`, 'success');
+        const { deleted_count: n, kept = [] } = await API.post('/api/employees/bulk-delete', { employee_ids: ids });
+        if (n) Toast.show(`Empleados eliminados: ${n}`, 'success');
+        if (kept.length) Modal.open(kept.length === 1 ? '1 empleado no se eliminó' : `${kept.length} empleados no se eliminaron`, `
+          <p class="form-intro">Tienen historial que se perdería. Si ya no trabajan, desactívalos desde «Más acciones» en la lista.</p>
+          ${UI.table([['Empleado', k => UI.esc(k.name)], ['Tiene', k => UI.esc(k.reason)]], kept)}`,
+          '<button class="btn btn-primary" onclick="Modal.close()">Entendido</button>');
         await this.loadTable();
       } catch (e) {
-        Toast.show(e.message || 'No se pudo eliminar', 'error');
+        Toast.show(UI.esc(e.message), 'error');
       }
     });
   },
 
   deleteEmployee(id) {
     const e = this.items.find(x => x.id === id);
-    Modal.confirm('¿Eliminar empleado?', `Se borrará a <strong>${UI.esc(e?.full_name)}</strong> del sistema y del biométrico. No se puede deshacer. Si solo dejó de trabajar, puedes cambiar su estado a inactivo.`, async () => {
+    Modal.confirm('¿Eliminar empleado?', `Se borrará a <strong>${UI.esc(e?.full_name)}</strong> del sistema y de los biométricos. No se puede deshacer. Elimina solo a quien se creó por error: si dejó de trabajar, desactívalo.`, async () => {
       try {
         await API.delete(`/api/employees/${id}`);
         Toast.show('Empleado eliminado', 'success');
         this.loadTable();
       } catch (err) {
-        Toast.show(err.message || 'No se pudo eliminar el empleado', 'error');
+        if (err.status === 409 && e?.is_active) this.deactivate(id, e.full_name, UI.esc(err.message));
+        else Toast.show(UI.esc(err.message), 'error');
       }
     });
+  },
+
+  deactivate(id, name, reason = '') {
+    Modal.confirm(reason ? 'No se puede eliminar' : '¿Desactivar empleado?', `${reason ? `${reason}<br><br>` : ''}Al desactivar a <strong>${UI.esc(name)}</strong> sale de los biométricos y ya no puede marcar ni abrir puertas. Hoy queda como su último día; puedes cambiarlo al editar. Si vuelve, tendrá que registrar la huella de nuevo.`, async () => {
+      try {
+        this.savedMessage(await API.put(`/api/employees/${id}`, { is_active: false }), 'Empleado desactivado');
+        this.loadTable();
+      } catch (e) {
+        Toast.show(UI.esc(e.message), 'error');
+      }
+    }, 'warning', 'Desactivar');
+  },
+
+  /* Avisa si un equipo no respondió: un inactivo todavía podría usarlo */
+  savedMessage(e, text) {
+    const where = UI.esc((e.pending_devices || []).join(', '));
+    if (!where) Toast.show(text, 'success');
+    else Toast.show(`${text}. ${e.is_active ? `Falta enviarlo a ${where}: se hará cuando el equipo responda` : `Todavía puede usar ${where}: se retirará cuando el equipo responda`}`, 'warning', 7000);
   },
 
   // ── Ficha ──────────────────────────────────────────────────────────────────
@@ -379,6 +406,7 @@ const EmployeesPage = {
       const item = this.items.find(e => e.id === id);
       const stat = (label, value, sub) => `<div class="stat"><span class="stat-label">${label}</span><span class="stat-value">${value}</span><span class="stat-sub">${sub}</span></div>`;
       const types = { entry: 'Entrada', exit: 'Salida' };
+      const shown = doors.filter(d => d.allowed || d.present);
       const button = (text, action, cls = 'btn-secondary') => `<button class="btn ${cls}" onclick="${action}">${text}</button>`;
 
       Modal.open('Ficha del empleado', `
@@ -390,11 +418,12 @@ const EmployeesPage = {
             <div class="sheet-tags">${this.status(emp)}<span class="cell-muted">Código <code>${UI.esc(emp.employee_code)}</code></span><span class="cell-muted">Horario: ${UI.esc(emp.schedule)}</span></div>
           </div>
         </div>
-        ${devices.length > 1 ? `<div class="sheet-devices">${devices.map(d => `<span class="badge badge-${d.synced ? 'green' : 'gray'}" ${d.error ? `title="${UI.esc(d.error)}"` : ''}>${UI.esc(d.name)}: ${d.synced ? 'al día' : 'pendiente'}</span>`).join('')}</div>` : ''}
-        ${doors.length ? `<h4 class="sheet-title">Puertas</h4><div class="sheet-devices">${doors.map(d => d.allowed
+        ${!emp.is_active ? '' : devices.length > 1 ? `<div class="sheet-devices">${devices.map(d => `<span class="badge badge-${d.synced ? 'green' : 'gray'}" ${d.error ? `title="${UI.esc(d.error)}"` : ''}>${UI.esc(d.name)}: ${d.synced ? 'al día' : 'pendiente'}</span>`).join('')}</div>` : ''}
+        ${item?.is_active === false && item.pending_devices?.length ? `<div class="notice">Está inactivo, pero todavía puede usar ${UI.esc(item.pending_devices.join(', '))}. Se retira cuando el equipo responda.</div>` : ''}
+        ${shown.length ? `<h4 class="sheet-title">Puertas</h4><div class="sheet-devices">${shown.map(d => d.allowed
           ? `<span class="badge badge-${d.synced ? 'green' : 'gray'}">${UI.esc(d.name)}: ${UI.esc(d.reason.toLowerCase())}${d.synced ? '' : ', falta enviar'}</span>`
           : `<span class="badge badge-red">${UI.esc(d.name)}: sin permiso, pendiente de quitar</span>`).join('')}</div>` : ''}
-        <h4 class="sheet-title">Últimos ${stats.total_days} días</h4>
+        <h4 class="sheet-title">${emp.is_active ? `Últimos ${stats.total_days} días` : 'Últimos 30 días, hasta su retiro'}</h4>
         <div class="stat-grid compact">
           ${stat('Días asistidos', stats.days_present, `de ${stats.total_days}`)}
           ${stat('Días sin asistir', stats.days_absent, 'incluye descansos y festivos')}
@@ -409,7 +438,7 @@ const EmployeesPage = {
           ['Medio', r => `${UI.method(r.auth_method)}${r.device_name ? `<div class="cell-note">${UI.esc(r.device_name)}</div>` : ''}`],
         ], records)}`,
         `${isAdmin ? `
-          ${button('Registrar huella', `EmployeesPage.enrollFingerprint(${id})`)}
+          ${emp.is_active ? button('Registrar huella', `EmployeesPage.enrollFingerprint(${id})`) : ''}
           ${item?.qr_enabled ? button('Imprimir carné', `EmployeesPage.showBadge(${id})`) : ''}` : ''}
          ${button('Ver reporte', `Modal.close(); ReportsPage.openForEmployee(${id})`)}
          ${isAdmin ? button('Editar', `EmployeesPage.openForm(${id})`, 'btn-primary') : button('Cerrar', 'Modal.close()')}`);
@@ -422,14 +451,17 @@ const EmployeesPage = {
   // ── Formulario ─────────────────────────────────────────────────────────────
   async openForm(id = null) {
     this.selectedPhotoFile = null;
-    let emp = null, schedules;
+    let emp = null, schedules, doors;
     try {
-      [emp, schedules] = await Promise.all([id ? API.get(`/api/employees/${id}`) : null, API.get('/api/schedules', true)]);
+      [emp, schedules, doors] = await Promise.all([
+        id ? API.get(`/api/employees/${id}`) : null, API.get('/api/schedules', true),
+        Auth.canManageDevice() ? API.get(id ? `/api/employees/${id}/doors` : '/api/access/doors') : []]);
     } catch (e) {
       Toast.show(`No se pudo abrir el formulario: ${e.message}`, 'error');
       return;
     }
     this.editing = emp;
+    this.doors = (doors || []).map(d => ({ rule: 'department', ...d }));
     const v = field => UI.esc(emp?.[field] ?? '');
     const input = (fieldId, label, field, attrs = '') => `<div class="field"><label for="${fieldId}">${label}</label><input id="${fieldId}" value="${v(field)}" ${attrs} /></div>`;
     const hasPhoto = !!emp?.photo_path;
@@ -473,14 +505,25 @@ const EmployeesPage = {
         <h4>Trabajo</h4>
         <div class="form-row">
           <div class="field"><label for="fPositionId">Cargo</label><select id="fPositionId"><option value="">Sin cargo</option>${UI.options(this.positions, emp?.position_id)}</select></div>
-          <div class="field"><label for="fDept">Departamento</label><select id="fDept"><option value="">Sin departamento</option>${UI.options(this.depts, emp?.department_id)}</select></div>
+          <div class="field"><label for="fDept">Departamento</label><select id="fDept" onchange="EmployeesPage.paintDoors()"><option value="">Sin departamento</option>${UI.options(this.depts, emp?.department_id)}</select></div>
         </div>
         <div class="form-row">
           <div class="field"><label for="fScheduleId">Horario</label><select id="fScheduleId" onchange="document.getElementById('fScheduleHint').hidden = ${!id} || this.value === '${emp?.schedule_id ?? ''}'"><option value="">Sin horario</option>${UI.options(schedules || [], emp?.schedule_id, UI.scheduleLabel)}</select>
-            <div class="field-hint" id="fScheduleHint" hidden>Al cambiarlo se borran sus turnos rotativos y de un solo día desde hoy.</div></div>
-          <div class="field"><label for="fIsActive">Estado</label><select id="fIsActive"><option value="true">Activo</option><option value="false" ${emp && !emp.is_active ? 'selected' : ''}>Inactivo</option></select></div>
+            <div class="field-hint" id="fScheduleHint" hidden>Al cambiarlo se borran sus turnos rotativos y de un solo día desde hoy, y sus días anteriores se calculan con el horario nuevo.</div></div>
+          ${id ? `<div class="field"><label for="fIsActive">Estado</label><select id="fIsActive" onchange="EmployeesPage.paintDoors()"><option value="true">Activo</option><option value="false" ${emp.is_active ? '' : 'selected'}>Inactivo</option></select></div>` : ''}
         </div>
+        ${id ? `<div class="field" id="fLastDayField" hidden><label for="fInactiveSince">Último día de trabajo</label><input id="fInactiveSince" type="date" max="${UI.isoDate()}" value="${emp.is_active ? UI.isoDate() : emp.inactive_since || ''}" />
+          <div class="field-hint">Sale en los reportes hasta ese día.${emp.is_active ? ' Al guardar sale de los biométricos: ya no podrá marcar ni abrir puertas y, si vuelve, tendrá que registrar la huella de nuevo.' : emp.inactive_since ? '' : ' Sin esta fecha no aparece en ningún reporte.'}</div></div>` : ''}
       </section>
+
+      ${this.doors.length ? `<section class="form-section" id="fDoors">
+        <h4>Puertas</h4>
+        ${this.doors.map(d => `<div class="rule-row">
+          <div class="rule-text"><strong>${UI.esc(d.name)}</strong><span id="fDoorState${d.id}" aria-live="polite"></span></div>
+          <div class="rule-control"><select id="fDoor${d.id}" class="form-control" aria-label="Acceso a ${UI.esc(d.name)}" onchange="EmployeesPage.paintDoors()">
+            ${UI.options([{ id: 'department', name: 'Según su departamento' }, { id: 'allow', name: 'Permitir' }, { id: 'block', name: 'Bloquear' }], d.rule)}</select></div>
+        </div>`).join('')}
+      </section>` : ''}
 
       <section class="form-section">
         <h4>Tarjeta, carné y huella</h4>
@@ -498,10 +541,38 @@ const EmployeesPage = {
       `<button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
        <button class="btn btn-primary" id="btnSaveEmployee" onclick="EmployeesPage.saveEmployee(${id})">Guardar</button>`);
     document.getElementById('modalBox').style.maxWidth = '640px';
+    this.paintDoors();
   },
 
+  /* Dice si entraría por cada puerta con lo elegido en el formulario, y muestra la fecha de retiro si está inactivo */
+  paintDoors() {
+    const value = field => document.getElementById(field)?.value;
+    const active = value('fIsActive') !== 'false';
+    const lastDay = document.getElementById('fLastDayField');
+    if (lastDay) lastDay.hidden = active;
+    for (const d of this.doors) {
+      const rule = value(`fDoor${d.id}`), enters = active && (rule === 'allow' || (rule === 'department' && d.department_ids.includes(Number(value('fDept')))));
+      document.getElementById(`fDoorState${d.id}`).textContent = !active ? 'No entra: está inactivo' : enters ? 'Entra' : 'No entra';
+    }
+  },
+
+  /* Marca el dato rechazado junto a su campo. Sin campo conocido, avisa arriba */
+  showProblem(field, message) {
+    document.querySelectorAll('#modalBody .field-error').forEach(el => el.remove());
+    document.querySelectorAll('#modalBody [aria-invalid]').forEach(el => { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); });
+    if (!message) return;
+    const input = document.getElementById(field);
+    if (!input) { Toast.show(UI.esc(message), 'error'); return; }
+    input.insertAdjacentHTML('afterend', `<div class="field-error" id="${field}Error" role="alert">${UI.esc(message)}</div>`);
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', `${field}Error`);
+    input.focus();
+  },
+
+  formFields: { first_name: 'fFirstName', last_name: 'fLastName', employee_code: 'fCode', phone: 'fPhone', email: 'fEmail', card_number: 'fCard', position_id: 'fPositionId', department_id: 'fDept', schedule_id: 'fScheduleId', inactive_since: 'fInactiveSince' },
+
   async saveEmployee(id) {
-    const value = field => document.getElementById(field).value.trim();
+    const value = field => document.getElementById(field)?.value.trim() ?? '';
     const number = field => value(field) ? parseInt(value(field)) : null;
     let body = {
       first_name: value('fFirstName'),
@@ -514,14 +585,19 @@ const EmployeesPage = {
       phone: value('fPhone') || null,
       card_number: value('fCard') || null,
       qr_enabled: document.getElementById('fQrEnabled').checked,
-      is_active: value('fIsActive') === 'true',
     };
-    const problem = !body.first_name ? 'Escribe el nombre'
-      : !body.last_name ? 'Escribe el apellido'
-      : !body.employee_code ? 'Escribe el código'
-      : !id && !/^\d+$/.test(body.employee_code) ? 'El código debe tener solo números'
-      : body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email) ? 'Revisa el correo: no parece válido' : '';
-    if (problem) { Toast.show(problem, 'warning'); return; }
+    if (id) body.is_active = value('fIsActive') === 'true';
+    if (body.is_active === false) body.inactive_since = value('fInactiveSince') || null;
+    const today = UI.isoDate();
+    const [field, problem] = !body.first_name ? ['fFirstName', 'Escribe el nombre']
+      : !body.last_name ? ['fLastName', 'Escribe el apellido']
+      : !body.employee_code ? ['fCode', 'Escribe el código']
+      : !id && !/^\d+$/.test(body.employee_code) ? ['fCode', 'El código debe tener solo números']
+      : body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email) ? ['fEmail', 'Revisa el correo: no parece válido']
+      : body.inactive_since === null && (this.editing.is_active || this.editing.inactive_since) ? ['fInactiveSince', 'Elige su último día de trabajo']
+      : body.inactive_since > today ? ['fInactiveSince', 'No puede ser un día futuro'] : [];
+    this.showProblem(field, problem);
+    if (problem) return;
 
     // Solo lo que cambió: enviar el horario borra los turnos futuros, y enviar el carné
     // desactivado borra la tarjeta, aunque nadie los haya tocado
@@ -531,7 +607,16 @@ const EmployeesPage = {
     button.classList.add('btn-loading');
     try {
       const saved = id ? await API.put(`/api/employees/${id}`, body) : await API.post('/api/employees', body);
-      let photoError = '';
+      let photoError = '', doorError = '', current = saved;
+      const rules = Object.fromEntries(this.doors.filter(d => value(`fDoor${d.id}`) !== d.rule).map(d => [d.id, value(`fDoor${d.id}`)]));
+      if (Object.keys(rules).length) {
+        try {
+          await API.put(`/api/employees/${saved.id}/doors`, { rules });
+          current = await API.get(`/api/employees/${saved.id}`) || saved;
+        } catch (e) {
+          doorError = e.message;
+        }
+      }
       if (this.selectedPhotoFile) {
         const form = new FormData();
         form.append('file', this.selectedPhotoFile);
@@ -542,14 +627,15 @@ const EmployeesPage = {
           photoError = e.message;
         }
       }
-      if (photoError) Toast.show(`Se guardó el empleado, pero no la foto: ${photoError}`, 'warning');
-      else Toast.show('Empleado guardado', 'success');
+      if (doorError) Toast.show(`Se guardó el empleado, pero no sus puertas: ${UI.esc(doorError)}`, 'warning', 7000);
+      if (photoError) Toast.show(`Se guardó el empleado, pero no la foto: ${UI.esc(photoError)}`, 'warning', 7000);
+      if (!doorError && !photoError) this.savedMessage(current, 'Empleado guardado');
       Modal.close();
       this.loadTable();
     } catch (e) {
       button.classList.remove('btn-loading');
-      Toast.show(e.message || 'No se pudo guardar', 'error');
-      console.error(e);
+      const [wrong] = Object.keys(e.fields || {});
+      this.showProblem(this.formFields[wrong] || (/tarjeta/i.test(e.message) ? 'fCard' : /código/i.test(e.message) ? 'fCode' : ''), e.message);
     }
   },
 
@@ -726,7 +812,7 @@ const EmployeesPage = {
   },
 
   generateBulkQR() {
-    Modal.confirm('¿Generar códigos QR?', 'Se activará el carné con código QR para todos los empleados que aún no lo tienen.', async () => {
+    Modal.confirm('¿Generar códigos QR?', 'Se dará un código a los empleados activos que no tienen tarjeta ni código, y se enviará a los biométricos. Las tarjetas que ya existen no cambian.', async () => {
       try {
         const res = await API.post('/api/employees/bulk-qr-generate');
         Toast.show(res.message || 'Códigos QR generados', 'success');
@@ -776,17 +862,17 @@ const EmployeesPage = {
   importFromDevice() {
     this.deviceTransfer({
       title: '¿Traer empleados del biométrico?',
-      question: 'Se agregarán los empleados nuevos y se actualizarán los que ya existen, con sus fotos.',
+      question: 'Se agregarán los que están en el equipo y no en el sistema. A los que ya existen solo se les completa la foto o la tarjeta que les falte.',
       working: 'Trayendo empleados del biométrico',
       url: '/api/employees/import-from-device',
-      done: r => `Empleados creados: ${r.imported}. Actualizados: ${r.updated}. Fotos: ${r.photos_imported}. Total en el equipo: ${r.total_device_users}.`,
+      done: r => `Empleados creados: ${r.imported}. Tarjetas completadas: ${r.updated}. Fotos: ${r.photos_imported}. Total en el equipo: ${r.total_device_users}.`,
     });
   },
 
   exportToDevice() {
     this.deviceTransfer({
       title: '¿Enviar todos al biométrico?',
-      question: 'Se enviarán <strong>todos</strong> los empleados con su información, tarjeta y foto. Los que ya están en el equipo se actualizarán.',
+      question: 'Se enviarán <strong>todos</strong> los empleados activos con su información, tarjeta y foto. Los que ya están en el equipo se actualizarán.',
       working: 'Enviando empleados al biométrico',
       url: '/api/employees/export-all-to-device',
       done: r => `Empleados enviados: ${r.synced} de ${r.total}. Fotos: ${r.photos}.${r.failed > 0 ? ` Fallaron: ${r.failed}.` : ''}`,

@@ -1,16 +1,17 @@
 """Router de horarios (schedules): CRUD de turnos."""
-from typing import Optional
-
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from backend.auth import get_current_user, check_permission, check_permission_or
+from backend.auth import check_permission, check_permission_or
 require_manage_schedules = check_permission("perm_manage_schedules")
 require_view_schedules = check_permission_or("perm_manage_schedules", "perm_view_employees")
 
 from backend.database import get_db
 from backend.models import Schedule, Employee
 from backend.schemas import ScheduleCreate, ScheduleOut, ScheduleUpdate
+from backend.services.audit import log_action
 
 router = APIRouter(prefix="/api/schedules", tags=["schedules"])
 
@@ -30,8 +31,18 @@ def get_schedule(schedule_id: int, db: Session = Depends(get_db), _=Depends(requ
     return schedule
 
 
+def _text(s: Schedule) -> str:
+    """Resumen del horario para la auditoría."""
+    if s.shift_type == "flexible":
+        return f"flexible, días {s.work_days}"
+    lunch = f", almuerzo {s.lunch_start_time} a {s.lunch_end_time}" if s.shift_type == "split" else ""
+    cutoff = f", límite {s.entry_cutoff_time}" if s.entry_cutoff_time else ""
+    late = f", tardanza tras {s.late_tolerance_minutes} min" if s.mark_late_entries else ""
+    return f"{s.work_start_time} a {s.work_end_time}{lunch}, días {s.work_days}{cutoff}{late}"
+
+
 @router.post("", response_model=ScheduleOut, status_code=201)
-def create_schedule(data: ScheduleCreate, db: Session = Depends(get_db), _=Depends(require_manage_schedules)):
+def create_schedule(data: ScheduleCreate, db: Session = Depends(get_db), user=Depends(require_manage_schedules)):
     """Crea un nuevo horario (solo administrador)."""
     # Verificar si ya existe un horario con el mismo nombre
     if db.query(Schedule).filter(Schedule.name == data.name).first():
@@ -41,31 +52,37 @@ def create_schedule(data: ScheduleCreate, db: Session = Depends(get_db), _=Depen
     db.add(schedule)
     db.commit()
     db.refresh(schedule)
+    log_action(db, user.id, "CREATE", "Schedule", str(schedule.id), f"Creado horario {schedule.name}: {_text(schedule)}")
     return schedule
 
 
 @router.put("/{schedule_id}", response_model=ScheduleOut)
-def update_schedule(schedule_id: int, data: ScheduleUpdate, db: Session = Depends(get_db), _=Depends(require_manage_schedules)):
+def update_schedule(schedule_id: int, data: ScheduleUpdate, db: Session = Depends(get_db), user=Depends(require_manage_schedules)):
     """Actualiza un horario existente (solo administrador)."""
     schedule = db.query(Schedule).filter(Schedule.id == schedule_id).first()
     if not schedule:
         raise HTTPException(status_code=404, detail="Horario no encontrado")
     
-    # Si cambia el nombre, verificar que no esté duplicado
-    if data.name and data.name != schedule.name:
-        if db.query(Schedule).filter(Schedule.name == data.name).first():
-            raise HTTPException(status_code=400, detail="Ya existe un horario con ese nombre")
-            
-    for field, value in data.model_dump(exclude_none=True).items():
+    # Se valida el horario completo, tal como quedaría
+    current = {field: getattr(schedule, field) for field in ScheduleCreate.model_fields}
+    try:
+        checked = ScheduleCreate(**{**current, **data.model_dump(exclude_unset=True)})
+    except ValidationError as e:
+        raise RequestValidationError([{**error, "loc": ("body", *error["loc"])} for error in e.errors(include_context=False)])
+    if db.query(Schedule).filter(Schedule.name == checked.name, Schedule.id != schedule_id).first():
+        raise HTTPException(status_code=400, detail="Ya existe un horario con ese nombre")
+
+    before = f"{schedule.name}: {_text(schedule)}"
+    for field, value in checked.model_dump().items():
         setattr(schedule, field, value)
-        
     db.commit()
     db.refresh(schedule)
+    log_action(db, user.id, "UPDATE", "Schedule", str(schedule.id), f"Horario {before} → {schedule.name}: {_text(schedule)}")
     return schedule
 
 
 @router.delete("/{schedule_id}", status_code=204)
-def delete_schedule(schedule_id: int, db: Session = Depends(get_db), _=Depends(require_manage_schedules)):
+def delete_schedule(schedule_id: int, db: Session = Depends(get_db), user=Depends(require_manage_schedules)):
     """Elimina un horario (solo administrador)."""
     schedule = db.query(Schedule).filter(Schedule.id == schedule_id).first()
     if not schedule:
@@ -106,5 +123,7 @@ def delete_schedule(schedule_id: int, db: Session = Depends(get_db), _=Depends(r
                    f"Limpie o cambie los turnos de estos empleados en el Calendario Semanal antes de eliminarlo."
         )
         
+    name = schedule.name
     db.delete(schedule)
     db.commit()
+    log_action(db, user.id, "DELETE", "Schedule", str(schedule_id), f"Eliminado horario {name}")

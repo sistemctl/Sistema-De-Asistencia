@@ -163,20 +163,18 @@ class HikvisionClient:
         except Exception:
             return None
 
-    def create_user(self, user_id: str, name: str, card_number: Optional[str] = None, long_term: bool = True) -> dict:
+    def create_user(self, user_id: str, name: str, card_number: Optional[str] = None) -> dict:
         import unicodedata
         # Normalizar tildes y eñes a ASCII básico para compatibilidad con el biométrico
         normalized_name = unicodedata.normalize('NFKD', name).encode('ASCII', 'ignore').decode('utf-8')
 
-        # long_term=True -> "Long-Term Effective User" (usuario permanente):
-        # en el ISAPI se representa con Valid.enable = False (sin restricción de vigencia).
-        # long_term=False -> vigencia acotada entre beginTime y endTime.
+        # Usuario permanente ("Long-Term Effective User"): en el ISAPI, Valid.enable = False
         user_info = {
             "employeeNo": user_id,
             "name": normalized_name,
             "userType": "normal",
             "Valid": {
-                "enable": not long_term,
+                "enable": False,
                 "beginTime": "2024-01-01T00:00:00",
                 "endTime": "2030-12-31T23:59:59",
                 "timeType": "local",

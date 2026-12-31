@@ -1,5 +1,6 @@
 from datetime import datetime, date, timedelta
 from typing import List, Dict, Optional
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from backend.models import Employee, AttendanceRecord, Schedule, DeviceConfig, SystemConfig
 
@@ -245,6 +246,10 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
                 diff_minutes = (best_entry.event_time - target_start).total_seconds() / 60.0
                 if mark_late_enable and diff_minutes > mark_late_limit_minutes:
                     summary["is_late"] = True
+            elif day_records and is_night_shift:
+                # Solo la marca de la mañana siguiente: trabajó, pero no marcó la entrada. No es una tardanza de medio día
+                summary["is_present"] = True
+                summary["missing_punches"] = True
             elif day_records:
                 best_entry = day_records[0]
                 summary["punches"]["entry_1"] = best_entry.event_time.isoformat()
@@ -407,8 +412,18 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
 
     return _apply_justification(summary, justification)
 
+def worked_since(first_day: date):
+    """Filtro: personal activo, más los inactivos que todavía trabajaban ese día o después."""
+    return or_(Employee.is_active == True, Employee.inactive_since >= first_day)  # noqa: E712
+
+
+def worked_on(employee: Employee, day: date) -> bool:
+    """Si la persona cuenta ese día en paneles y reportes. Un inactivo sin fecha de retiro no cuenta."""
+    return bool(employee.is_active) or (employee.inactive_since is not None and day <= employee.inactive_since)
+
+
 def process_daily_attendance_bulk(db: Session, target_date: date) -> List[Dict]:
-    employees = db.query(Employee).filter(Employee.is_active == True).all()
+    employees = db.query(Employee).filter(worked_since(target_date)).all()
     
     start_dt = datetime.combine(target_date, datetime.min.time())
     end_dt = datetime.combine(target_date + timedelta(days=1), datetime.max.time())
@@ -489,7 +504,7 @@ def process_attendance_report(
     from datetime import timedelta
 
     # 1. Build employee query
-    employee_query = db.query(Employee).filter(Employee.is_active == True)
+    employee_query = db.query(Employee).filter(worked_since(date_from))
     if employee_id:
         employee_query = employee_query.filter(Employee.id == employee_id)
     if department_id:
@@ -577,7 +592,10 @@ def process_attendance_report(
     daily_summaries = []
     for emp in employees:
         for d in days:
-            emp_records = records_by_emp_day.get((emp.id, d), [])
+            if not worked_on(emp, d):
+                continue
+            # Se incluye el día siguiente: ahí está la salida de un turno de noche. Los demás turnos solo toman el suyo
+            emp_records = records_by_emp_day.get((emp.id, d), []) + records_by_emp_day.get((emp.id, d + timedelta(days=1)), [])
             summary = calculate_daily_summary(
                 emp, 
                 emp_records, 

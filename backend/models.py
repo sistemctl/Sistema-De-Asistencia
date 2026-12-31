@@ -105,6 +105,7 @@ class Employee(Base):
     card_number = Column(String(50), nullable=True)       # Número de tarjeta M1 o código QR virtual
     qr_enabled = Column(Boolean, default=False)           # Si tiene habilitado el acceso por QR
     is_active = Column(Boolean, default=True)
+    inactive_since = Column(Date, nullable=True)          # Último día de trabajo de un inactivo: cuenta en los reportes hasta ese día
     synced_to_device = Column(Boolean, default=False)     # ¿Está registrado en el dispositivo?
     work_start_time = Column(String(5), default="07:00")  # HH:MM
     work_end_time = Column(String(5), default="18:00")
@@ -114,7 +115,8 @@ class Employee(Base):
     department = relationship("Department", back_populates="employees")
     position = relationship("Position", back_populates="employees")
     schedule = relationship("Schedule", back_populates="employees")
-    attendance_records = relationship("AttendanceRecord", back_populates="employee")
+    # passive_deletes: la base impide borrar a quien tiene marcas, en vez de dejarlas sin dueño
+    attendance_records = relationship("AttendanceRecord", back_populates="employee", passive_deletes="all")
 
     @property
     def full_name(self):

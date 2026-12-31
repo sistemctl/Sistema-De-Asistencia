@@ -94,6 +94,8 @@ button.cell-person { font-size: inherit; }
 .field { margin-bottom: 16px; }
 .field label { display: block; font-size: .8125rem; font-weight: 500; color: var(--text-2); margin-bottom: 6px; }
 .field-hint { font-size: .75rem; color: var(--text-3); margin-top: 5px; }
+.field-error { font-size: .75rem; font-weight: 500; color: var(--danger); margin-top: 5px; }
+.field input[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: var(--danger) !important; }
 
 .field input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]),
 .field select, .field textarea, .form-control {

@@ -1,0 +1,144 @@
+"""Demostración completa: el sistema de verdad con personas ficticias, equipos simulados y una base temporal.
+
+No toca la base, las fotos ni los equipos reales. Al cerrarla se borra todo.
+Uso: venv/bin/python tests/demo_server.py [--host 127.0.0.1] [--port 8003]
+Usuarios: admin, gestor y auditor. Contraseña de los tres: demo
+Equipos: GET /demo ; apagar o encender uno: POST /demo/{id}/off o /demo/{id}/on
+"""
+import argparse
+import random
+import threading
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from simulator import TODAY, D, Fake, M, S, app, devices, folder  # siempre primero: cambia la base por una temporal
+
+import uvicorn
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+import backend.routers.employees as routes
+from backend.auth import get_password_hash
+
+args = argparse.ArgumentParser()
+args.add_argument("--host", default="127.0.0.1")
+args.add_argument("--port", type=int, default=8003)
+args = args.parse_args()
+
+random.seed(7)
+DAY = TODAY.date()
+faces = Path(folder.name) / "uploads" / "faces"
+faces.mkdir(parents=True)
+devices.UPLOADS_DIR = routes.UPLOADS_DIR = faces
+next(r for r in app.routes if getattr(r, "name", "") == "uploads").app = StaticFiles(directory=str(faces.parent))
+D.Base.metadata.create_all(D.engine)
+db = D.SessionLocal()
+fakes = {}
+
+
+def device(name, **extra):
+    fake = Fake()
+    cfg = M.DeviceConfig(name=name, ip_address="127.0.0.1", port=fake.port, username="demo", password="demo", is_online=True,
+                         last_successful_sync=TODAY - timedelta(minutes=5), last_check=TODAY, **extra)
+    db.add(cfg)
+    db.flush()
+    fakes[cfg.id] = fake
+    return cfg
+
+
+readers = [device("Entrada principal", is_active=True), device("Sede Lima", is_active=True)]
+uci_door, pharmacy_door = device("UCI", purpose="access", is_active=True), device("Farmacia", purpose="access", is_active=False)
+db.add(M.SystemConfig(company_name="Clínica de demostración", entry_tolerance_minutes=10, exit_tolerance_minutes=10))
+on = {f"perm_{p}": True for p in ("manage_employees", "manage_schedules", "manage_attendance", "view_employees", "export_reports", "sync_device")}
+password = get_password_hash("demo")
+for username, name, role, perms in (("admin", "Usuario Demostración", "admin", {}), ("gestor", "Gestor de Prueba", "hr_admin", on),
+                                    ("auditor", "Auditor de Prueba", "viewer", dict(perm_view_employees=True, perm_export_reports=True))):
+    db.add(M.User(username=username, full_name=name, role=role, hashed_password=password, is_active=True, **perms))
+week, every = "1,2,3,4,5", "1,2,3,4,5,6,7"
+schedules = [
+    M.Schedule(name="Administrativo", shift_type="split", work_start_time="07:30", lunch_start_time="12:00", lunch_end_time="14:00", work_end_time="18:00",
+               entry_cutoff_time="10:00", mark_late_entries=True, work_days=week),
+    M.Schedule(name="Corrido", shift_type="continuous", work_start_time="06:00", work_end_time="18:00", work_days=every),
+    M.Schedule(name="Noche", shift_type="continuous", work_start_time="18:00", work_end_time="06:00", work_days=every),
+    M.Schedule(name="Flexible", shift_type="flexible", work_start_time="00:00", work_end_time="00:00", work_days=every)]
+departments = [M.Department(name=n) for n in ("UCI", "Urgencias", "Administración", "Farmacia")]
+positions = [M.Position(name=n) for n in ("Enfermería", "Medicina", "Auxiliar", "Coordinación")]
+db.add_all(schedules + departments + positions)
+db.flush()
+db.add(M.DeviceAccessDepartment(device_id=uci_door.id, department_id=departments[0].id))
+first = "Ana Bruno Carla Darío Elena Fabián Gloria Hugo Inés Julián Karen Leonel Marta Nicolás Olga Pablo Rosa Simón Teresa Úrsula Víctor Wendy Ximena Yolanda".split()
+last = "Muestra Ejemplo Prueba Demo Ficticia Modelo".split()
+people = []
+for i, name in enumerate(first):
+    schedule = schedules[2] if i == 5 else schedules[i % 2] if i % 6 else schedules[3]
+    people.append(M.Employee(employee_code=str(900100 + i), device_user_id=str(900100 + i), first_name=name, last_name=f"{last[i % 6]} Peña" if i % 5 == 0 else last[i % 6],
+                             schedule_id=schedule.id, department_id=departments[i % 4].id if i % 7 else None, position_id=positions[i % 4].id,
+                             card_number=str(70000 + i) if i % 4 == 0 else None, is_active=i < 22, inactive_since=DAY - timedelta(days=12) if i == 22 else None))
+db.add_all(people)
+db.flush()
+for i, emp in enumerate(people):
+    for cfg in readers:
+        fakes[cfg.id].users[emp.employee_code] = dict(name=devices.device_code(emp) and emp.full_name, **(dict(card=emp.card_number) if emp.card_number else {}))
+        fakes[cfg.id].faces.add(emp.employee_code)
+        if emp.is_active:
+            db.add(M.EmployeeDeviceSync(employee_id=emp.id, device_id=cfg.id, synced=True))
+        else:
+            fakes[cfg.id].users.pop(emp.employee_code)
+    if emp.is_active and emp.department_id == departments[0].id:
+        fakes[uci_door.id].users[emp.employee_code] = dict(name=emp.full_name)
+        db.add(M.EmployeeDeviceSync(employee_id=emp.id, device_id=uci_door.id, synced=True))
+    emp.synced_to_device = bool(emp.is_active)
+    if i == 21:
+        continue  # Sin ninguna marca: es la única que se puede eliminar
+    for back in range(35):
+        day = DAY - timedelta(days=back)
+        if day.weekday() == 6 or random.random() < .08 or (not emp.is_active and back < 12):
+            continue
+        times = {"split": ["07:28", "12:03", "13:57", "18:04"], "flexible": ["08:10", "16:40"]}.get(emp.schedule.shift_type, ["17:52", "30:07"] if emp.schedule.name == "Noche" else ["05:56", "18:03"])
+        for n, hm in enumerate(times):
+            hour, minute = map(int, hm.split(":"))
+            when = datetime.combine(day, datetime.min.time()) + timedelta(hours=hour, minutes=minute + random.randint(-4, 9))
+            if when < TODAY:
+                db.add(M.AttendanceRecord(employee_id=emp.id, device_user_id=emp.employee_code, device_event_id=f"{emp.id}-{when}", event_time=when, event_type="exit" if n % 2 else "entry",
+                                          auth_method=random.choice(["face", "face", "fingerprint"]), device_id=readers[i % 2].id))
+db.commit()
+NAMES = {i: db.get(M.DeviceConfig, i).name for i in fakes}
+db.close()
+
+
+@app.get("/demo")
+def demo_state():
+    return {i: dict(name=NAMES[i], online=f.online, users={c: dict(u, face=c in f.faces, fingerprints=len(f.fps.get(c, {}))) for c, u in f.users.items()}) for i, f in fakes.items()}
+
+
+@app.post("/demo/{device_id}/{state}")
+def demo_power(device_id: int, state: str):
+    fakes[device_id].online = state == "on"
+    return dict(online=fakes[device_id].online)
+
+
+@app.middleware("http")
+async def only_demo(request, call_next):
+    """Nada de esto debe salir de la demostración: archivos del servidor, correo ni conexiones con otros equipos."""
+    path, writes = request.url.path, request.method != "GET"
+    device_change = path in ("/api/device/devices", "/api/device/config", "/api/device/devices/inspect") or (path.startswith("/api/device/devices/") and request.method in ("PUT", "PATCH", "DELETE") and not path.endswith("/access"))
+    if path.startswith("/api/backup") or (writes and (path.startswith("/api/settings") or device_change)):
+        return JSONResponse(dict(detail="No está disponible en la demostración"), status_code=403)
+    return await call_next(request)
+
+
+def sync_forever():
+    while True:
+        time.sleep(5)
+        S.sync_job()
+
+
+# La portada recoge cualquier dirección: las de la demostración van antes
+added = [r for r in app.router.routes if getattr(r, "path", "").startswith("/demo")]
+app.router.routes[:] = added + [r for r in app.router.routes if r not in added]
+threading.Thread(target=sync_forever, daemon=True).start()
+print(f"Demostración en http://{args.host}:{args.port}  (admin, gestor o auditor; contraseña demo)", flush=True)
+# lifespan apagado: sin él no se siembra la configuración real ni se inician las tareas programadas
+uvicorn.run(app, host=args.host, port=args.port, lifespan="off", log_level="warning")
+folder.cleanup()

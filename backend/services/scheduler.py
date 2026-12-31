@@ -293,6 +293,8 @@ def update_sync_interval(minutes: int):
 
 def _sync_pending_employees_to_device(db: Session, client: HikvisionClient, cfg: DeviceConfig):
     """Envía a un equipo los empleados con cambios que no le llegaron."""
+    if devices.job_status(cfg.id)["status"] == "running":
+        return  # El envío en curso los lleva; lo que no logre queda para la próxima
     from backend.models import EmployeeDeviceSync
     retry_before = datetime.now() - timedelta(minutes=30)  # Lo que falló no se repite cada minuto
     pending = (
@@ -408,9 +410,8 @@ def _sync_device(device_id: int):
 
         _check_clock(client, name)
         devices.process_pending_deletions(db, client, cfg)
-        if devices.is_access(cfg):
-            devices.enforce_access(db, client, cfg)
-        else:
+        devices.enforce_access(db, client, cfg)
+        if not devices.is_access(cfg):
             _sync_pending_employees_to_device(db, client, cfg)
 
         now = get_local_now().replace(tzinfo=None)

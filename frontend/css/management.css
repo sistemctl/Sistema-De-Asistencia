@@ -294,3 +294,11 @@ button.shift:hover { border-color: var(--accent); }
   .audit-detail { min-width: 0; }
   .perm-matrix th, .perm-matrix td { padding-left: 8px; padding-right: 8px; font-size: .8125rem; }
 }
+
+/* Puertas en la ficha del empleado: el nombre de la regla debe leerse completo */
+#fDoors .rule-control { flex: 0 0 auto; width: auto; max-width: none; }
+#fDoors .rule-control select { width: 232px; margin-right: 0; }
+@media (max-width: 480px) {
+  #fDoors .rule-row { flex-wrap: wrap; }
+  #fDoors .rule-control, #fDoors .rule-control select { width: 100%; }
+}

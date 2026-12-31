@@ -66,7 +66,8 @@ def list_access(skip: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)
 
 @router.get("/doors")
 def list_doors(db: Session = Depends(get_db), _=Depends(can_view)):
-    return [dict(id=d.id, name=devices.device_name(d)) for d in devices.all_devices(db) if devices.is_access(d)]
+    return [dict(id=d.id, name=devices.device_name(d), is_active=d.is_active is not False, department_ids=devices.get_rules(db, d)["department_ids"])
+            for d in devices.all_devices(db) if devices.is_access(d)]
 
 
 @router.get("/excel")

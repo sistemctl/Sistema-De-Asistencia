@@ -49,7 +49,7 @@ const SchedulesPage = {
 
   // ── Catálogo ───────────────────────────────────────────────────────────────
   async renderCatalog(container) {
-    const canEdit = Auth.canManageEmployees();
+    const canEdit = Auth.canManageSchedules();
     container.innerHTML = `
       <div class="list-head">
         <p>Horarios que se pueden asignar a los empleados.</p>
@@ -74,13 +74,14 @@ const SchedulesPage = {
     try {
       const [schedules, employees] = await Promise.all([API.get('/api/schedules'), UI.allEmployees()]);
       this.schedules = schedules || [];
+      this.staff = employees;
       const tbody = document.getElementById('scheduleTable');
       if (!tbody) return;
       if (!this.schedules.length) {
         tbody.innerHTML = `<tr><td colspan="8">${UI.empty('No hay horarios', 'Crea el primero para asignarlo a los empleados.')}</td></tr>`;
         return;
       }
-      const canEdit = Auth.canManageEmployees();
+      const canEdit = Auth.canManageSchedules();
       const none = '<span class="cell-muted">—</span>';
       const kinds = { split: 'Jornada partida', continuous: 'Jornada continua', flexible: 'Flexible' };
       tbody.innerHTML = this.schedules.map(s => {
@@ -117,7 +118,7 @@ const SchedulesPage = {
 
   async renderWeeklyMatrix(container) {
     this.currentWeekStart ??= this.getMonday(new Date());
-    const canEdit = Auth.canManageEmployees();
+    const canEdit = Auth.canManageSchedules();
     const chevron = d => UI.icon(`<polyline points="${d}"/>`);
 
     container.innerHTML = `
@@ -259,7 +260,9 @@ const SchedulesPage = {
       return;
     }
     const canEdit = Auth.canManageEmployees();
-    const tag = canEdit ? 'button type="button"' : 'div', end = canEdit ? 'button' : 'div';
+    // El horario habitual es un dato del empleado; los turnos de cada día son del permiso de horarios
+    const wrap = can => can ? ['button type="button"', 'button'] : ['div', 'div'];
+    const canPlan = Auth.canManageSchedules(), [tag, end] = wrap(canEdit), [dayTag, dayEnd] = wrap(canPlan);
     tbody.innerHTML = found.map(e => `
       <tr>
         <td>
@@ -271,7 +274,7 @@ const SchedulesPage = {
         ${this.week.map((date, i) => {
           const s = this.dayShift(e, date, i), holiday = this.holidays[date];
           return `<td class="${holiday ? 'holiday' : ''}" id="cell-emp-${e.id}-date-${date}">
-            <${tag} class="shift ${s.cls}" title="${UI.esc(holiday ? `Festivo: ${holiday}. ${s.title}` : s.title)}" ${canEdit ? `onclick="SchedulesPage.changeEmployeeDailySchedule(${e.id}, '${date}')"` : ''}>${s.text}</${end}>
+            <${dayTag} class="shift ${s.cls}" title="${UI.esc(holiday ? `Festivo: ${holiday}. ${s.title}` : s.title)}" ${canPlan ? `onclick="SchedulesPage.changeEmployeeDailySchedule(${e.id}, '${date}')"` : ''}>${s.text}</${dayEnd}>
           </td>`;
         }).join('')}
       </tr>`).join('');
@@ -330,7 +333,7 @@ const SchedulesPage = {
       <div class="field">
         <label for="fQuickAssignScheduleId">Horario</label>
         <select id="fQuickAssignScheduleId"><option value="">Sin horario</option>${UI.options(this.schedules, e.schedule_id, UI.scheduleLabel)}</select>
-        <div class="field-hint">Al guardar se borran los turnos rotativos y de un solo día que tenga desde hoy.</div>
+        <div class="field-hint">Si lo cambias, se borran sus turnos rotativos y de un solo día desde hoy, y sus días anteriores se calculan con el horario nuevo.</div>
       </div>`,
       `<button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
        <button class="btn btn-primary" onclick="SchedulesPage.saveEmployeeSchedule(${employeeId})">Guardar</button>`);
@@ -644,9 +647,11 @@ const SchedulesPage = {
     const type = s?.shift_type || 'continuous';
     const workDays = (s?.work_days || '1,2,3,4,5').split(',');
     const names = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+    const staff = id ? (this.staff || []).filter(e => e.schedule_id === id).length : 0;
     const kind = (value, text) => `<option value="${value}" ${type === value ? 'selected' : ''}>${text}</option>`;
 
     Modal.open(id ? 'Editar horario' : 'Nuevo horario', `
+      ${staff ? `<div class="notice">${staff === 1 ? '1 empleado tiene' : `${staff} empleados tienen`} este horario. Si cambias las horas o los días, también se calculan de nuevo sus días anteriores.</div>` : ''}
       <div class="field"><label for="fSchedName">Nombre</label><input id="fSchedName" value="${UI.esc(s?.name)}" placeholder="Ej. Administrativo" /></div>
       <div class="field">
         <label for="fSchedType">Tipo de jornada</label>

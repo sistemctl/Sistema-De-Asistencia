@@ -17,7 +17,7 @@ from backend.services.report_generator import (
     generate_attendance_excel,
     generate_attendance_pdf,
 )
-from backend.services.attendance_processor import process_attendance_report
+from backend.services.attendance_processor import process_attendance_report, worked_on, worked_since
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -368,7 +368,7 @@ def get_analytics(
     prev_date_from = date_from - timedelta(days=delta_days)
     prev_date_to = date_from - timedelta(days=1)
 
-    employee_query = db.query(Employee).filter(Employee.is_active == True)
+    employee_query = db.query(Employee).filter(worked_since(date_from))
     if search:
         employee_query = employee_query.filter(
             (Employee.first_name.ilike(f"%{search}%")) |
@@ -677,7 +677,7 @@ def get_analytics_batch(
     
     if entity_type == "general":
         # Return per-employee analytics
-        employee_query = db.query(Employee).filter(Employee.is_active == True)
+        employee_query = db.query(Employee).filter(worked_since(date_from))
         if search:
             employee_query = employee_query.filter(
                 (Employee.first_name.ilike(f"%{search}%")) |
@@ -711,7 +711,7 @@ def get_analytics_batch(
             dept_query = dept_query.filter(Department.id == department_id)
         departments = dept_query.all()
         
-        emp_depts = db.query(Employee.id, Employee.department_id).filter(Employee.is_active == True).all()
+        emp_depts = db.query(Employee.id, Employee.department_id).filter(worked_since(date_from)).all()
         dept_to_emps = defaultdict(list)
         for emp_id, d_id in emp_depts:
             if d_id:
@@ -739,7 +739,7 @@ def get_analytics_batch(
             pos_query = pos_query.filter(Position.id == position_id)
         positions = pos_query.all()
         
-        emp_pos = db.query(Employee.id, Employee.position_id).filter(Employee.is_active == True).all()
+        emp_pos = db.query(Employee.id, Employee.position_id).filter(worked_since(date_from)).all()
         pos_to_emps = defaultdict(list)
         for emp_id, p_id in emp_pos:
             if p_id:
@@ -767,7 +767,7 @@ def get_analytics_batch(
             sched_query = sched_query.filter(Schedule.id == schedule_id)
         schedules = sched_query.all()
         
-        emp_scheds = db.query(Employee.id, Employee.schedule_id).filter(Employee.is_active == True).all()
+        emp_scheds = db.query(Employee.id, Employee.schedule_id).filter(worked_since(date_from)).all()
         sched_to_emps = defaultdict(list)
         for emp_id, s_id in emp_scheds:
             if s_id:
@@ -816,7 +816,7 @@ def get_analytics_details(
     df = datetime.combine(date_from, datetime.min.time())
     dt = datetime.combine(date_to, datetime.max.time())
 
-    employee_query = db.query(Employee).filter(Employee.is_active == True)
+    employee_query = db.query(Employee).filter(worked_since(date_from))
     if search:
         employee_query = employee_query.filter(
             (Employee.first_name.ilike(f"%{search}%")) |
@@ -842,7 +842,8 @@ def get_analytics_details(
         AttendanceRecord.employee_id.in_(employee_ids)
     ).all()
 
-    entries = [r for r in records if r.event_type == "entry"]
+    by_id = {e.id: e for e in employees}
+    entries = [r for r in records if r.event_type == "entry" and worked_on(by_id[r.employee_id], r.event_time.date())]
 
     result = []
 

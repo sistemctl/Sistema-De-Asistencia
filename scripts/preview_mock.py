@@ -198,7 +198,7 @@ def get(path, q):
     if path == "/api/access":
         return _accesses(q)
     if path == "/api/access/doors":
-        return [dict(id=d["id"], name=d["name"]) for d in DEVICES if d["purpose"] == "access"]
+        return [dict(id=d["id"], name=d["name"], is_active=d["is_active"], department_ids=_access(d)["department_ids"]) for d in DEVICES if d["purpose"] == "access"]
     if path.startswith("/api/device/devices/") and path.endswith("/access"):
         return _access(next(d for d in DEVICES if str(d["id"]) == path.split("/")[4]))
     if path == "/api/device/devices":
@@ -238,6 +238,10 @@ def get(path, q):
         return items[skip:skip + int(q.get("limit", 50))]
     if path.startswith("/api/employees/"):
         emp = next((e for e in EMPLOYEES if str(e["id"]) == path.split("/")[3]), None)
+        if emp and path.endswith("/doors"):
+            return [dict(id=d["id"], name=d["name"], is_active=d["is_active"], department_ids=r["department_ids"], allowed=emp["id"] in _allowed(r),
+                         rule="allow" if emp["id"] in r["allowed_ids"] else "block" if emp["id"] in r["blocked_ids"] else "department")
+                    for d in DEVICES if d["purpose"] == "access" for r in [_access(d)]]
         if emp and path.endswith("/attendance-summary"):
             return dict(employee=dict(id=emp["id"], employee_code=emp["employee_code"], full_name=emp["full_name"], department=emp["department"]["name"],
                                       position=emp["position"]["name"], schedule=(emp["schedule"] or {}).get("name", "Sin horario"), photo_path=None, is_active=emp["is_active"]),
