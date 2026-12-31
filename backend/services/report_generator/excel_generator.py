@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Optional
 from sqlalchemy.orm import Session
 from backend.models import AttendanceRecord, Employee
+from backend.services.attendance_processor import day_status
 from backend.utils import METHODS
 
 def generate_excel_report(
@@ -327,35 +328,12 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
             entry_2 = format_time(s["punches"]["entry_2"]) if is_split else "-"
             exit_2 = format_time(s["punches"]["exit_2"]) if is_split else format_time(s["punches"]["exit_1"])
 
-            leave_map = {
-                "vacation": "Vacaciones",
-                "medical": "Incapacidad",
-                "paid_leave": "Licencia Remunerada",
-                "unpaid_leave": "Licencia No Remunerada",
-                "suspension": "Suspensión"
-            }
-            status = "PRESENTE"
-            if s.get("justification"):
-                if s["justification"]["override_status"] == "present":
-                    status = "Justificado"
-                else:
-                    status = "A Tiempo (Just.)"
-            elif s.get("leave_type") and s["leave_type"] in leave_map:
-                status = leave_map[s["leave_type"]]
-            elif not s["is_present"]:
-                if s.get("is_holiday"):
-                    status = "Festivo"
-                elif s.get("is_off"):
-                    status = "Descanso"
-                else:
-                    status = "Ausente"
+            kind, status = day_status(s)
 
-            # Horarios con tardanza por entrada: etiquetas iguales al PDF
+            # Horarios con tardanza por entrada
             late_1 = s.get("late_entry_1_minutes", 0) if s.get("mark_late_entries") else 0
             late_2 = s.get("late_entry_2_minutes", 0) if s.get("mark_late_entries") else 0
             missing_e1 = s.get("missing_entry_1", False) and not s.get("justification")
-            if (late_1 or late_2) and status == "PRESENTE":
-                status = "TARDÍA"
             if missing_e1:
                 entry_1 = "-\nSin marcar entrada"
             elif late_1 and entry_1 != "-":
@@ -435,16 +413,8 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
                 is_missing = "Sin marcar" in str(cell.value)
                 cell.font = Font(color="B91C1C" if is_missing else "B45309", bold=True)
             if granularity == "daily" and header_name == "Estado":
-                if status == "Ausente":
-                    cell.font = Font(color="FF3D00", bold=True)
-                elif status == "TARDÍA":
-                    cell.font = Font(color="B45309", bold=True)
-                elif status == "Tardanza":
-                    cell.font = Font(color="FFB300", bold=True)
-                elif status == "Incompleto":
-                    cell.font = Font(color="FFA000", bold=True)
-                else:
-                    cell.font = Font(color="00E676", bold=True)
+                color = {"absent": "B91C1C", "late": "B45309", "ontime": "15803D", "justified": "15803D"}.get(kind, "64748B")
+                cell.font = Font(color=color, bold=True)
             elif granularity != "daily":
                 if header_name == "Incidencias Tardanza" and s["is_late"]:
                     cell.font = Font(color="FFB300", bold=True)

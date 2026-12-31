@@ -24,7 +24,7 @@ const ReportsAnalytics = {
       const body = document.getElementById('anBest');
       if (!body || request !== this._best) return;
       // A igual porcentaje, primero quien asistió más días
-      const best = (data || []).filter(e => e.total_entries).sort((a, b) => parseFloat(b.rate) - parseFloat(a.rate) || b.ontime_entries - a.ontime_entries);
+      const best = (data || []).filter(e => !isNaN(parseFloat(e.rate))).sort((a, b) => parseFloat(b.rate) - parseFloat(a.rate) || b.ontime_entries - a.ontime_entries);
       body.innerHTML = best.length ? best.slice(0, 3).map((emp, i) => `
         <div class="person-row">
           <span class="best-rank ${i === 0 ? 'first' : ''}">${i + 1}</span>
@@ -71,6 +71,7 @@ const ReportsAnalytics = {
         { label: 'A tiempo', value: data.distribution.ontime, color: 'ontime', onclick: "ReportsPage.showMetricDetails('punctuality')" },
         { label: 'Tarde', value: data.distribution.late, color: 'late', onclick: "ReportsPage.showMetricDetails('lates')" },
         { label: 'Ausente', value: data.distribution.absent, color: 'absent', onclick: "ReportsPage.showMetricDetails('absences')" },
+        { label: 'Sin marcar', value: data.distribution.unmarked, color: 'unmarked', hint: 'Sin hora fija de entrada' },
         { label: 'Vacaciones y permisos', value: data.distribution.leaves, color: 'leave' },
       ]);
 
@@ -205,7 +206,7 @@ const ReportsAnalytics = {
     person: UI.personColumns(['Departamento', 'department']),
     rate: ['Puntualidad', r => {
       const n = parseFloat(r.rate);
-      return isNaN(n) ? '<span class="cell-muted">Sin asistencias</span>' : `<span class="badge badge-${n >= 90 ? 'green' : n >= 75 ? 'yellow' : 'red'}">${UI.percent(r.rate)}</span>`;
+      return isNaN(n) ? `<span class="cell-muted">${r.total_entries ? 'Sin hora fija' : 'Sin asistencias'}</span>` : `<span class="badge badge-${n >= 90 ? 'green' : n >= 75 ? 'yellow' : 'red'}">${UI.percent(r.rate)}</span>`;
     }, 'num'],
     delay: ['Retraso', r => `<span class="cell-note warning">${UI.esc(r.delay)}</span>`, 'num'],
   },

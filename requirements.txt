@@ -21,7 +21,6 @@ APScheduler>=3.10,<4.0
 # Reports and exports
 openpyxl>=3.1,<4.0
 reportlab>=4.2,<5.0
-matplotlib>=3.9,<4.0
 
 # Domain utilities
 holidays>=0.60,<1.0

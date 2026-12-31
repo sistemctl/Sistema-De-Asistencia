@@ -11,20 +11,13 @@ from backend.auth import get_current_user, require_see_people, sees_people
 from backend.database import get_db
 from backend.models import AttendanceRecord, Employee, EmployeeLeave
 from backend.services.assets import photo_ref
-from backend.services.attendance_processor import GROUPS, group_days, late_text
+from backend.services.attendance_processor import GROUPS, LEAVES, group_days, late_text
 from backend.services.devices import active_devices, names_if_several
 from backend.utils import get_local_now
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 SILENT_DAYS = 30
-LEAVES = {
-    "vacation": "Vacaciones",
-    "medical": "Incapacidad médica",
-    "paid_leave": "Licencia remunerada",
-    "unpaid_leave": "Licencia no remunerada",
-    "suspension": "Suspensión",
-}
 
 
 def _now() -> datetime:
@@ -151,8 +144,8 @@ def get_kpi_details(type: str, date: str = None, department: str = None, db: Ses
         result.append(dict(
             person(by_id[s["employee_id"]]), group=s["group"],
             check_in=datetime.fromisoformat(entry).strftime("%H:%M") if entry else None,
-            shift_start=s["shift_start"].strftime("%H:%M") if s["shift_start"] else None,
-            delay=late_text(s, day, s["shift_start"]) if s["group"] == "late" else None,
+            shift_start=s["work_start"],
+            delay=late_text(s) if s["group"] == "late" else None,
             reason=_off_text(s) if s["group"] == "off" else None,
         ))
     return result

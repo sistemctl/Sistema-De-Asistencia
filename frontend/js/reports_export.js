@@ -16,8 +16,9 @@ const ReportsExport = {
     }
   },
 
-  openColumnSelector(title, onConfirm) {
-    const columns = { period: 'Fecha', employee_code: 'Código', employee_name: 'Nombre', department: 'Departamento', schedule: 'Horario', punches: 'Marcaciones', status: 'Estado' };
+  openColumnSelector(title, onConfirm, pdf = false) {
+    // En el PDF, el nombre, el código y el área van siempre en el encabezado de cada persona
+    const columns = pdf ? { period: 'Fecha', schedule: 'Turno', punches: 'Marcaciones', hours: 'Horas', status: 'Estado' } : { period: 'Fecha', employee_code: 'Código', employee_name: 'Nombre', department: 'Departamento', schedule: 'Horario', punches: 'Marcaciones', status: 'Estado' };
     const html = `
       <p class="cell-muted" style="margin-bottom:12px">Elige las columnas que quieres incluir.</p>
       <div class="check-grid">
@@ -32,12 +33,7 @@ const ReportsExport = {
     Modal.open(title, html, footer);
 
     document.getElementById('btnConfirmExport').addEventListener('click', () => {
-      const selected = [];
-      ['period', 'employee_code', 'employee_name', 'department', 'schedule', 'punches', 'status'].forEach(key => {
-        if (document.getElementById('col_' + key)?.checked) {
-          selected.push(key);
-        }
-      });
+      const selected = Object.keys(columns).filter(key => document.getElementById('col_' + key)?.checked);
 
       if (selected.length === 0) {
         Toast.show('Debes seleccionar al menos una columna', 'warning');
@@ -75,7 +71,7 @@ const ReportsExport = {
     
     this.openColumnSelector(title, (columns) => {
       this.executeExportReport(format, columns);
-    });
+    }, format === 'pdf');
   },
 
   exportConsolidated() {

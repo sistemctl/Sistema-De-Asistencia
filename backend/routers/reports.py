@@ -17,7 +17,7 @@ from backend.services.report_generator import (
     generate_attendance_excel,
     generate_attendance_pdf,
 )
-from backend.services.attendance_processor import late_text, parse_time, process_attendance_report, worked_since
+from backend.services.attendance_processor import absence_rate, day_counts, is_absent, late_text, process_attendance_report, punctuality, worked_since
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -25,24 +25,6 @@ import uuid
 import threading
 
 report_tasks = {}
-
-
-def _is_expected_day(s: dict) -> bool:
-    """Día en que se esperaba al empleado: sin festivo, descanso, licencia ni ausencia justificada."""
-    if s.get("is_holiday", False) or s.get("is_off", False) or s.get("leave_type") is not None:
-        return False
-    return s.get("is_present", False) or s.get("justification") is None
-
-
-def _attended(results: list) -> list:
-    """Días de trabajo en que la persona asistió (no suma a quien vino en descanso o festivo). Sobre ellos se mide la puntualidad."""
-    return [s for s in results if s["is_present"] and _is_expected_day(s)]
-
-
-def _punctuality(results: list) -> Optional[float]:
-    """Porcentaje de días asistidos en que llegó a tiempo. Faltar no es llegar tarde: eso lo dice la tasa de ausencias."""
-    attended = _attended(results)
-    return round(sum(not s["is_late"] for s in attended) / len(attended) * 100, 1) if attended else None
 
 
 def _rate(value: Optional[float]) -> str:
@@ -97,7 +79,7 @@ def get_attendance_report(
             headers={"Content-Disposition": f"attachment; filename={filename}"},
         )
     elif export == "pdf":
-        content = generate_attendance_pdf(results, granularity, columns=cols_list)
+        content = generate_attendance_pdf(results, granularity, columns=cols_list, period=(date_from, date_to))
         filename = f"reporte_asistencia_{granularity}_{date.today().isoformat()}.pdf"
         return StreamingResponse(
             io.BytesIO(content),
@@ -209,7 +191,7 @@ def get_attendance_report_async(
                 if tid in report_tasks:
                     report_tasks[tid]["progress"] = p
 
-            content = generate_attendance_pdf(res, gran, progress_callback=update_progress, columns=cols)
+            content = generate_attendance_pdf(res, gran, progress_callback=update_progress, columns=cols, period=(date_from, date_to))
             if tid in report_tasks:
                 report_tasks[tid]["content"] = content
                 report_tasks[tid]["status"] = "completed"
@@ -410,7 +392,7 @@ def get_analytics(
                 "avg_entry_time": "--:--",
                 "avg_entry_time_trend": 0,
                 "critical_day": "Ninguno",
-                "absence_rate": "0%",
+                "absence_rate": "—",
                 "absence_rate_trend": 0.0,
                 "hours_worked": "0h",
                 "hours_worked_trend": 0.0,
@@ -421,6 +403,7 @@ def get_analytics(
                 "ontime": 0,
                 "late": 0,
                 "absent": 0,
+                "unmarked": 0,
                 "leaves": 0
             },
             "trend": {
@@ -458,8 +441,9 @@ def get_analytics(
                 "avg_entry_time": "--:--",
                 "avg_entry_seconds": 0,
                 "critical_day": "Ninguno",
-                "absence_rate": 0.0,
+                "absence_rate": None,
                 "total_absents": 0,
+                "total_unmarked": 0,
                 "total_hours_worked": 0.0,
                 "total_early_exits": 0
             }
@@ -467,7 +451,7 @@ def get_analytics(
         present_sums = [r for r in results if r.get("is_present", False)]
         late_count = sum(1 for r in results if r.get("is_present", False) and r.get("is_late", False))
         
-        punctuality_rate = _punctuality(results)
+        counts = day_counts(results)
         
         avg_entry_time_str = "--:--"
         avg_seconds = 0
@@ -498,21 +482,18 @@ def get_analytics(
         critical_day_idx = max(late_by_weekday, key=late_by_weekday.get)
         critical_day = day_names[critical_day_idx] if late_by_weekday[critical_day_idx] > 0 else "Ninguno"
 
-        absent_count = sum(1 for r in results if not r["is_present"] and not r["is_off"] and not r["leave_type"])
-        total_expected = sum(1 for r in results if not r["is_off"])
-        absence_rate = round((absent_count / total_expected * 100) if total_expected else 0.0, 1)
-        
         total_hours = sum(r["hours_worked"] for r in results if r["hours_worked"] is not None)
         early_exits = sum(1 for r in results if r.get("is_early_exit"))
         
         return {
-            "punctuality_rate": punctuality_rate,
+            "punctuality_rate": punctuality(counts),
             "total_lates": late_count,
             "avg_entry_time": avg_entry_time_str,
             "avg_entry_seconds": avg_seconds,
             "critical_day": critical_day,
-            "absence_rate": absence_rate,
-            "total_absents": absent_count,
+            "absence_rate": absence_rate(counts),
+            "total_absents": counts["absent"],
+            "total_unmarked": counts["unmarked"],
             "total_hours_worked": round(total_hours, 1),
             "total_early_exits": early_exits
         }
@@ -520,9 +501,12 @@ def get_analytics(
     curr = compute_kpi_metrics(current_results)
     prev = compute_kpi_metrics(previous_results)
 
-    punctuality_rate_trend = None if None in (curr["punctuality_rate"], prev["punctuality_rate"]) else round(curr["punctuality_rate"] - prev["punctuality_rate"], 1)
+    def points(key):
+        return None if None in (curr[key], prev[key]) else round(curr[key] - prev[key], 1)
+
+    punctuality_rate_trend = points("punctuality_rate")
     total_lates_trend = curr["total_lates"] - prev["total_lates"]
-    absence_rate_trend = round(curr["absence_rate"] - prev["absence_rate"], 1)
+    absence_rate_trend = points("absence_rate")
     hours_worked_trend = round(curr["total_hours_worked"] - prev["total_hours_worked"], 1)
     early_exits_trend = curr["total_early_exits"] - prev["total_early_exits"]
     avg_entry_time_trend = curr["avg_entry_seconds"] - prev["avg_entry_seconds"]
@@ -566,7 +550,7 @@ def get_analytics(
             "avg_entry_time": curr["avg_entry_time"],
             "avg_entry_time_trend": avg_entry_time_trend,
             "critical_day": curr["critical_day"],
-            "absence_rate": f"{curr['absence_rate']}%",
+            "absence_rate": _rate(curr["absence_rate"]),
             "absence_rate_trend": absence_rate_trend,
             "hours_worked": f"{curr['total_hours_worked']}h",
             "hours_worked_trend": hours_worked_trend,
@@ -577,6 +561,7 @@ def get_analytics(
             "ontime": ontime_entries,
             "late": late_entries,
             "absent": absent_entries,
+            "unmarked": curr["total_unmarked"],
             "leaves": leave_entries
         },
         "trend": {
@@ -630,7 +615,7 @@ def get_analytics_batch(
         present_sums = [r for r in results if r.get("is_present", False)]
         late_count = sum(1 for r in present_sums if r.get("is_late", False))
 
-        punctuality_rate = _punctuality(results)
+        counts = day_counts(results)
         
         avg_entry_time_str = "--:--"
         entry_times = []
@@ -661,7 +646,7 @@ def get_analytics_batch(
         critical_day = day_names[critical_day_idx] if late_by_weekday[critical_day_idx] > 0 else "Ninguno"
         
         return {
-            "punctuality": _rate(punctuality_rate),
+            "punctuality": _rate(punctuality(counts)),
             "lates": late_count,
             "avg_entry": avg_entry_time_str,
             "critical": critical_day
@@ -847,9 +832,8 @@ def get_analytics_details(
     result = []
 
     def count(days: list) -> dict:
-        attended = _attended(days)
-        late = sum(s["is_late"] for s in attended)
-        return {"total_entries": len(attended), "ontime_entries": len(attended) - late, "late_entries": late, "rate": _rate(_punctuality(days))}
+        c = day_counts(days)
+        return {"total_entries": c["attended"], "ontime_entries": c["ontime"], "late_entries": c["late"], "rate": _rate(punctuality(c))}
 
     def person(s: dict) -> dict:
         return {"employee_code": s["employee_code"], "full_name": s["employee_name"], "department": s["department"]}
@@ -870,8 +854,8 @@ def get_analytics_details(
                 "schedule_time": schedule.work_start_time if schedule and schedule.shift_type != "flexible" else "-",
                 "avg_entry": f"{int(average) // 60:02d}:{int(average) % 60:02d}" if times else "-"
             })
-        if type == "punctuality":  # primero quien más llega tarde; al final, quien no vino ningún día
-            result.sort(key=lambda x: (not x["total_entries"], x["ontime_entries"] / (x["total_entries"] or 1), -x["late_entries"]))
+        if type == "punctuality":  # primero quien más llega tarde; al final, quien no tiene hora fija o no vino ningún día
+            result.sort(key=lambda x: (x["rate"] == "—", not x["total_entries"], x["ontime_entries"] / (x["total_entries"] or 1), -x["late_entries"]))
         return result
 
     elif type == "lates":
@@ -883,7 +867,7 @@ def get_analytics_details(
                     "date": s["date"],
                     "schedule_time": s["work_start"] or "-",
                     "entry_time": entry[11:16] if entry else "-",
-                    "delay": late_text(s, date.fromisoformat(s["date"]), parse_time(s["work_start"] or ""))
+                    "delay": late_text(s)
                 })
         result.sort(key=lambda x: (x["date"], x["entry_time"]), reverse=True)
         return result
@@ -955,7 +939,7 @@ def get_analytics_details(
 
     elif type == "absences":
         for s in daily_sums:
-            if not s["is_present"] and not s["is_off"] and not s["leave_type"]:
+            if is_absent(s):
                 result.append({
                     "employee_code": s["employee_code"],
                     "full_name": s["employee_name"],

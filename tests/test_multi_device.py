@@ -7,7 +7,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
-from simulator import TODAY, D, Fake, M, S, app, devices, finish, folder, get_current_user, ok, settle
+from simulator import TODAY, D, Fake, M, S, app, devices, finish, folder, get_current_user, fresh, ok, settle
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -93,7 +93,7 @@ r = api.post(f"/api/device/devices/{ID2}/activate")
 ok("se activa y corrige hora y zona", r.status_code == 200 and (two.clock_error, two.zone) == (0, -5), r.text)
 
 # ── Marcas ────────────────────────────────────────────────────────────────────
-marks = lambda: D.SessionLocal().query(M.AttendanceRecord)  # noqa: E731
+marks = lambda: fresh().query(M.AttendanceRecord)  # noqa: E731
 two.mark(1, TODAY - timedelta(days=3), "1001")
 t = TODAY + timedelta(minutes=1)
 one.mark(7, t, "1001")
@@ -112,7 +112,7 @@ yesterday = (TODAY - timedelta(days=1)).date()
 db.query(M.DeviceConfig).update({"sync_from": None})
 db.commit()
 S.sync_historic_job(str(yesterday), str(yesterday))
-day = next(s for s in process_daily_attendance_bulk(D.SessionLocal(), yesterday) if s["employee_id"] == 3)
+day = next(s for s in process_daily_attendance_bulk(fresh(), yesterday) if s["employee_id"] == 3)
 ok("entrada en uno y salida en el otro: una sola jornada", bool(day["punches"]["entry_1"] and day["punches"]["exit_1"]) and 9 < day["hours_worked"] <= 10, day)
 
 # Con qué marcó: el equipo informa siempre todos los métodos que permite; el que se usó está en el código de la lectura
@@ -311,7 +311,7 @@ ok("un cambio hecho por otra vía se corrige en la sincronización", codes_in(do
 total, alerts = marks().count(), []
 S.notify_attendance_alert = lambda *a, **k: alerts.append(a)
 S._notify_new_marks = lambda n: alerts.append(n) if n else None
-day = lambda: json.dumps(process_daily_attendance_bulk(D.SessionLocal(), TODAY.date()), default=str)  # noqa: E731
+day = lambda: json.dumps(process_daily_attendance_bulk(fresh(), TODAY.date()), default=str)  # noqa: E731
 before = day()
 for n, (code, minor) in enumerate([("1002", 75), ("1003", 38), ("1002", 104), ("1002", 76), ("888", 1)]):
     door.mark(50 + n, TODAY + timedelta(minutes=5, seconds=n), code)
@@ -333,7 +333,7 @@ ok("una puerta sí se puede pausar", api.post(f"{url}/pause").status_code == 200
 api.put("/api/employees/2", json=dict(department_id=WARD))
 ok("en pausa queda pendiente de quitar", "1002" in door.users and api.get(f"{url}/access").json()["to_withdraw"] == ["Nombre2 Prueba"])
 ok("con accesos guardados no se quita", api.delete(url).status_code == 409)
-ok("los permisos quedan en auditoría", D.SessionLocal().query(M.AuditLog).filter(M.AuditLog.details.like("Permisos de UCI%")).count() >= 3)
+ok("los permisos quedan en auditoría", fresh().query(M.AuditLog).filter(M.AuditLog.details.like("Permisos de UCI%")).count() >= 3)
 
 app.dependency_overrides[get_current_user] = lambda: M.User(id=9, username="otro", role="hr_admin", is_active=True)
 ok("sin permiso: 403", {api.get("/api/device/devices").status_code, api.post("/api/device/devices", json=conn).status_code, api.post("/api/device/open-door").status_code, api.get("/api/access").status_code, api.get(f"{url}/access").status_code, api.put(f"{url}/access", json={}).status_code} == {403})

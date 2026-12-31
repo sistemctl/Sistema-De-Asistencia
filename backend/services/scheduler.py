@@ -16,7 +16,7 @@ from backend.services import devices
 from backend.services.assets import photo_ref
 from backend.services.hikvision import HikvisionClient
 from backend.services.email import notify_attendance_alert, notify_employee_lateness, notify_daily_report
-from backend.services.attendance_processor import process_daily_attendance_bulk
+from backend.services.attendance_processor import is_absent, process_daily_attendance_bulk
 from backend.config import SYNC_MAX_EVENTS, TIMEZONE
 from backend.utils import auth_method_of, get_local_now, to_local_datetime
 
@@ -217,8 +217,8 @@ def check_daily_absences():
         
         absences = []
         for summary in summaries:
-            if not summary.get("is_present") and not summary.get("is_off"):
-                # No llegó y no es su día libre ni feriado
+            if is_absent(summary):
+                # Debía llegar a una hora conocida, no marcó y no tiene permiso
                 emp_name = summary.get("employee_name", "Desconocido")
                 emp_code = summary.get("employee_code", "-")
                 dept_name = summary.get("department", "-")

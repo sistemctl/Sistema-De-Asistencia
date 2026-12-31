@@ -24,7 +24,7 @@ if len(sys.argv) != 2:
     sys.exit(bool(bad))
 
 PART = sys.argv[1]
-from simulator import TODAY, D, Fake, M, S, app, devices, finish, folder, get_current_user, ok, settle  # noqa: E402
+from simulator import TODAY, D, Fake, M, S, app, devices, finish, folder, get_current_user, fresh, ok, settle  # noqa: E402
 
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
@@ -107,11 +107,11 @@ def refused(response, *words):
 
 
 def daily(emp_id, day=DAY):
-    return next((s for s in process_daily_attendance_bulk(D.SessionLocal(), day) if s["employee_id"] == emp_id), None)
+    return next((s for s in process_daily_attendance_bulk(fresh(), day) if s["employee_id"] == emp_id), None)
 
 
 def report(emp_id=None, start=DAY, end=DAY, **extra):
-    return process_attendance_report(D.SessionLocal(), date_from=start, date_to=end, employee_id=emp_id, **extra)
+    return process_attendance_report(fresh(), date_from=start, date_to=end, employee_id=emp_id, **extra)
 
 
 def at(day, text):
@@ -300,7 +300,7 @@ def biometricos():
         return {d["name"]: (d["rule"], d["allowed"]) for d in r.json()} if r.status_code == 200 else r.text
 
     def count(emp_id):
-        return D.SessionLocal().query(M.AttendanceRecord).filter_by(employee_id=emp_id).count()
+        return fresh().query(M.AttendanceRecord).filter_by(employee_id=emp_id).count()
 
     def attempt(fake, serial, code, minor, seconds=30):
         fake.mark(serial, datetime.now().replace(microsecond=0) - timedelta(seconds=seconds), str(code))
@@ -592,7 +592,7 @@ def desactivar():
     ok("la revisión del equipo lo cuenta como bloqueado", (report["blocked"], report["extra"]) == (1, 0), report)
 
     # Si lo intenta, el equipo avisa de una lectura rechazada: no es una marca
-    marks = lambda: D.SessionLocal().query(M.AttendanceRecord).filter_by(employee_id=e).count()  # noqa: E731
+    marks = lambda: fresh().query(M.AttendanceRecord).filter_by(employee_id=e).count()  # noqa: E731
     moment = datetime.now().replace(microsecond=0) - timedelta(seconds=30)
     db.query(M.Employee).filter_by(id=e).update(dict(inactive_since=DAY - timedelta(days=1)))
     db.commit()
@@ -604,7 +604,7 @@ def desactivar():
     one.mark(9010, moment + timedelta(seconds=9), "501")
     next(x for x in one.events if x["serialNo"] == 9010)["minor"] = 104
     S.sync_job()
-    ok("las marcas de los activos no cambian", D.SessionLocal().query(M.AttendanceRecord).filter_by(employee_id=stay).count() == 1)
+    ok("las marcas de los activos no cambian", fresh().query(M.AttendanceRecord).filter_by(employee_id=stay).count() == 1)
     ok("enviar solo a un inactivo se explica", refused(api.post(f"{EMP}/bulk-sync", json=dict(employee_ids=[e])), "inactiv"))
     ok("QR en lote lo omite", api.post(f"{EMP}/bulk-qr-generate").json()["generated_count"] == 1)
     for d in (ONE, TWO):
@@ -692,7 +692,7 @@ def desactivar():
 
 def eliminar():
     def history(emp_id):
-        d = D.SessionLocal()
+        d = fresh()
         return d.query(M.AttendanceRecord).filter_by(employee_id=emp_id).count()
 
     a = new(600, "Error", schedule_id=OFFICE).json()["id"]
@@ -701,7 +701,7 @@ def eliminar():
     db.commit()
     r = api.delete(f"{EMP}/{a}")
     ok("sin historial se elimina de todo", r.status_code == 204 and both(600) == (False, False) and not (faces / "600.jpg").exists() and api.get(f"{EMP}/{a}").status_code == 404, r.text)
-    ok("no deja turnos ni estados sueltos", D.SessionLocal().query(M.EmployeeDeviceSync).filter_by(employee_id=a).count() == 0)
+    ok("no deja turnos ni estados sueltos", fresh().query(M.EmployeeDeviceSync).filter_by(employee_id=a).count() == 0)
 
     b = new(601, "Historial").json()["id"]
     api.post(f"{EMP}/{b}/photo", files=picture())
@@ -746,7 +746,7 @@ def late_mark(emp_id):
         r = api.delete(f"{EMP}/{emp_id}")
     finally:
         routes._history = original
-    d = D.SessionLocal()
+    d = fresh()
     return r.status_code == 409 and d.query(M.AttendanceRecord).filter_by(employee_id=emp_id).count() == 1 and both(603) == (True, True)
 
 

@@ -385,8 +385,10 @@ const UI = {
     const badge = (color, text) => `<span class="badge badge-${color}">${text}</span>`;
 
     let status;
-    if (hasPunch) status = (late1 || late2) && !r.justification ? badge('yellow', 'Tarde') : badge('green', 'Presente');
+    if (hasPunch) status = r.is_late && !r.justification ? badge('yellow', 'Tarde') : badge('green', 'Presente');
     else if (r.is_holiday) status = badge('purple', 'Festivo');
+    else if (r.unmarked) status = badge('gray', 'Sin marcar');
+    else if (r.pending) status = badge('gray', 'Pendiente');
     else if (r.is_off) status = badge('gray', 'Descanso');
     else status = badge('red', 'Ausente');
 

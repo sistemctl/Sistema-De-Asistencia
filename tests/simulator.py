@@ -36,6 +36,18 @@ TODAY = datetime.now(TZ).replace(tzinfo=None, microsecond=0)
 failures = 0
 
 
+_reader = None
+
+
+def fresh():
+    """Sesión nueva para leer lo último guardado. Cierra la anterior: una sesión olvidada retiene la base."""
+    global _reader
+    if _reader:
+        _reader.close()
+    _reader = D.SessionLocal()
+    return _reader
+
+
 def ok(name, condition, detail=""):
     global failures
     failures += not condition

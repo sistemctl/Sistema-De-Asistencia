@@ -3,6 +3,7 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from sqlalchemy.orm import Session
 from backend.models import SystemConfig
+from backend.services.attendance_processor import day_status
 import logging
 
 logger = logging.getLogger("attendance_email")
@@ -199,20 +200,10 @@ def notify_daily_report(db: Session, target_date: str, summaries: list):
     rows = ""
     for s in summaries:
         emp_name = s.get("employee_name", "")
-        is_present = s.get("is_present", False)
-        is_late = s.get("is_late", False)
-        is_off = s.get("is_off", False)
-        
-        status_badge = ""
-        if is_off:
-            status_badge = '<span style="color: #64748b;">Día Libre/Feriado</span>'
-        elif not is_present:
-            status_badge = '<span style="color: #dc2626; font-weight: bold;">Ausente</span>'
-        elif is_late:
-            status_badge = '<span style="color: #ea580c; font-weight: bold;">Tarde</span>'
-        else:
-            status_badge = '<span style="color: #16a34a;">A Tiempo</span>'
-            
+        kind, status = day_status(s)
+        color = {"absent": "#dc2626", "late": "#ea580c", "ontime": "#16a34a", "justified": "#16a34a"}.get(kind, "#64748b")
+        status_badge = f'<span style="color: {color};{" font-weight: bold;" if kind in ("absent", "late") else ""}">{status}</span>'
+
         entry_time = s.get("punches", {}).get("entry_1") or "-"
         if entry_time != "-":
             entry_time = entry_time.split("T")[-1][:8]

@@ -9,6 +9,7 @@ from backend.models import (
     AttendanceJustification, AttendanceRecord, Employee, EmployeeDailySchedule, EmployeeLeave, Holiday, SystemConfig,
 )
 from backend.services.assets import photo_ref
+from backend.utils import get_local_now
 
 @lru_cache(maxsize=512)  # son pocas horas distintas y se piden miles de veces por reporte
 def parse_time(time_str: str) -> Optional[time]:
@@ -59,9 +60,17 @@ def _apply_justification(summary: Dict, justification) -> Dict:
             summary["is_late"] = False
             summary["late_entry_1_minutes"] = 0
             summary["late_entry_2_minutes"] = 0
+    if summary["is_present"] or justification:
+        summary["unmarked"] = summary["pending"] = False
     return summary
 
-def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord], target_date: date, config: SystemConfig, daily_schedule = None, is_holiday: bool = False, active_leave = None, justification = None) -> Dict:
+def _set_worked(summary: Dict, seconds: float):
+    minutes = int(seconds / 60)
+    summary["hours_worked"] = round(seconds / 3600, 2)
+    summary["minutes_worked"] = minutes
+    summary["hours_worked_str"] = f"{minutes // 60} h {minutes % 60:02d} min"
+
+def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord], target_date: date, config: SystemConfig, daily_schedule = None, is_holiday: bool = False, active_leave = None, justification = None, now: Optional[datetime] = None) -> Dict:
     """
     Calculates the valid punches for an employee on a specific date, based on their schedule and system rules.
     """
@@ -88,6 +97,14 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
 
     if active_leave is not None:
         is_off = True
+
+    # Sin hora fija de entrada nadie sabe a qué hora debía llegar: si no marca, no se puede decir que faltó
+    has_hour = bool(schedule) and not _is_flexible(schedule, config) and parse_time(schedule.work_start_time) is not None
+    given_off = is_holiday or active_leave is not None or (daily_schedule is not None and daily_schedule.is_off)
+    unmarked = not given_off and (not schedule or (not is_off and not has_hour))
+    # Todavía no es su hora de entrada, o el día aún no llega: tampoco faltó
+    now = now or get_local_now().replace(tzinfo=None)
+    pending = not is_off and (target_date > now.date() or (has_hour and datetime.combine(target_date, parse_time(schedule.work_start_time)) > now))
 
     if is_off:
         schedule = None
@@ -121,7 +138,12 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         "photo_path": employee.photo_path,
         "date": target_date.isoformat(),
         "schedule_type": "none",
-        "work_start": None,           # hora de entrada del turno de ese día, "07:30"
+        "schedule_name": schedule.name if schedule else None,
+        "work_start": schedule.work_start_time if schedule and has_hour else None,  # horas del turno de ese día, "07:30"
+        "work_end": schedule.work_end_time if schedule and has_hour else None,
+        "fixed_hour": has_hour and not is_off,  # ese día debía llegar a una hora conocida
+        "unmarked": unmarked and not pending,  # no marcó y no se puede decir que faltó (ver _apply_justification)
+        "pending": pending,           # no ha marcado, pero todavía no es la hora de su turno
         "punches": {
             "entry_1": None,
             "exit_1": None,
@@ -140,6 +162,7 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         "missing_punches": False,
         "hours_worked": None,         # float hours, e.g. 8.5
         "hours_worked_str": "-",      # formatted, e.g. "8 h 30 min"
+        "minutes_worked": None,
         "is_holiday": is_holiday,
         "leave_type": active_leave.leave_type if active_leave else None,
         "is_early_exit": False,
@@ -162,10 +185,7 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
                 summary["punches"]["exit_1"] = day_records[-1].event_time.isoformat()
                 summary["auth_methods"]["exit_1"] = day_records[-1].auth_method
                 # Calculate hours worked
-                worked_secs = (day_records[-1].event_time - day_records[0].event_time).total_seconds()
-                summary["hours_worked"] = round(worked_secs / 3600, 2)
-                h, m = divmod(int(worked_secs / 60), 60)
-                summary["hours_worked_str"] = f"{h} h {m:02d} min"
+                _set_worked(summary, (day_records[-1].event_time - day_records[0].event_time).total_seconds())
             else:
                 summary["missing_punches"] = True
         if is_off:
@@ -173,7 +193,6 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         return _apply_justification(summary, justification)
 
     summary["schedule_type"] = schedule.shift_type
-    summary["work_start"] = schedule.work_start_time
     
     # Load advanced rules from SystemConfig
     require_checkin = config.require_checkin if config else True
@@ -281,9 +300,7 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
             try:
                 worked_secs = (datetime.fromisoformat(x1) - datetime.fromisoformat(e1)).total_seconds()
                 if worked_secs > 0:
-                    summary["hours_worked"] = round(worked_secs / 3600, 2)
-                    h, m = divmod(int(worked_secs / 60), 60)
-                    summary["hours_worked_str"] = f"{h} h {m:02d} min"
+                    _set_worked(summary, worked_secs)
             except Exception:
                 pass
 
@@ -394,9 +411,7 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
             if e2 and x2:
                 total_secs += max((datetime.fromisoformat(x2) - datetime.fromisoformat(e2)).total_seconds(), 0)
             if total_secs > 0:
-                summary["hours_worked"] = round(total_secs / 3600, 2)
-                h, m = divmod(int(total_secs / 60), 60)
-                summary["hours_worked_str"] = f"{h} h {m:02d} min"
+                _set_worked(summary, total_secs)
         except Exception:
             pass
 
@@ -410,12 +425,88 @@ def worked_since(first_day: date):
     return or_(Employee.is_active == True, Employee.inactive_since >= first_day)  # noqa: E712
 
 
-def late_text(s: Dict, day: date, start: Optional[time]) -> str:
-    entry = s["punches"]["entry_1"]
-    minutes = int((datetime.fromisoformat(entry) - datetime.combine(day, start)).total_seconds() // 60) if entry and start else 0
-    if minutes > 0 and not (s["late_entry_2_minutes"] and not s["late_entry_1_minutes"]):
-        return f"{minutes} min tarde"
-    return f"{s['late_entry_2_minutes']} min al volver del almuerzo" if s["late_entry_2_minutes"] else "Tarde"
+LEAVES = {"vacation": "Vacaciones", "medical": "Incapacidad", "paid_leave": "Licencia remunerada",
+          "unpaid_leave": "Licencia no remunerada", "suspension": "Suspensión"}
+
+
+def late_minutes(s: Dict) -> tuple:
+    """Minutos tarde al entrar y al volver del almuerzo."""
+    if not (s["is_present"] and s["is_late"]):
+        return 0, 0
+    if s["mark_late_entries"]:
+        return s["late_entry_1_minutes"], s["late_entry_2_minutes"]
+    start, entry = parse_time(s["work_start"] or ""), s["punches"]["entry_1"]
+    return (_late_minutes(entry, datetime.combine(date.fromisoformat(s["date"]), start)) if start else 0), 0
+
+
+def late_text(s: Dict) -> str:
+    entry, lunch = late_minutes(s)
+    return f"{entry} min tarde" if entry else f"{lunch} min al volver del almuerzo" if lunch else "Tarde"
+
+
+def is_absent(s: Dict) -> bool:
+    """Debía venir a una hora conocida y no marcó, sin permiso ni justificación."""
+    return not (s["is_present"] or s["is_off"] or s["leave_type"] or s["unmarked"] or s["pending"] or s["justification"])
+
+
+def day_status(s: Dict) -> tuple:
+    """Estado del día y su nombre. Lo usan el PDF, el Excel y el correo diario, para que digan lo mismo."""
+    if s.get("justification"):
+        return "justified", "A tiempo (justificado)" if s["justification"]["override_status"] == "on_time" else "Justificado"
+    if s["leave_type"]:
+        return "leave", LEAVES.get(s["leave_type"], "Novedad")
+    if s["is_present"]:
+        if s["is_late"]:
+            return "late", "Tarde"
+        return "ontime", "A tiempo" if s["fixed_hour"] and s["punches"]["entry_1"] else "Asistió"
+    if s["is_holiday"]:
+        return "off", "Festivo"
+    if s["unmarked"]:
+        return "unmarked", "Sin marcar"
+    if s["pending"]:
+        return "pending", "Pendiente"
+    return ("off", "Descanso") if s["is_off"] else ("absent", "Ausente")
+
+
+def expected_day(s: Dict) -> bool:
+    """Día en que se esperaba a la persona: sin festivo, descanso ni novedad."""
+    return not (s["is_holiday"] or s["is_off"] or s["leave_type"])
+
+
+def day_counts(days: List[Dict]) -> Dict:
+    """Cuentas de un grupo de días. Las tarjetas, las listas y el PDF salen de aquí."""
+    attended = [s for s in days if s["is_present"] and expected_day(s)]
+    late = [late_minutes(s) for s in days if s["is_present"] and s["is_late"]]
+    return {
+        "days": len(days),
+        "present": sum(s["is_present"] for s in days),
+        "late": len(late),
+        "late_minutes": sum(map(sum, late)),
+        "absent": sum(map(is_absent, days)),
+        "unmarked": sum(s["unmarked"] for s in days),
+        "incomplete": sum(s["is_present"] and s["missing_punches"] for s in days),
+        "minutes_worked": sum(s["minutes_worked"] or 0 for s in days),
+        "pending": sum(s["pending"] for s in days),
+        "fixed": sum(s["fixed_hour"] and (s["is_present"] or is_absent(s)) for s in days),  # días con hora de entrada conocida
+        "attended": len(attended),                            # sin contar a quien vino en descanso o festivo
+        "ontime": sum(not s["is_late"] for s in attended),
+        "attended_fixed": sum(s["fixed_hour"] for s in attended),
+    }
+
+
+def shifts_of(days: List[Dict]) -> list:
+    """Turnos distintos del período: nombre, hora de entrada y de salida (sin horas si no tiene hora fija)."""
+    return sorted({(s["schedule_name"], s["work_start"] or "", s["work_end"] or "") for s in days if s["schedule_name"]})
+
+
+def punctuality(counts: Dict) -> Optional[float]:
+    """Porcentaje de días asistidos en que llegó a tiempo. None si nunca tuvo una hora de entrada que cumplir."""
+    return round(counts["ontime"] / counts["attended"] * 100, 1) if counts["attended_fixed"] else None
+
+
+def absence_rate(counts: Dict) -> Optional[float]:
+    """Porcentaje de ausencias sobre los días con hora de entrada conocida."""
+    return round(counts["absent"] / counts["fixed"] * 100, 1) if counts["fixed"] else None
 
 
 def worked_on(employee: Employee, day: date) -> bool:
@@ -428,9 +519,10 @@ def _plain(row, **extra):
     return row and SimpleNamespace(**{c.key: getattr(row, c.key) for c in row.__table__.columns}, **extra)
 
 
-def _day_calculator(db: Session, employees: List[Employee], date_from: date, date_to: date):
+def _day_calculator(db: Session, employees: List[Employee], date_from: date, date_to: date, now: Optional[datetime] = None):
     """Trae en pocas consultas todo lo del período y devuelve la función que calcula el día de una persona."""
     ids = [emp.id for emp in employees]
+    now = now or get_local_now().replace(tzinfo=None)
     config = _plain(db.query(SystemConfig).first())
     schedules = {}
 
@@ -488,14 +580,11 @@ def _day_calculator(db: Session, employees: List[Employee], date_from: date, dat
             daily_schedule=dailies.get(key),
             is_holiday=day in holidays,
             active_leave=leaves.get(key),
-            justification=justifications.get(key)
+            justification=justifications.get(key),
+            now=now
         )
 
-    def shift(emp: Employee, day: date):
-        """Turno de ese día y si se le asignó descanso: manda lo asignado para esa fecha y, si no hay, su horario."""
-        daily = dailies.get((emp.id, day))
-        return (daily.schedule, daily.is_off) if daily else (people[emp.id].schedule, False)
-    return calculate, shift, config
+    return calculate
 
 
 # Área y horario de todos en una consulta cada uno, no una por persona
@@ -508,7 +597,7 @@ def process_days_bulk(db: Session, days: List[date]) -> Dict[date, List[Dict]]:
         return {}
     first, last = min(days), max(days)
     employees = db.query(Employee).options(*WITH_DETAILS).filter(worked_since(first)).all()
-    calculate, _, _ = _day_calculator(db, employees, first, last)
+    calculate = _day_calculator(db, employees, first, last)
     return {day: [calculate(emp, day) for emp in employees if worked_on(emp, day)] for day in days}
 
 
@@ -520,34 +609,28 @@ def process_daily_attendance_bulk(db: Session, target_date: date) -> List[Dict]:
 GROUPS = ("ontime", "late", "absent", "pending", "unmarked", "off")
 
 
-def _group(summary: Dict, shift, day_off: bool, start: Optional[time], config, day: date, now: datetime) -> str:
+def _group(summary: Dict) -> str:
     if summary["is_present"]:
         return "late" if summary["is_late"] else "ontime"
-    if day_off or summary["is_holiday"] or summary["leave_type"] or summary["justification"]:
-        return "off"
-    if not shift:
+    if summary["unmarked"]:
         return "unmarked"
-    if summary["is_off"]:  # ese día de la semana no trabaja
+    if summary["is_off"] or summary["justification"]:
         return "off"
-    if _is_flexible(shift, config) or not start:
-        return "unmarked"  # nadie sabe a qué hora debía llegar: no se puede decir que faltó
-    return "pending" if datetime.combine(day, start) > now else "absent"
+    return "pending" if summary["pending"] else "absent"
 
 
 def group_days(db: Session, days: List[date], now: datetime) -> Dict[date, List[Dict]]:
-    """Resumen de cada día con «group» (ver GROUPS) y «shift_start», la hora a la que debía entrar. Lo usa el panel de inicio."""
+    """Resumen de cada día con «group» (ver GROUPS). Lo usa el panel de inicio."""
     first, last = min(days), max(days)
     employees = db.query(Employee).options(*WITH_DETAILS).filter(worked_since(first)).all()
-    calculate, shift_of, config = _day_calculator(db, employees, first, last)
+    calculate = _day_calculator(db, employees, first, last, now)
     result = {}
     for day in days:
         result[day] = []
         for emp in employees:
             if worked_on(emp, day):
-                summary, (shift, day_off) = calculate(emp, day), shift_of(emp, day)
-                start = parse_time(shift.work_start_time) if shift else None
-                result[day].append({**summary, "department_id": emp.department_id, "shift_start": start,
-                                    "group": _group(summary, shift, day_off, start, config, day, now)})
+                summary = calculate(emp, day)
+                result[day].append({**summary, "department_id": emp.department_id, "group": _group(summary)})
     return result
 
 
@@ -588,112 +671,36 @@ def process_attendance_report(
 
     # 2. Calculate every day of the range
     days = [date_from + timedelta(days=i) for i in range((date_to - date_from).days + 1)]
-    calculate, _, _ = _day_calculator(db, employees, date_from, date_to)
+    calculate = _day_calculator(db, employees, date_from, date_to)
     daily_summaries = [calculate(emp, d) for emp in employees for d in days if worked_on(emp, d)]
 
     if granularity == "daily":
         daily_summaries.sort(key=lambda s: (s["date"], s["employee_name"]), reverse=True)
         return daily_summaries
 
-    elif granularity == "weekly":
-        # Group by employee_id, year, and week
-        weekly_groups = defaultdict(list)
-        for s in daily_summaries:
-            s_date = date.fromisoformat(s["date"])
-            iso_yr, iso_wk, _ = s_date.isocalendar()
-            weekly_groups[(s["employee_id"], iso_yr, iso_wk)].append(s)
+    groups = defaultdict(list)
+    for s in daily_summaries:
+        day = date.fromisoformat(s["date"])
+        first = day - timedelta(days=day.weekday()) if granularity == "weekly" else day.replace(day=1)
+        groups[(s["employee_id"], first)].append(s)
 
-        weekly_summaries = []
-        for (emp_id, yr, wk), day_sums in weekly_groups.items():
-            first = day_sums[0]
-            p_start = date.fromisocalendar(yr, wk, 1)
-            p_end = date.fromisocalendar(yr, wk, 7)
-
-            total_raw = sum(x["total_raw_events"] for x in day_sums)
-            is_present = any(x["is_present"] for x in day_sums)
-            is_late = any(x["is_late"] for x in day_sums)
-            missing_punches = any(x["missing_punches"] for x in day_sums)
-
-            weekly_summaries.append({
-                "employee_id": emp_id,
-                "employee_name": first["employee_name"],
-                "employee_code": first["employee_code"],
-                "department": first["department"],
-                "photo_path": first.get("photo_path"),
-                "date": p_start.isoformat(),
-                "schedule_type": first["schedule_type"],
-                "punches": {
-                    "entry_1": None,
-                    "exit_1": None,
-                    "entry_2": None,
-                    "exit_2": None
-                },
-                "auth_methods": {
-                    "entry_1": None,
-                    "exit_1": None,
-                    "entry_2": None,
-                    "exit_2": None
-                },
-                "total_raw_events": total_raw,
-                "is_present": is_present,
-                "is_late": is_late,
-                "missing_punches": missing_punches,
-                "period_start": p_start.isoformat(),
-                "period_end": p_end.isoformat(),
-            })
-
-        weekly_summaries.sort(key=lambda s: (s["period_start"], s["employee_name"]), reverse=True)
-        return weekly_summaries
-
-    elif granularity == "monthly":
-        # Group by employee_id, year, and month
-        monthly_groups = defaultdict(list)
-        for s in daily_summaries:
-            s_date = date.fromisoformat(s["date"])
-            monthly_groups[(s["employee_id"], s_date.year, s_date.month)].append(s)
-
-        monthly_summaries = []
-        for (emp_id, yr, mo), day_sums in monthly_groups.items():
-            first = day_sums[0]
-            p_start = date(yr, mo, 1)
-            if mo == 12:
-                p_end = date(yr + 1, 1, 1) - timedelta(days=1)
-            else:
-                p_end = date(yr, mo + 1, 1) - timedelta(days=1)
-
-            total_raw = sum(x["total_raw_events"] for x in day_sums)
-            is_present = any(x["is_present"] for x in day_sums)
-            is_late = any(x["is_late"] for x in day_sums)
-            missing_punches = any(x["missing_punches"] for x in day_sums)
-
-            monthly_summaries.append({
-                "employee_id": emp_id,
-                "employee_name": first["employee_name"],
-                "employee_code": first["employee_code"],
-                "department": first["department"],
-                "photo_path": first.get("photo_path"),
-                "date": p_start.isoformat(),
-                "schedule_type": first["schedule_type"],
-                "punches": {
-                    "entry_1": None,
-                    "exit_1": None,
-                    "entry_2": None,
-                    "exit_2": None
-                },
-                "auth_methods": {
-                    "entry_1": None,
-                    "exit_1": None,
-                    "entry_2": None,
-                    "exit_2": None
-                },
-                "total_raw_events": total_raw,
-                "is_present": is_present,
-                "is_late": is_late,
-                "missing_punches": missing_punches,
-                "period_start": p_start.isoformat(),
-                "period_end": p_end.isoformat(),
-            })
-
-        monthly_summaries.sort(key=lambda s: (s["period_start"], s["employee_name"]), reverse=True)
-        return monthly_summaries
-
+    result = []
+    for (emp_id, first), days_of in groups.items():
+        last = first + timedelta(days=6) if granularity == "weekly" else (first + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+        start, sample = max(first, date_from), days_of[0]
+        nothing = dict.fromkeys(("entry_1", "exit_1", "entry_2", "exit_2"))
+        result.append({
+            "employee_id": emp_id,
+            **{key: sample[key] for key in ("employee_name", "employee_code", "department", "photo_path", "schedule_type")},
+            "shifts": shifts_of(days_of),
+            "date": start.isoformat(),
+            "punches": nothing,
+            "auth_methods": nothing,
+            "total_raw_events": sum(x["total_raw_events"] for x in days_of),
+            **{key: any(x[key] for x in days_of) for key in ("is_present", "is_late", "missing_punches")},
+            "counts": day_counts(days_of),
+            "period_start": start.isoformat(),
+            "period_end": min(last, date_to).isoformat(),
+        })
+    result.sort(key=lambda s: (s["period_start"], s["employee_name"]), reverse=True)
+    return result
