@@ -694,6 +694,11 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
         except Exception:
             event_time = get_local_now().replace(tzinfo=None)
 
+        # Un inactivo sigue en el equipo, bloqueado: si lo intenta, la lectura llega rechazada y no es una marca
+        if (not employee.is_active and event.get("minor", 75) not in ACCESS_GRANTED
+                and (not employee.inactive_since or event_time.date() > employee.inactive_since)):
+            continue
+
         # Determinar tipo de evento (entrada/salida) y tardanza según el tipo de jornada
         is_late = False
         event_type = "entry"

@@ -48,7 +48,7 @@ class Fake:
     def __init__(self):
         self.users, self.fps, self.faces, self.events, self.calls = {}, {}, set(), [], []
         self.online, self.auth, self.clock_error, self.zone, self.clock_locked = True, True, 0, -5, False
-        self.reject_photo = False
+        self.reject_photo = self.ignore_block = False
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -85,6 +85,11 @@ class Fake:
         self.events.append(dict(serialNo=serial, time=when.replace(tzinfo=TZ).isoformat(), employeeNoString=code, currentVerifyMode="face"))
         self.events.sort(key=lambda e: e["time"])
 
+    def enters(self, code):
+        """Si el equipo dejaría pasar a esa persona ahora mismo."""
+        valid = self.users.get(str(code), dict(valid=dict(enable=True, endTime="0"))).get("valid") or dict(enable=False)
+        return not valid["enable"] or valid["endTime"] > datetime.now().isoformat()
+
     def reply(self, method, path, raw):
         if "deviceInfo" in path:
             return "<DeviceInfo><model>DEMO</model><firmwareVersion>V1</firmwareVersion><serialNumber>S</serialNumber></DeviceInfo>"
@@ -101,13 +106,22 @@ class Fake:
         data = json.loads(raw) if raw[:1] == b"{" else {}
         if "UserInfo/Search" in path:
             start = data["UserInfoSearchCond"]["searchResultPosition"]
-            rows = [dict(employeeNo=c, name=u["name"], numOfFace=int(c in self.faces), numOfFP=len(self.fps.get(c, {})), numOfCard=int(bool(u.get("card"))),
+            wanted = [str(e["employeeNo"]) for e in data["UserInfoSearchCond"].get("EmployeeNoList", [])]
+            rows = [dict(employeeNo=c, name=u["name"], userType="normal", Valid=u.get("valid") or dict(enable=False, endTime="2030-12-31T23:59:59"), numOfFace=int(c in self.faces), numOfFP=len(self.fps.get(c, {})), numOfCard=int(bool(u.get("card"))),
                          **(dict(CardInfo=[dict(cardNo=u["card"])]) if u.get("card") else {}))
-                    for c, u in self.users.items()]
+                    for c, u in self.users.items() if not wanted or c in wanted]
+            if not rows:
+                return dict(UserInfoSearch=dict(responseStatusStrg="NO MATCH", numOfMatches=0))
             return dict(UserInfoSearch=dict(UserInfo=rows[start:start + 30], responseStatusStrg="MORE" if start + 30 < len(rows) else "OK"))
         if "UserInfo/SetUp" in path:
             u = data["UserInfo"]
-            self.users[u["employeeNo"]] = dict(name=u["name"])
+            user = self.users.setdefault(u["employeeNo"], {})
+            user["name"] = u["name"]
+            if not (self.ignore_block and u["Valid"]["enable"]):
+                user["valid"] = u["Valid"]
+        if "CardInfo/Delete" in path:
+            for u in data["CardInfoDelCond"]["EmployeeNoList"]:
+                self.users.get(u["employeeNo"], {}).pop("card", None)
         if "CardInfo/SetUp" in path:
             self.users[data["CardInfo"]["employeeNo"]]["card"] = data["CardInfo"]["cardNo"]
         if "UserInfo/Delete" in path:

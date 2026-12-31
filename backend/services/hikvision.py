@@ -154,6 +154,38 @@ class HikvisionClient:
                 return users
             time.sleep(0.1)
 
+    def find_user(self, user_id: str) -> Optional[dict]:
+        import uuid
+        body = {"UserInfoSearchCond": {"searchID": uuid.uuid4().hex, "searchResultPosition": 0, "maxResults": 5,
+                                       "EmployeeNoList": [{"employeeNo": user_id}]}}
+        r = self.session.post(f"{self.base_url}/AccessControl/UserInfo/Search?format=json", json=body, timeout=self.timeout)
+        r.raise_for_status()
+        found = r.json().get("UserInfoSearch", {}).get("UserInfo", [])
+        return next((u for u in found if str(u.get("employeeNo")) == user_id), None)
+
+    @staticmethod
+    def is_expired(user: dict) -> bool:
+        """Su permiso venció: el equipo lo reconoce, pero no lo deja pasar. Con enable = False el permiso no vence nunca."""
+        valid = user.get("Valid") or {}
+        return valid.get("enable") is True and str(valid.get("endTime") or "9") < datetime.now().isoformat()
+
+    def block_user(self, user_id: str) -> bool:
+        """Vence el permiso de una persona sin borrar su rostro, huellas ni tarjeta. Devuelve False si no está en el equipo."""
+        user = self.find_user(user_id)
+        if not user:
+            return False
+        if self.is_expired(user):
+            return True
+        r = self.session.put(f"{self.base_url}/AccessControl/UserInfo/SetUp?format=json", timeout=self.timeout, json={"UserInfo": {
+            "employeeNo": user_id, "name": user.get("name", ""), "userType": user.get("userType", "normal"),
+            "Valid": {"enable": True, "beginTime": "2024-01-01T00:00:00", "endTime": "2024-01-02T00:00:00", "timeType": "local"},
+            "doorRight": "1", "RightPlan": [{"doorNo": 1, "planTemplateNo": "1"}]}})
+        r.raise_for_status()
+        user = self.find_user(user_id)
+        if not user or not self.is_expired(user):
+            raise RuntimeError("el equipo no guardó el bloqueo")
+        return True
+
     def user_capacity(self) -> Optional[int]:
         try:
             r = self.session.get(f"{self.base_url}/AccessControl/UserInfo/capabilities?format=json", timeout=self.timeout)

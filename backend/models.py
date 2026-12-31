@@ -5,7 +5,7 @@ Tablas: users, departments, employees, attendance_records, device_config, sync_l
 from datetime import datetime
 from sqlalchemy import (
     Boolean, Column, Date, DateTime, Float, ForeignKey,
-    Integer, String, Text, UniqueConstraint
+    Integer, String, Text, UniqueConstraint, false
 )
 from sqlalchemy.orm import relationship
 
@@ -182,6 +182,8 @@ class EmployeeDeviceSync(Base):
     synced = Column(Boolean, default=False, nullable=False)
     last_error = Column(Text, nullable=True)
     updated_at = Column(DateTime, default=datetime.now)
+    # Está inactivo: el equipo conserva su rostro y sus huellas, pero no lo deja pasar
+    blocked = Column(Boolean, default=False, server_default=false(), nullable=False)
 
     __table_args__ = (UniqueConstraint("employee_id", "device_id", name="uq_employee_device"),)
 

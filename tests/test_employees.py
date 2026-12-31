@@ -96,6 +96,11 @@ def both(code):
     return str(code) in one.users, str(code) in two.users
 
 
+def enter(code):
+    """Si cada equipo de asistencia lo dejaría pasar."""
+    return one.enters(code), two.enters(code)
+
+
 def refused(response, *words):
     """Se rechaza con un mensaje, no con un error interno."""
     return 400 <= response.status_code < 500 and all(w.lower() in response.text.lower() for w in words)
@@ -185,7 +190,7 @@ def modificar():
         others = {k: v for k, v in after.items() if k not in (field, "full_name", "position", "department", "schedule") and before.get(k) != v}
         ok(f"cambiar {field} no toca lo demás", r.status_code == 200 and after[field] == value and not others, (r.text[:200], others))
         before = after
-    ok("nombre y tarjeta nuevos llegan a los equipos", (one.users["200"], two.users["200"]) == (dict(name="Anita Pena", card="333"),) * 2, one.users["200"])
+    ok("nombre y tarjeta nuevos llegan a los equipos", [(f.users["200"]["name"], f.users["200"].get("card")) for f in (one, two)] == [("Anita Pena", "333")] * 2, one.users["200"])
     for field in ("phone", "email", "position_id", "department_id", "schedule_id", "card_number"):
         ok(f"se puede quitar {field}", put(a, **{field: None}).json().get(field, "x") is None)
     ok("quitar la tarjeta la borra de los equipos", "card" not in one.users["200"] and "card" not in two.users["200"])
@@ -397,9 +402,11 @@ def desactivar():
     api.post(f"{EMP}/{e}/fingerprint/enroll", json=dict(finger_id=2))
     stay = new(501, "Sigue").json()["id"]
     ok("antes está completo en los dos", all("500" in f.users and "500" in f.faces and f.fps.get("500") for f in (one, two)))
+    kept = lambda: both(500) == (True, True) and all("500" in f.faces and f.fps.get("500") and f.users["500"].get("card") == "777" for f in (one, two))  # noqa: E731
     r = put(e, is_active=False)
-    ok("al desactivar sale de los dos equipos, con rostro y huella", r.status_code == 200 and both(500) == (False, False) and not any("500" in f.faces or f.fps.get("500") for f in (one, two)), (one.users, two.users))
-    ok("los demás siguen", both(501) == (True, True))
+    ok("al desactivar ya no pasa por ningún equipo", r.status_code == 200 and enter(500) == (False, False), (one.users, two.users))
+    ok("y conserva en ellos su rostro, huella y tarjeta", kept(), (one.users, two.users, one.faces, one.fps))
+    ok("los demás siguen", enter(501) == (True, True))
     ok("guarda hoy como último día", r.json().get("inactive_since") == str(DAY), r.json().get("inactive_since"))
     ok("conserva su ficha, foto, tarjeta y horario", (faces / "500.jpg").exists() and (get(e)["card_number"], get(e)["schedule_id"]) == ("777", OFFICE))
     ok("no queda nada pendiente", get(e).get("pending_devices") == [])
@@ -418,7 +425,27 @@ def desactivar():
     api.post(f"/api/device/devices/{TWO}/send", json=dict(employee_ids=[e]))
     settle(TWO)
     S.sync_job()
-    ok("ningún envío lo devuelve", both(500) == (False, False) and both(501) == (True, True), (one.users, two.users))
+    ok("ningún envío lo habilita ni lo borra", enter(500) == (False, False) and kept() and enter(501) == (True, True), (one.users, two.users))
+    calls = len(one.calls)
+    S.sync_job()
+    ok("ya bloqueado no se vuelve a enviar", not any("UserInfo" in path for _, path in one.calls[calls:]), one.calls[calls:])
+    report = api.post(f"/api/device/devices/{TWO}/review", json={}).json()
+    ok("la revisión del equipo lo cuenta como bloqueado", (report["blocked"], report["extra"]) == (1, 0), report)
+
+    # Si lo intenta, el equipo avisa de una lectura rechazada: no es una marca
+    marks = lambda: D.SessionLocal().query(M.AttendanceRecord).filter_by(employee_id=e).count()  # noqa: E731
+    moment = datetime.now().replace(microsecond=0) - timedelta(seconds=30)
+    db.query(M.Employee).filter_by(id=e).update(dict(inactive_since=DAY - timedelta(days=1)))
+    db.commit()
+    for n, minor in enumerate((8, 104, 76)):
+        one.mark(9000 + n, moment + timedelta(seconds=n), "500")
+        next(x for x in one.events if x["serialNo"] == 9000 + n)["minor"] = minor
+    S.sync_job()
+    ok("un intento rechazado de un inactivo no crea marcas", marks() == 0, marks())
+    one.mark(9010, moment + timedelta(seconds=9), "501")
+    next(x for x in one.events if x["serialNo"] == 9010)["minor"] = 104
+    S.sync_job()
+    ok("las marcas de los activos no cambian", D.SessionLocal().query(M.AttendanceRecord).filter_by(employee_id=stay).count() == 1)
     ok("enviar solo a un inactivo se explica", refused(api.post(f"{EMP}/bulk-sync", json=dict(employee_ids=[e])), "inactiv"))
     ok("QR en lote lo omite", api.post(f"{EMP}/bulk-qr-generate").json()["generated_count"] == 1)
     for d in (ONE, TWO):
@@ -431,7 +458,7 @@ def desactivar():
     ok("guardar de nuevo «inactivo» no cambia la fecha", put(e, is_active=False).json().get("inactive_since") == last)
 
     r = put(e, is_active=True)
-    ok("reactivar lo devuelve con su foto y tarjeta y borra la fecha", both(500) == (True, True) and "500" in one.faces & two.faces and one.users["500"]["card"] == "777" and r.json().get("inactive_since", 1) is None, (r.text, one.users))
+    ok("reactivar lo habilita con su misma huella y borra la fecha", enter(500) == (True, True) and kept() and r.json().get("inactive_since", 1) is None, (r.text, one.users))
     ok("un activo no admite último día", refused(put(stay, inactive_since=last)))
     ok("desactivar con otra fecha", put(e, is_active=False, inactive_since=last).json().get("inactive_since") == last)
     put(e, is_active=True)
@@ -439,21 +466,45 @@ def desactivar():
     # Con un equipo apagado
     two.online = False
     r = put(e, is_active=False).json()
-    ok("apagado: dice en qué equipo todavía puede marcar", both(500) == (False, True) and r.get("pending_devices") == ["Lima"], r)
+    ok("apagado: dice en qué equipo todavía puede marcar", enter(500) == (False, True) and r.get("pending_devices") == ["Lima"], r)
     S.sync_job()
     ok("sigue pendiente mientras no responda", get(e).get("pending_devices") == ["Lima"])
     two.online = True
     S.sync_job()
-    ok("al volver el equipo se retira solo", both(500) == (False, False) and get(e).get("pending_devices") == [], two.users)
+    ok("al volver el equipo se bloquea solo", enter(500) == (False, False) and kept() and get(e).get("pending_devices") == [], two.users)
+
+    # Reactivar y desactivar mientras un equipo está apagado
+    two.online = False
+    put(e, is_active=True)
+    put(e, is_active=False)
+    two.users["500"]["valid"] = dict(enable=False)  # El envío llegó, pero la respuesta se perdió
+    two.online = True
+    S.sync_job()
+    ok("ante la duda lo comprueba en el equipo", enter(500) == (False, False) and get(e).get("pending_devices") == [], two.users)
+
+    # El equipo responde bien pero no guarda el bloqueo
+    put(e, is_active=True)
+    two.ignore_block = True
+    r = put(e, is_active=False).json()
+    ok("si el equipo no guarda el bloqueo, lo avisa", enter(500) == (False, True) and r.get("pending_devices") == ["Lima"], r)
+    two.ignore_block = False
+    S.sync_job()
+    ok("y lo repite", enter(500) == (False, False) and get(e).get("pending_devices") == [])
+
+    # Alguien lo habilita desde la pantalla del equipo
+    two.users["500"]["valid"] = dict(enable=False)
+    api.post(f"/api/device/devices/{TWO}/send", json={})
+    settle(TWO)
+    ok("«Completar» lo vuelve a bloquear", enter(500) == (False, False) and devices.job_status(TWO)["blocked"] == 1, devices.job_status(TWO))
 
     # En pausa
     put(e, is_active=True)
     api.post(f"/api/device/devices/{TWO}/pause")
     r = put(e, is_active=False).json()
-    ok("en pausa: queda pendiente", "500" in two.users and r.get("pending_devices") == ["Lima"], r)
+    ok("en pausa: queda pendiente", enter(500) == (False, True) and r.get("pending_devices") == ["Lima"], r)
     api.post(f"/api/device/devices/{TWO}/activate")
     S.sync_job()
-    ok("al activarlo se retira", "500" not in two.users)
+    ok("al activarlo se bloquea", enter(500) == (False, False) and kept())
 
     # Los que ya estaban inactivos dentro de los equipos
     two.online = False
@@ -463,14 +514,21 @@ def desactivar():
     db.query(M.Employee).filter_by(id=e).update(dict(is_active=False))
     db.commit()
     S.sync_job()
-    ok("un inactivo que ya estaba en los equipos se retira en la sincronización", both(500) == (False, False) and both(501) == (True, True), (one.users, two.users))
-    raised = False
+    ok("un inactivo que ya estaba en los equipos se bloquea en la sincronización", enter(500) == (False, False) and kept() and enter(501) == (True, True), (one.users, two.users))
+    raised = 0
     with devices.connect(devices.get_device(db)) as client:
-        try:
-            devices._withdraw(db, client, devices.get_device(db), db.get(M.Employee, stay))
-        except devices.DeviceError:
-            raised = True
-    ok("nunca retira a un activo de asistencia", raised and both(501) == (True, True))
+        for who in (e, stay):
+            try:
+                devices._withdraw(db, client, devices.get_device(db), db.get(M.Employee, who))
+            except devices.DeviceError:
+                raised += 1
+    ok("nunca borra a nadie de un equipo de asistencia", raised == 2 and both(500) == both(501) == (True, True))
+
+    # Ya no está en un equipo: no se lo agrega
+    put(e, is_active=True)
+    two.users.pop("500")
+    put(e, is_active=False)
+    ok("a quien no está en el equipo no se lo agrega", both(500) == (True, False) and get(e).get("pending_devices") == [])
 
 
 def eliminar():

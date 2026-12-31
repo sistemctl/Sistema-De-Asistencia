@@ -305,8 +305,9 @@ const DevicePage = {
       <ul>
         ${item(!r.conflicts.length, r.conflicts.length ? `${n(r.conflicts.length)} números del equipo son de otra persona. Hay que corregirlo en el equipo antes de activarlo.` : 'Ningún número está asignado a otra persona.')}
         ${door ? `${r.employees ? item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} personas autorizadas.` : `Tiene a las ${n(r.employees)} personas autorizadas.`) : item(false, 'Todavía no has elegido quién entra.')}
-        ${r.extra ? item(false, `${n(r.extra)} empleados están en el equipo sin permiso. Se retiran al completar o activar.`) : ''}
-        ${r.unknown.length ? item(false, `${n(r.unknown.length)} usuarios no están en el sistema y pueden abrir la puerta.`) : ''}` : item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} empleados activos.` : `Tiene a los ${n(r.employees)} empleados activos.`) + (r.extra ? item(false, `${n(r.extra)} empleados inactivos siguen en el equipo y pueden marcar. Se retiran al completar o activar.`) : '')}
+        ${r.extra ? item(false, `${n(r.extra)} empleados pueden abrir la puerta sin permiso. Se retiran, o se bloquean si están inactivos, al completar o activar.`) : ''}
+        ${r.unknown.length ? item(false, `${n(r.unknown.length)} usuarios no están en el sistema y pueden abrir la puerta.`) : ''}` : item(!r.missing, r.missing ? `Faltan ${n(r.missing)} de ${n(r.employees)} empleados activos.` : `Tiene a los ${n(r.employees)} empleados activos.`) + (r.extra ? item(false, `${n(r.extra)} empleados inactivos todavía pueden marcar. Se bloquean al completar o activar.`) : '')}
+        ${r.blocked ? item(true, `${n(r.blocked)} empleados inactivos están bloqueados: no pueden pasar.`) : ''}
         ${r.missing_faces ? item(false, `${n(r.missing_faces)} empleados con foto en el sistema no tienen rostro en el equipo.`) : ''}
         ${item(r.clock_ok, r.clock_ok ? 'La hora es correcta.' : 'La hora o la zona horaria está mal. Se corrige al activarlo.')}
         ${item(true, `${n(r.users)} usuarios: ${n(r.faces)} con rostro y ${n(r.fingerprints)} con huella.`)}
@@ -351,7 +352,7 @@ const DevicePage = {
       <p class="form-intro">Se compara con el equipo y se envía solo lo que falte: empleados, tarjetas, fotos y huellas. Lo que ya tiene no se toca.</p>
       <div class="choices">
         <label class="choice"><input type="radio" name="sendWho" value="one" checked><span>Probar con una persona<small>Recomendado la primera vez.</small></span></label>
-        <label class="choice"><input type="radio" name="sendWho" value="all"><span>${door ? `Las ${employees.length} personas autorizadas<small>También retira del equipo a quienes no tienen permiso.</small>` : 'Todo el personal activo<small>Puede tardar varios minutos. Hazlo fuera de las horas de entrada y salida.</small>'}</span></label>
+        <label class="choice"><input type="radio" name="sendWho" value="all"><span>${door ? `Las ${employees.length} personas autorizadas<small>También retira del equipo a quienes no tienen permiso.</small>` : 'Todo el personal activo<small>Puede tardar varios minutos. También bloquea a los inactivos. Hazlo fuera de las horas de entrada y salida.</small>'}</span></label>
       </div>
       <div id="sendPicker" class="field"><label for="sendSearch">Empleado</label>${UI.picker('sendSearch', 'sendEmployee', employees)}</div>`, `
       <button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
@@ -380,7 +381,7 @@ const DevicePage = {
     const box = document.getElementById('deviceSend');
     if (!box || id !== this.deviceId || !job || job.status === 'idle') return;
     const running = job.status === 'running', percent = job.total ? Math.round(job.done / job.total * 100) : 0;
-    const title = { running: job.step || 'Enviando…', done: job.total || job.removed ? 'Envío terminado' : 'No faltaba nada por enviar', stopped: 'Envío detenido', error: 'El envío se interrumpió' }[job.status];
+    const title = { running: job.step || 'Enviando…', done: job.total || job.removed || job.blocked ? 'Envío terminado' : 'No faltaba nada por enviar', stopped: 'Envío detenido', error: 'El envío se interrumpió' }[job.status];
     box.innerHTML = `
       <div class="card report-card" aria-live="polite">
         <div class="send-head"><strong>${UI.esc(title)}</strong>${running ? '<button class="btn btn-secondary btn-sm" onclick="DevicePage.stopSend(this)">Detener</button>' : ''}</div>
@@ -388,6 +389,7 @@ const DevicePage = {
         ${running || job.total ? `<div class="progress ${running && !job.total ? 'busy' : ''}"><div ${job.total ? `style="width:${percent}%"` : ''}></div></div>` : ''}
         ${job.total ? `<p class="cell-muted">${job.done} de ${job.total} personas. Enviados: ${job.users} empleados, ${job.photos} fotos y ${job.fingerprints} huellas.</p>` : ''}
         ${job.removed ? `<p class="cell-muted">Retirados del equipo por no tener permiso: ${job.removed}.</p>` : ''}
+        ${job.blocked ? `<p class="cell-muted">Inactivos bloqueados en el equipo: ${job.blocked}.</p>` : ''}
         ${job.failed ? `<details class="report-list" ${running ? '' : 'open'}><summary>No se pudo completar: ${job.failed}</summary><ul>${job.errors.slice(0, 200).map(x => `<li>${UI.esc(x)}</li>`).join('')}</ul></details>` : ''}
       </div>`;
     if (running) this.sendTimer = setTimeout(() => this.pollSend(), 1500);

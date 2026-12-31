@@ -271,7 +271,7 @@ def _log_send(cfg: DeviceConfig, user_id: int):
     device_id, name = cfg.id, devices.device_name(cfg)
 
     def on_finish(job_db, job):
-        removed = f", {job['removed']} retirados" if job["removed"] else ""
+        removed = (f", {job['removed']} retirados" if job["removed"] else "") + (f", {job['blocked']} bloqueados" if job["blocked"] else "")
         log_action(job_db, user_id, "SYNC", "Device", str(device_id),
                    f"Envío a {name}: {job['users']} empleados, {job['photos']} fotos, {job['fingerprints']} huellas{removed} (Fallidos: {job['failed']})")
     return on_finish

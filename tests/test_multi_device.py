@@ -267,10 +267,10 @@ settle(DOOR)
 ok("guardar permisos agrega y quita el bloqueo", codes_in(door) == {"1001", "1002", "1006"}, door.users)
 ok("nadie autorizado en una puerta activa se rechaza", api.put(f"{url}/access", json={}).status_code == 409 and codes_in(door) == {"1001", "1002", "1006"})
 api.put(f"/api/employees/{OTHER}", json=dict(is_active=False))
-ok("desactivar retira de la puerta aunque tenga permiso individual", "1006" not in door.users)
+ok("desactivar bloquea en la puerta aunque tenga permiso individual", "1006" in door.users and not any(f.enters(1006) for f in (door, one, two)))
 api.put(f"/api/employees/{OTHER}", json=dict(is_active=True))
 settle(DOOR)
-ok("reactivar devuelve el acceso", "1006" in door.users)
+ok("reactivar devuelve el acceso", all(f.enters(1006) for f in (door, one, two)))
 
 # Con la terminal apagada
 door.online = False

@@ -81,10 +81,9 @@ for i, emp in enumerate(people):
     for cfg in readers:
         fakes[cfg.id].users[emp.employee_code] = dict(name=devices.device_code(emp) and emp.full_name, **(dict(card=emp.card_number) if emp.card_number else {}))
         fakes[cfg.id].faces.add(emp.employee_code)
-        if emp.is_active:
-            db.add(M.EmployeeDeviceSync(employee_id=emp.id, device_id=cfg.id, synced=True))
-        else:
-            fakes[cfg.id].users.pop(emp.employee_code)
+        db.add(M.EmployeeDeviceSync(employee_id=emp.id, device_id=cfg.id, synced=True, blocked=not emp.is_active))
+        if not emp.is_active:
+            fakes[cfg.id].users[emp.employee_code]["valid"] = dict(enable=True, endTime="2024-01-02T00:00:00")
     if emp.is_active and emp.department_id == departments[0].id:
         fakes[uci_door.id].users[emp.employee_code] = dict(name=emp.full_name)
         db.add(M.EmployeeDeviceSync(employee_id=emp.id, device_id=uci_door.id, synced=True))
@@ -109,7 +108,7 @@ db.close()
 
 @app.get("/demo")
 def demo_state():
-    return {i: dict(name=NAMES[i], online=f.online, users={c: dict(u, face=c in f.faces, fingerprints=len(f.fps.get(c, {}))) for c, u in f.users.items()}) for i, f in fakes.items()}
+    return {i: dict(name=NAMES[i], online=f.online, users={c: dict(u, enters=f.enters(c), face=c in f.faces, fingerprints=len(f.fps.get(c, {}))) for c, u in f.users.items()}) for i, f in fakes.items()}
 
 
 @app.post("/demo/{device_id}/{state}")

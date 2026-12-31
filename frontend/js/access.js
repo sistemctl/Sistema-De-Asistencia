@@ -104,7 +104,7 @@ const DoorRules = {
     document.getElementById('doorPeople').innerHTML = `
       <h3>${people.length === 1 ? 'Entra 1 persona' : `Entran ${people.length} personas`}${pending ? ' <span class="badge badge-yellow">Sin guardar</span>' : ''}</h3>
       ${pending ? line('Se agregan', added, 'door-added') + line('Se retiran', removed, 'door-removed') : ''}
-      ${!pending && left.length ? `<div class="notice"><strong>Todavía están en el equipo sin permiso (${left.length}):</strong> ${UI.esc(left.slice(0, 12).join(', '))}${left.length > 12 ? '…' : ''}. ${this.device.is_active === false ? 'Se retiran al completar o activar el equipo.' : 'Pueden entrar hasta que el equipo vuelva a responder.'}</div>` : ''}
+      ${!pending && left.length ? `<div class="notice"><strong>Todavía pueden entrar sin permiso (${left.length}):</strong> ${UI.esc(left.slice(0, 12).join(', '))}${left.length > 12 ? '…' : ''}. ${this.device.is_active === false ? 'Se corrige al completar o activar el equipo.' : 'Se corrige cuando el equipo vuelva a responder.'}</div>` : ''}
       ${people.length ? UI.table([
         ['Persona', p => `<strong>${UI.esc(p.name)}</strong><div class="cell-note">${UI.esc(p.code)}${p.no_credential ? ' · Sin foto ni tarjeta: solo podrá entrar si tiene huella' : ''}</div>`],
         ['Departamento', p => UI.esc(p.department || 'Sin departamento'), 'hide-mobile'],

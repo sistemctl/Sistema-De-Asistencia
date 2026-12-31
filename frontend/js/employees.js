@@ -203,7 +203,7 @@ const EmployeesPage = {
 
   syncText(e, isAdmin) {
     const where = UI.esc((e.pending_devices || []).join(', '));
-    if (!e.is_active) return where ? `<span class="badge badge-red" title="Todavía puede usar ese equipo">Falta retirar</span><div class="cell-note">${where}</div>` : '<span class="cell-muted">Retirado</span>';
+    if (!e.is_active) return where ? `<span class="badge badge-red" title="Todavía puede usar ese equipo">Falta bloquear</span><div class="cell-note">${where}</div>` : '<span class="cell-muted">Bloqueado</span>';
     if (e.synced_to_device && !where) return `<span class="sync-ok">${Icons.check()} Al día</span>`;
     return `${isAdmin
       ? `<button type="button" class="btn btn-secondary btn-sm" id="sync-badge-${e.id}" onclick="EmployeesPage.syncEmployeeToDevice(${e.id})" title="No está en el biométrico, o tiene cambios sin enviar">Enviar</button>`
@@ -381,7 +381,7 @@ const EmployeesPage = {
   },
 
   deactivate(id, name, reason = '') {
-    Modal.confirm(reason ? 'No se puede eliminar' : '¿Desactivar empleado?', `${reason ? `${reason}<br><br>` : ''}Al desactivar a <strong>${UI.esc(name)}</strong> sale de los biométricos y ya no puede marcar ni abrir puertas. Hoy queda como su último día; puedes cambiarlo al editar. Si vuelve, tendrá que registrar la huella de nuevo.`, async () => {
+    Modal.confirm(reason ? 'No se puede eliminar' : '¿Desactivar empleado?', `${reason ? `${reason}<br><br>` : ''}Al desactivar a <strong>${UI.esc(name)}</strong> ya no puede marcar ni abrir puertas. Su rostro y su huella siguen guardados en los biométricos, por si vuelve. Hoy queda como su último día; puedes cambiarlo al editar.`, async () => {
       try {
         this.savedMessage(await API.put(`/api/employees/${id}`, { is_active: false }), 'Empleado desactivado');
         this.loadTable();
@@ -395,7 +395,7 @@ const EmployeesPage = {
   savedMessage(e, text) {
     const where = UI.esc((e.pending_devices || []).join(', '));
     if (!where) Toast.show(text, 'success');
-    else Toast.show(`${text}. ${e.is_active ? `Falta enviarlo a ${where}: se hará cuando el equipo responda` : `Todavía puede usar ${where}: se retirará cuando el equipo responda`}`, 'warning', 7000);
+    else Toast.show(`${text}. ${e.is_active ? `Falta enviarlo a ${where}: se hará cuando el equipo responda` : `Todavía puede usar ${where}: se bloqueará cuando el equipo responda`}`, 'warning', 7000);
   },
 
   // ── Ficha ──────────────────────────────────────────────────────────────────
@@ -419,10 +419,10 @@ const EmployeesPage = {
           </div>
         </div>
         ${!emp.is_active ? '' : devices.length > 1 ? `<div class="sheet-devices">${devices.map(d => `<span class="badge badge-${d.synced ? 'green' : 'gray'}" ${d.error ? `title="${UI.esc(d.error)}"` : ''}>${UI.esc(d.name)}: ${d.synced ? 'al día' : 'pendiente'}</span>`).join('')}</div>` : ''}
-        ${item?.is_active === false && item.pending_devices?.length ? `<div class="notice">Está inactivo, pero todavía puede usar ${UI.esc(item.pending_devices.join(', '))}. Se retira cuando el equipo responda.</div>` : ''}
+        ${item?.is_active === false && item.pending_devices?.length ? `<div class="notice">Está inactivo, pero todavía puede usar ${UI.esc(item.pending_devices.join(', '))}. Se bloquea cuando el equipo responda.</div>` : ''}
         ${shown.length ? `<h4 class="sheet-title">Puertas</h4><div class="sheet-devices">${shown.map(d => d.allowed
           ? `<span class="badge badge-${d.synced ? 'green' : 'gray'}">${UI.esc(d.name)}: ${UI.esc(d.reason.toLowerCase())}${d.synced ? '' : ', falta enviar'}</span>`
-          : `<span class="badge badge-red">${UI.esc(d.name)}: sin permiso, pendiente de quitar</span>`).join('')}</div>` : ''}
+          : `<span class="badge badge-red">${UI.esc(d.name)}: ${emp.is_active ? 'sin permiso, pendiente de quitar' : 'pendiente de bloquear'}</span>`).join('')}</div>` : ''}
         <h4 class="sheet-title">${emp.is_active ? `Últimos ${stats.total_days} días` : 'Últimos 30 días, hasta su retiro'}</h4>
         <div class="stat-grid compact">
           ${stat('Días asistidos', stats.days_present, `de ${stats.total_days}`)}
@@ -513,7 +513,7 @@ const EmployeesPage = {
           ${id ? `<div class="field"><label for="fIsActive">Estado</label><select id="fIsActive" onchange="EmployeesPage.paintDoors()"><option value="true">Activo</option><option value="false" ${emp.is_active ? '' : 'selected'}>Inactivo</option></select></div>` : ''}
         </div>
         ${id ? `<div class="field" id="fLastDayField" hidden><label for="fInactiveSince">Último día de trabajo</label><input id="fInactiveSince" type="date" max="${UI.isoDate()}" value="${emp.is_active ? UI.isoDate() : emp.inactive_since || ''}" />
-          <div class="field-hint">Sale en los reportes hasta ese día.${emp.is_active ? ' Al guardar sale de los biométricos: ya no podrá marcar ni abrir puertas y, si vuelve, tendrá que registrar la huella de nuevo.' : emp.inactive_since ? '' : ' Sin esta fecha no aparece en ningún reporte.'}</div></div>` : ''}
+          <div class="field-hint">Sale en los reportes hasta ese día.${emp.is_active ? ' Al guardar ya no podrá marcar ni abrir puertas. Su rostro y su huella siguen en los biométricos, por si vuelve.' : emp.inactive_since ? '' : ' Sin esta fecha no aparece en ningún reporte.'}</div></div>` : ''}
       </section>
 
       ${this.doors.length ? `<section class="form-section" id="fDoors">

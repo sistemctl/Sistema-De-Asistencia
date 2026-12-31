@@ -1,6 +1,6 @@
 """Pone al día a los empleados que ya estaban inactivos y recupera marcas sin dueño.
 
-1. Último día de trabajo de los inactivos: su última marca antes de quedar inactivos.
+1. Último día de trabajo de los inactivos: el de su última marca.
 2. Marcas sin empleado cuyo código es de alguien que existe: se le vinculan.
 
 Uso:  venv/bin/python scripts/fix_employee_history.py                Muestra lo que haría, sin cambiar nada
@@ -29,7 +29,7 @@ db = SessionLocal()
 
 
 def set_day(emp_id, day):
-    # Se conserva updated_at: es la referencia de cuándo quedó inactivo
+    # Se conserva updated_at: no es un cambio hecho por una persona
     db.query(Employee).filter_by(id=emp_id).update({"inactive_since": day, "updated_at": Employee.updated_at}, synchronize_session=False)
 
 
@@ -48,12 +48,12 @@ days = {}
 print("Inactivos sin último día de trabajo:")
 for emp in db.query(Employee).filter(Employee.is_active == False, Employee.inactive_since.is_(None)).order_by(Employee.first_name):  # noqa: E712
     marks = db.query(AttendanceRecord).filter(AttendanceRecord.employee_id == emp.id)
-    last = marks.filter(AttendanceRecord.event_time <= emp.updated_at).with_entities(func.max(AttendanceRecord.event_time)).scalar()
+    last = marks.with_entities(func.max(AttendanceRecord.event_time)).scalar()
     later = marks.filter(AttendanceRecord.event_time > emp.updated_at).count()
     if last:
         days[emp.id] = last.date()
     print(f"  {emp.employee_code:<12} {emp.full_name:<42} {last.date() if last else 'sin marcas: queda sin fecha'}"
-          + (f"   ({later} marcas después de quedar inactivo, {emp.updated_at.date()})" if later else ""))
+          + (f"   ({later} marcas después del último cambio en su ficha, {emp.updated_at.date()})" if later else ""))
 
 owners = {e.employee_code: e for e in db.query(Employee)}
 orphans = [m for m in db.query(AttendanceRecord).filter(AttendanceRecord.employee_id.is_(None)) if m.device_user_id in owners]
