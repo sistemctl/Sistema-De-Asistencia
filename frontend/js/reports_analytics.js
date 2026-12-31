@@ -30,7 +30,7 @@ const ReportsAnalytics = {
             <div class="person-name">${UI.esc(UI.name(emp.full_name))}</div>
             <div class="person-meta">${UI.esc(emp.department)}</div>
           </div>
-          <div class="person-end">${UI.esc(emp.rate)}<div class="person-meta">${emp.ontime_entries} de ${emp.total_entries} a tiempo</div></div>
+          <div class="person-end">${UI.percent(emp.rate)}<div class="person-meta">${emp.ontime_entries} de ${emp.total_entries} a tiempo</div></div>
         </div>`).join('') : UI.empty('Aún no hay datos suficientes');
     } catch (e) {
       console.error('Error cargando puntualidad:', e);
@@ -48,7 +48,7 @@ const ReportsAnalytics = {
       if (!data || !document.getElementById('anTasaAsistencia')) return; // ya está en otra pantalla
 
       // Actualizar valores de los KPIs en la UI
-      document.getElementById('anTasaAsistencia').textContent = data.kpis.punctuality_rate;
+      document.getElementById('anTasaAsistencia').textContent = UI.percent(data.kpis.punctuality_rate);
       this.updateTrendBadge('anTasaAsistenciaTrend', data.kpis.punctuality_rate_trend, false, ' pts');
       
       document.getElementById('anTotalTardanzas').textContent = Number(data.kpis.total_lates).toLocaleString('es');
@@ -56,7 +56,7 @@ const ReportsAnalytics = {
       
       document.getElementById('anDiaCritico').textContent = data.kpis.critical_day;
       
-      document.getElementById('anTasaAusencia').textContent = data.kpis.absence_rate;
+      document.getElementById('anTasaAusencia').textContent = UI.percent(data.kpis.absence_rate);
       this.updateTrendBadge('anTasaAusenciaTrend', data.kpis.absence_rate_trend, true, ' pts');
       
       document.getElementById('anHorasTrabajadas').textContent = `${Math.round(parseFloat(data.kpis.hours_worked)).toLocaleString('es')} h`;
@@ -186,7 +186,7 @@ const ReportsAnalytics = {
         return `
           <tr>
             <td><span class="cell-strong">${UI.esc(r.code ? UI.name(r.name) : r.name)}</span> ${r.code ? `<code class="cell-muted">${UI.esc(r.code)}</code>` : ''}</td>
-            <td class="num day-status"><span class="badge badge-${isNaN(rate) ? 'gray' : rate >= 90 ? 'green' : rate >= 70 ? 'yellow' : 'red'}">${r.punctuality}</span></td>
+            <td class="num day-status"><span class="badge badge-${isNaN(rate) ? 'gray' : rate >= 90 ? 'green' : rate >= 70 ? 'yellow' : 'red'}">${UI.percent(r.punctuality)}</span></td>
             <td class="num day-time day-in" data-label="Tardanzas">${r.lates}</td>
             <td class="num day-time" data-label="Entrada">${r.avg_entry === '--:--' ? '<span class="cell-muted">—</span>' : r.avg_entry}</td>
             <td class="day-time wide" data-label="Más tardanzas">${r.critical === 'Ninguno' ? '<span class="cell-muted">—</span>' : UI.esc(r.critical)}</td>
@@ -200,14 +200,10 @@ const ReportsAnalytics = {
 
   // Columnas de las ventanas de detalle
   columns: {
-    person: [
-      ['Nombre', r => `<span class="cell-strong">${UI.esc(UI.name(r.full_name))}</span>`],
-      ['Código', r => `<code>${UI.esc(r.employee_code)}</code>`],
-      ['Departamento', 'department'],
-    ],
+    person: UI.personColumns(['Departamento', 'department']),
     rate: ['Puntualidad', r => {
       const n = parseFloat(r.rate);
-      return `<span class="badge badge-${n >= 90 ? 'green' : n >= 75 ? 'yellow' : 'red'}">${UI.esc(r.rate)}</span>`;
+      return `<span class="badge badge-${n >= 90 ? 'green' : n >= 75 ? 'yellow' : 'red'}">${UI.percent(r.rate)}</span>`;
     }, 'num'],
     delay: ['Retraso', r => `<span class="cell-note warning">${UI.esc(r.delay)}</span>`, 'num'],
   },
@@ -215,12 +211,12 @@ const ReportsAnalytics = {
   async showMetricDetails(type) {
     const { person, rate, delay } = this.columns;
     const views = {
-      punctuality: ['Puntualidad por empleado', [...person, ['Entradas', 'total_entries', 'num'], ['A tiempo', 'ontime_entries', 'num'], ['Tarde', 'late_entries', 'num'], rate]],
-      lates: ['Tardanzas', [...person, ['Fecha', 'date'], ['Hora prevista', 'schedule_time', 'num'], ['Entrada', 'entry_time', 'num'], delay]],
-      avg_entry: ['Hora promedio de entrada', [...person, ['Hora prevista', 'schedule_time', 'num'], ['Promedio', 'avg_entry', 'num']]],
-      critical_day: ['Puntualidad por día de la semana', [['Día', 'day_name'], ['Entradas', 'total_entries', 'num'], ['A tiempo', 'ontime_entries', 'num'], ['Tarde', 'late_entries', 'num'], rate]],
-      hours_worked: ['Horas trabajadas', [...person, ['Días', 'days_worked', 'num'], ['Total', r => `${UI.esc(r.total_hours)} h`, 'num'], ['Promedio diario', r => `${UI.esc(r.avg_daily_hours)} h`, 'num']]],
-      early_exits: ['Salidas tempranas', [...person, ['Fecha', 'date'], ['Hora prevista', 'schedule_time', 'num'], ['Salida', 'exit_time', 'num']]],
+      punctuality: ['Puntualidad por empleado', [...person, ['Entradas', 'total_entries', 'num'], ['A tiempo', 'ontime_entries', 'num hide-mobile'], ['Tarde', 'late_entries', 'num'], rate]],
+      lates: ['Tardanzas', [...person, ['Fecha', 'date'], ['Hora prevista', 'schedule_time', 'num hide-mobile'], ['Entrada', 'entry_time', 'num'], delay]],
+      avg_entry: ['Hora promedio de entrada', [...person, ['Hora prevista', 'schedule_time', 'num hide-mobile'], ['Promedio', 'avg_entry', 'num']]],
+      critical_day: ['Puntualidad por día de la semana', [['Día', 'day_name'], ['Entradas', 'total_entries', 'num'], ['A tiempo', 'ontime_entries', 'num hide-mobile'], ['Tarde', 'late_entries', 'num'], rate]],
+      hours_worked: ['Horas trabajadas', [...person, ['Días', 'days_worked', 'num hide-mobile'], ['Total', r => UI.hours(r.total_hours), 'num'], ['Promedio diario', r => UI.hours(r.avg_daily_hours), 'num']]],
+      early_exits: ['Salidas tempranas', [...person, ['Fecha', 'date'], ['Hora prevista', 'schedule_time', 'num hide-mobile'], ['Salida', 'exit_time', 'num']]],
       absences: ['Ausencias', [...person, ['Fecha', 'date'], ['Detalle', 'detail']]],
     };
 
@@ -251,7 +247,7 @@ const ReportsAnalytics = {
     try {
       const data = await API.get(`/api/reports/analytics/details?type=lates&date_from=${targetDate}&date_to=${targetDate}`);
       const { person, delay } = this.columns;
-      UI.openTable(`Tardanzas del ${dateLabel}`, [...person, ['Hora prevista', 'schedule_time', 'num'], ['Entrada', 'entry_time', 'num'], delay], data);
+      UI.openTable(`Tardanzas del ${dateLabel}`, [...person, ['Hora prevista', 'schedule_time', 'num hide-mobile'], ['Entrada', 'entry_time', 'num'], delay], data);
     } catch (err) {
       Toast.show('No se pudo cargar el detalle del día: ' + err.message, 'error');
     }

@@ -11,7 +11,7 @@ const AuditPage = {
   entities: {
     Employee: 'Empleados', AttendanceRecord: 'Marcaciones', AttendanceJustification: 'Justificaciones',
     Department: 'Departamentos', Position: 'Cargos', SystemConfig: 'Configuración', Device: 'Biométrico',
-    Database: 'Copias de seguridad', System: 'Limpieza de datos',
+    Database: 'Copias de seguridad', System: 'Limpieza de datos', Schedule: 'Horarios', DailySchedule: 'Turnos por día',
   },
 
   async render(containerId = 'pageContent') {

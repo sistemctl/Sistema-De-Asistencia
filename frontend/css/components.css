@@ -55,6 +55,7 @@ tbody td { padding: 10px 14px; vertical-align: middle; font-variant-numeric: tab
   #employeesViewContainer > .table-wrap { overflow: visible; }
   #employeesViewContainer thead th { top: -24px; }
 }
+.nowrap { white-space: nowrap; }
 .table-scroll { max-height: min(60vh, 560px); overflow: auto; }
 .table-auto { min-width: 0; }
 th.num, td.num { text-align: right; }
@@ -443,9 +444,10 @@ button.share-row:hover { background: var(--surface-2); }
 
 /* ── Vacío, carga y paginación ────────────────────────────────── */
 .empty-state { text-align: center; padding: 48px 24px; color: var(--text-3); }
-.empty-state h3 { font-size: 1rem; color: var(--text-1); margin-bottom: 4px; font-weight: 600; }
+.empty-state h3 { display: block; text-align: center; font-size: 1rem; color: var(--text-1); margin-bottom: 4px; font-weight: 600; }
 .empty-state p { font-size: .875rem; }
 .empty-state .btn { margin-top: 14px; }
+input::file-selector-button { margin-right: 10px; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-1); color: var(--text-1); font: inherit; font-size: .8125rem; cursor: pointer; }
 
 .pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
 .pagination-info { font-size: .8125rem; color: var(--text-3); }

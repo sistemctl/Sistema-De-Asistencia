@@ -174,6 +174,8 @@ button.shift:hover { border-color: var(--accent); }
 }
 /* ── Calendario de turnos ─────────────────────────────────────── */
 .cal-bar .week-nav { flex: 1; }
+@media (min-width: 801px) { .modal .table-scroll .cell-strong { display: block; min-width: 150px; } }
+.modal .table-scroll .cell-note { white-space: normal; }
 .cal-bar > .form-control { width: 240px; }
 .calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .calendar > .loading-overlay, .calendar > .empty-state { grid-column: 1 / -1; }
@@ -191,7 +193,7 @@ button.shift:hover { border-color: var(--accent); }
 .cal-chip { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 24px; padding: 1px 5px; border-radius: 4px; font-size: .8125rem; color: var(--text-1); text-align: left; }
 button.cal-chip:hover { background: var(--surface-3); }
 .cal-chip i { width: 8px; height: 8px; flex-shrink: 0; border-radius: 2px; background: var(--cal); }
-.cal-chip span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-chip span { flex: 1; min-width: 0; line-height: 1.25; overflow-wrap: anywhere; }
 .cal-chip b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .cal-chip { --cal: var(--accent); }
 .cal-chip.split { --cal: var(--chart-late); }
@@ -203,8 +205,11 @@ button.cal-chip:hover { background: var(--surface-3); }
 .rules { max-width: 780px; display: grid; gap: 16px; }
 /* Con ancho de sobra, los grupos van en dos columnas */
 @media (min-width: 1280px) {
-  .rules:has(> .rule-group ~ .rule-group):not(.device-setup) { max-width: 1240px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-  .rules > :not(.rule-group) { grid-column: 1 / -1; }
+  .rules:not(.device-setup) { max-width: 1240px; }
+  /* Columnas que se llenan solas: sin huecos aunque un grupo sea más alto que el de al lado */
+  .rules:has(> .rule-group ~ .rule-group):not(.device-setup) { display: block; columns: 2; column-gap: 16px; }
+  .rules:has(> .rule-group ~ .rule-group):not(.device-setup) > .rule-group { break-inside: avoid; margin-bottom: 16px; }
+  .rules:has(> .rule-group ~ .rule-group):not(.device-setup) > :not(.rule-group) { column-span: all; }
 }
 .rule-group h3, .rule-group summary { font-size: .9375rem; font-weight: 600; }
 .rule-group > p { margin-top: 4px; font-size: .8125rem; color: var(--text-2); }
@@ -275,7 +280,7 @@ button.cal-chip:hover { background: var(--surface-3); }
 .door-chips .badge { padding-right: 4px; white-space: normal; }
 .door-chips button { width: 24px; height: 24px; margin-left: 2px; border: none; border-radius: 50%; background: none; color: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
 .door-chips button:hover { background: var(--surface-3); }
-.door-people h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.door-people > h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .door-people > p { margin: 0 0 10px; font-size: .875rem; }
 .door-added strong { color: var(--success); }
 .door-removed strong { color: var(--danger); }
@@ -321,7 +326,7 @@ button.cal-chip:hover { background: var(--surface-3); }
   .rule-row:has(.btn) { flex-wrap: wrap; }
   .rule-row:has(.btn) .rule-control, .rule-row .rule-control > .btn { width: 100%; }
   .rule-control > .badge:last-child, .fixed-time { margin-right: 0; width: auto; }
-  .audit-table .cell-date { white-space: normal; vertical-align: top; }
+  .audit-table .cell-date { width: 104px; white-space: normal; vertical-align: top; }
   .audit-detail { min-width: 0; }
   .perm-matrix th, .perm-matrix td { padding-left: 8px; padding-right: 8px; font-size: .8125rem; }
 }

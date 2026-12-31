@@ -92,6 +92,8 @@
   .filter-applied:empty ~ .filter-end .btn-primary { flex: 1; }
   .filter-open.on { border-color: var(--accent); color: var(--accent); background: rgba(var(--accent-rgb), .07); }
   .no-search .filter-open { order: 1; }
+  .no-search .filter-applied:empty ~ .filter-end { flex: 0 0 auto; }
+  .list-head > .btn { width: 100%; }
   .filter-applied { display: block; order: 2; flex: 1 1 25%; min-width: 0; align-self: center; font-size: .8125rem; line-height: 1.35; color: var(--text-2); }
   .filter-actions { order: 3; flex: 0 0 auto; }
   .filter-end { order: 3; flex: 0 0 auto; margin-left: auto; }
@@ -174,6 +176,7 @@
   .employee-card dd { text-align: left; }
   .employee-card dd .cell-note { display: inline; margin-left: 5px; }
   .employee-card footer { margin-left: 42px; }
+  .employee-card:has(.check-hit) :is(dl, footer) { margin-left: 72px; }
   /* Acciones sobre los elegidos: siempre a mano, encima de la barra */
   .bulk-bar { position: fixed; inset: auto 0 var(--tabbar-h); z-index: 30; flex-wrap: nowrap; overflow-x: auto; padding: 8px 16px; background: var(--surface-1); border-top: 1px solid var(--border); border-bottom: none; box-shadow: var(--shadow-elevated); }
   .bulk-bar::before { content: attr(data-count) " elegidos"; flex-shrink: 0; font-size: .8125rem; font-weight: 600; }
@@ -220,6 +223,9 @@
   .cal-day header small { width: 100%; }
   .cal-week { display: block; font-size: .75rem; color: var(--text-3); }
   button.cal-chip { min-height: 44px; font-size: .875rem; }
+
+  .modal .table-scroll :is(th, td) { padding-left: 6px; padding-right: 6px; }
+  .modal .dash-state { white-space: normal; }
 
   /* ── Ventanas a pantalla completa; las preguntas de confirmar siguen centradas ── */
   .modal-overlay:not(:has(.modal-sm)) { padding: 0; }

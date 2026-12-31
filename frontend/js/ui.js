@@ -190,9 +190,27 @@ const UI = {
       </div>`;
   },
 
+  /* Columnas de persona para las listas en ventana. En celular el código, el área y el cargo van bajo el nombre:
+     así el dato que se busca queda a la vista */
+  personColumns(...more) {
+    const text = v => v && v !== '-' ? UI.esc(v) : '';
+    return [
+      ['Nombre', r => `<span class="cell-strong">${UI.esc(UI.name(r.full_name))}</span><span class="cell-note only-mobile-block">${[r.employee_code, ...more.map(([, field]) => r[field])].map(text).filter(Boolean).join(' · ')}</span>`],
+      ['Código', r => `<code>${UI.esc(r.employee_code)}</code>`, 'hide-mobile'],
+      ...more.map(([name, field]) => [name, r => text(r[field]) || '—', 'hide-mobile']),
+    ];
+  },
+
+  hours: v => isNaN(parseFloat(v)) ? UI.esc(v ?? '—') : `<span class="nowrap">${parseFloat(v).toLocaleString('es')} h</span>`,
+
+  percent(v) {
+    const n = parseFloat(v);
+    return isNaN(n) ? UI.esc(v ?? '—') : `${n.toLocaleString('es', { maximumFractionDigits: 1 })} %`;
+  },
+
   openTable(title, columns, rows) {
     Modal.open(title, UI.table(columns, rows), '<button class="btn btn-secondary" onclick="Modal.close()">Cerrar</button>');
-    document.getElementById('modalBox').style.maxWidth = '840px';
+    document.getElementById('modalBox').style.maxWidth = '940px';
   },
 
   // ── Botones y menús ────────────────────────────────────────────────────────
@@ -351,9 +369,10 @@ const UI = {
   },
 
   // ── Asistencia diaria ──────────────────────────────────────────────────────
-  scheduleBadge(type) {
+  scheduleBadge(r) {
     const names = { split: 'Partida', continuous: 'Continua', flexible: 'Flexible' };
-    return names[type] ? `<span class="cell-muted">${names[type]}</span>` : '<span class="badge badge-gray">Sin horario</span>';
+    // Con novedad, en festivo o en descanso el día no tiene turno, aunque la persona sí tenga horario
+    return `<span class="cell-muted">${names[r.schedule_type] || (r.leave_type ? 'Con novedad' : r.is_holiday ? 'Festivo' : 'Sin turno')}</span>`;
   },
 
   /* Estado y marcaciones de un registro diario. withMethod agrega el medio usado (huella, facial…) */
@@ -399,7 +418,7 @@ const UI = {
     const lunch = r.schedule_type === 'split' ? '' : 'hide-mobile';
     return `
       <td class="cell-date hide-mobile">${UI.shortDate(r.date)}</td>
-      <td class="hide-mobile">${UI.scheduleBadge(r.schedule_type)}</td>
+      <td class="hide-mobile">${UI.scheduleBadge(r)}</td>
       <td class="day-time day-in" data-label="Entrada">${d.entry}</td>
       ${joinLunch
         ? `<td class="day-time day-lunch ${lunch}" data-label="Almuerzo">${lunch || (!r.punches?.exit_1 && !r.punches?.entry_2) ? '<span class="cell-muted">—</span>' : `${d.lunchOut} a ${d.lunchIn}`}</td>`
@@ -484,3 +503,6 @@ document.addEventListener('keydown', e => {
 });
 // Un menú flotante no sigue a su botón al desplazar la página
 document.addEventListener('scroll', e => { if (UI._menuButton && !e.target.closest?.('.floating-menu')) UI.closePopovers(); }, true);
+
+// Meses en minúscula también en los campos de fecha: «31 dic 2026», como en el resto del sistema
+if (window.flatpickr?.l10ns.es) flatpickr.l10ns.es.months.shorthand = flatpickr.l10ns.es.months.shorthand.map(m => m.toLowerCase());

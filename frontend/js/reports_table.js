@@ -67,7 +67,7 @@ const ReportsTable = {
         }
         return `<tr>${person}
           <td class="cell-date">${day(r.period_start, { day: '2-digit', month: '2-digit' })} a ${day(r.period_end, { day: '2-digit', month: '2-digit', year: 'numeric' })}</td>
-          <td>${UI.scheduleBadge(r.schedule_type)}</td>
+          <td>${UI.scheduleBadge(r)}</td>
           <td>${badge(!!r.is_present, true)}</td><td>${badge(!!r.is_late, false)}</td><td>${badge(!!r.missing_punches, false)}</td>
           <td>${r.total_raw_events}</td>
         </tr>`;

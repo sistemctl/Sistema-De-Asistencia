@@ -166,7 +166,7 @@ const DashboardPage = {
     const entry = ['Entrada', r => r.check_in || '—', 'num'], start = ['Debía entrar', r => r.shift_start || '—', 'num'];
     const extra = {
       ontime: [entry],
-      late: [start, entry, ['Retraso', r => `<span class="cell-note warning">${UI.esc(r.delay)}</span>`, 'num']],
+      late: [[...start.slice(0, 2), 'num hide-mobile'], entry, ['Retraso', r => `<span class="cell-note warning">${UI.esc(r.delay)}</span>`, 'num']],
       absent: [start], pending: [['Entra a las', 'shift_start', 'num']], off: [['Motivo', 'reason']], total: [status, entry],
       silent: [['Última marca', r => r.last_mark ? new Date(r.last_mark).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Nunca', 'num']],
     };
@@ -176,10 +176,7 @@ const DashboardPage = {
       if (area) params.set('department', area);
       const data = await API.get(`/api/dashboard/kpis/details?${params}`);
       UI.openTable(UI.esc(area ? this.areas.get(area) : label), [
-        ['Nombre', r => `<span class="cell-strong">${UI.esc(UI.name(r.full_name))}</span>`],
-        ['Código', r => `<code>${UI.esc(r.employee_code)}</code>`],
-        ...(area ? [] : [['Departamento', 'department']]),
-        ['Cargo', 'position'],
+        ...UI.personColumns(...(area ? [] : [['Departamento', 'department']]), ['Cargo', 'position']),
         ...(extra[type] || []),
       ], data);
     } catch (err) {

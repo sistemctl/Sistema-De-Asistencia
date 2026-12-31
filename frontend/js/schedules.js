@@ -570,9 +570,9 @@ const SchedulesPage = {
     const group = this.calDays[date].find(g => String(g.key) === key);
     const day = new Date(date + 'T00:00:00').toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
     UI.openTable(`${group.name}, ${day}`, [
-      ['Empleado', ([e]) => `<span class="cell-strong">${UI.esc(UI.name(e.full_name))}</span><div class="cell-note">${UI.esc(e.employee_code)}</div>`],
-      ['Departamento', ([e]) => UI.esc(e.department?.name || '—')],
-      [key === 'leave' ? 'Novedad' : 'Horas', ([, s]) => s.text.replace('<br>', ' ')],
+      ['Empleado', ([e]) => `<span class="cell-strong">${UI.esc(UI.name(e.full_name))}</span><div class="cell-note">${UI.esc(e.employee_code)}${e.department ? `<span class="only-mobile"> · ${UI.esc(e.department.name)}</span>` : ''}</div>`],
+      ['Departamento', ([e]) => UI.esc(e.department?.name || '—'), 'hide-mobile'],
+      [key === 'leave' ? 'Novedad' : 'Horas', ([, s]) => s.text.replace(/<br>.*<\/i>/, ' a ')],
     ], group.people);
   },
 
