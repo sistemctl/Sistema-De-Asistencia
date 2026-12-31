@@ -340,6 +340,7 @@ def sync_job():
         return
 
     db = SessionLocal()
+    client = None
     log = SyncLog(started_at=get_local_now().replace(tzinfo=None), status="running")
     db.add(log)
     db.commit()
@@ -409,6 +410,8 @@ def sync_job():
         _finish_log(db, log, "error", error=str(e))
         logger.error(f"❌ Error en sync: {e}")
     finally:
+        if client:
+            client.close()
         db.close()
         _sync_lock.release()
 
@@ -425,6 +428,7 @@ def sync_historic_job(start_date_str: str = None, end_date_str: str = None):
         return
 
     db = SessionLocal()
+    client = None
     cfg = db.query(DeviceConfig).first()
     if not cfg:
         db.close()
@@ -537,6 +541,8 @@ def sync_historic_job(start_date_str: str = None, end_date_str: str = None):
         _finish_log(db, log, "error", error=str(e))
         logger.error(f"❌ Error en sync histórico: {e}")
     finally:
+        if client:
+            client.close()
         db.close()
         _sync_lock.release()
 
@@ -830,6 +836,7 @@ def sync_device_time_job():
     """Sincroniza la hora del biométrico con la hora local del servidor para evitar desfases."""
     logger.info("📟 Ejecutando sincronización de hora del biométrico...")
     db = SessionLocal()
+    client = None
     try:
         cfg = db.query(DeviceConfig).first()
         if not cfg:
@@ -845,6 +852,8 @@ def sync_device_time_job():
     except Exception as e:
         logger.error(f"❌ Error al sincronizar hora del biométrico: {e}")
     finally:
+        if client:
+            client.close()
         db.close()
 
 def auto_backup_job():

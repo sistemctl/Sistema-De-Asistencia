@@ -65,6 +65,16 @@ class HikvisionClient:
 
         self.session.request = resilient_request
 
+    def close(self):
+        """Cierra las conexiones con el equipo.
+
+        Hay que llamarlo al terminar: el cliente y su sesión se referencian entre
+        sí, y sin cierre las conexiones se acumulan hasta agotar los archivos abiertos."""
+        try:
+            self.session.close()
+        except Exception:
+            pass
+
     # ── Conectividad ──────────────────────────────────────────────────────────
 
     def check_online(self) -> bool:
