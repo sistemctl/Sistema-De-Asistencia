@@ -58,6 +58,10 @@ const AttendanceScreen = tabbedPage('attendance', () => [
 const SchedulesScreen = tabbedPage('schedules', () => [
   ['catalog', 'Horarios', c => SchedulesPage.renderCatalog(c)],
   ['reference', 'Turnos de referencia', c => ReferenceShiftsPage.render(c)],
+  ['plan', 'Cuadro mensual', async c => {
+    try { await UI.need('plan'); } catch (e) { c.innerHTML = UI.empty('No se pudo abrir el cuadro', UI.esc(e.message), '<button class="btn btn-secondary" onclick="SchedulesScreen.reload()">Intentar de nuevo</button>'); return; }
+    if (c.isConnected) { await ShiftPlanPage.render(c); placeMainActions(); }
+  }],
   ['matrix', 'Programación semanal', c => SchedulesPage.renderWeeklyMatrix(c)],
   ['calendar', 'Calendario', c => SchedulesPage.renderCalendar(c)],
   ['holidays', 'Festivos', () => HolidaysPage.render()],

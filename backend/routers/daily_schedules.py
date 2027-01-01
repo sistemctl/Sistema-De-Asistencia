@@ -1,7 +1,8 @@
 from datetime import date, timedelta
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.auth import check_permission, check_permission_or
@@ -9,8 +10,9 @@ require_manage_schedules = check_permission("perm_manage_schedules")
 require_view_schedules = check_permission_or("perm_manage_schedules", "perm_view_employees")
 
 from backend.database import get_db
-from backend.models import EmployeeDailySchedule, Schedule, Employee
+from backend.models import Department, EmployeeDailySchedule, Schedule, Employee
 from backend.schemas import DailyScheduleOut, DailyScheduleGenerateInput, DailyScheduleAssignInput
+from backend.services import employee_data, shift_plan
 from backend.services.audit import log_action
 
 MAX_DAYS = 366
@@ -199,3 +201,73 @@ def assign_daily_schedule(
     log("descanso" if data.is_off else schedule.name)
     db.refresh(daily)
     return daily
+
+
+# ── Cuadro del mes ────────────────────────────────────────────────────────────
+
+class PlanChange(BaseModel):
+    employee_id: int
+    date: date
+    shift: Optional[int] = None  # 0 es descanso; sin turno se quita lo programado
+
+
+class PlanInput(BaseModel):
+    changes: List[PlanChange] = Field(min_length=1, max_length=shift_plan.MAX_CHANGES)
+
+
+def _month(text: str) -> date:
+    try:
+        return shift_plan.parse_month(text)
+    except employee_data.BadFile as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+def _save_plan(db: Session, user, changes: list, origin: str) -> dict:
+    try:
+        days, people = shift_plan.save(db, changes)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    db.commit()
+    if days:
+        dates = [day for _, day, _ in changes]
+        log_action(db, user.id, "UPDATE", "DailySchedule", None, f"Cuadro de turnos del {min(dates)} al {max(dates)}{origin}: {days} días de {people} empleados")
+    return {"days": days, "people": people}
+
+
+@router.get("/plan")
+def get_plan(month: str, department_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(require_view_schedules)):
+    """Cuadro de turnos de un mes. department_id 0: los empleados sin departamento."""
+    return shift_plan.month_plan(db, _month(month), department_id)
+
+
+@router.put("/plan")
+def save_plan(data: PlanInput, db: Session = Depends(get_db), user=Depends(require_manage_schedules)):
+    """Guarda solo los días que cambiaron en la pantalla, todos o ninguno."""
+    return _save_plan(db, user, [(c.employee_id, c.date, c.shift) for c in data.changes], "")
+
+
+@router.get("/plan/excel")
+def download_plan(month: str, department_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(require_manage_schedules)):
+    first = _month(month)
+    if department_id and not db.get(Department, department_id):
+        raise HTTPException(status_code=404, detail="El departamento ya no existe. Recarga la página.")
+    return Response(shift_plan.template(db, first, department_id), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename=cuadro_turnos_{first:%Y-%m}.xlsx"})
+
+
+@router.post("/plan/excel")
+def upload_plan(file: UploadFile = File(...), signature: str = Form(""), db: Session = Depends(get_db), user=Depends(require_manage_schedules)):
+    """Sin signature solo muestra qué cambiaría. Con la que devolvió esa revisión, lo guarda."""
+    try:
+        found = shift_plan.review(db, file.file.read(employee_data.MAX_BYTES + 1))
+    except employee_data.BadFile as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    changes = found.pop("changes")
+    if not signature:
+        return found
+    if signature != found["signature"]:
+        raise HTTPException(status_code=409, detail="Los datos del sistema cambiaron desde la revisión. Carga el archivo otra vez para ver los cambios actuales.")
+    if not changes:
+        raise HTTPException(status_code=400, detail="No hay cambios por guardar.")
+    return _save_plan(db, user, changes, " desde Excel")

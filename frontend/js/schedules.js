@@ -635,7 +635,7 @@ const SchedulesPage = {
           }).join('')}
         </div>
       </div>
-      <div class="field-hint" id="fSchedFlexible" hidden>Cada entrada se une con su salida, aunque sea al día siguiente. El turno cuenta en el día en que empieza y no genera tardanzas ni ausencias.</div>
+      <div class="field-hint" id="fSchedFlexible" hidden>Cada entrada se une con su salida, aunque sea al día siguiente. El turno cuenta en el día en que empieza. No registra tardanzas, y solo cuenta ausencia si ese día tenía un turno programado.</div>
       <div class="form-row" id="continuousShiftFields">
         <div class="field"><label for="fSchedStart">Entrada</label><input id="fSchedStart" type="time" value="${s?.work_start_time || '07:00'}" onchange="SchedulesPage.onShiftTypeChange()" /></div>
         <div class="field"><label for="fSchedEnd">Salida</label><input id="fSchedEnd" type="time" value="${s?.work_end_time || '18:00'}" onchange="SchedulesPage.onShiftTypeChange()" />

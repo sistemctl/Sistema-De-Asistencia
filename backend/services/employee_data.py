@@ -88,8 +88,8 @@ def template(db: Session, everyone: bool = False) -> bytes:
     return output.getvalue()
 
 
-def _rows(content: bytes) -> tuple:
-    """Encabezados encontrados y filas del archivo."""
+def read_sheet(content: bytes, name: str, max_rows: int) -> tuple:
+    """El libro y las filas con datos de esa hoja (o de la primera): número de fila y valores."""
     if len(content) > MAX_BYTES:
         raise BadFile("El archivo supera los 5 MB.")
     try:
@@ -97,12 +97,17 @@ def _rows(content: bytes) -> tuple:
             if sum(i.file_size for i in packed.infolist()) > MAX_OPEN:
                 raise BadFile("El archivo es demasiado grande.")
         book = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
-        sheet = book["Empleados"] if "Empleados" in book.sheetnames else book.worksheets[0]
-        rows = [(n, row) for n, row in enumerate(sheet.iter_rows(values_only=True, max_row=MAX_ROWS + 10, max_col=60), 1) if any(v not in (None, "") for v in row)]
+        sheet = book[name] if name in book.sheetnames else book.worksheets[0]
+        return book, [(n, row) for n, row in enumerate(sheet.iter_rows(values_only=True, max_row=max_rows, max_col=60), 1) if any(v not in (None, "") for v in row)]
     except BadFile:
         raise
     except Exception:
         raise BadFile("No se pudo leer el archivo. Debe ser un Excel (.xlsx), como el que se descarga aquí.")
+
+
+def _rows(content: bytes) -> tuple:
+    """Encabezados encontrados y filas del archivo."""
+    _, rows = read_sheet(content, "Empleados", MAX_ROWS + 10)
     for at, (_, row) in enumerate(rows[:10]):
         names = [_plain(v) for v in row]
         if "codigo" in names:

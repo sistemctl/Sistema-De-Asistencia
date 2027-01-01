@@ -70,6 +70,7 @@ ok("un archivo de otra versión no se entrega ni se guarda", web.get("/assets/ap
 wanted = set(re.findall(r"'([\w.-]+\.js)'", (frontend / "js/ui.js").read_text().split("_libs:")[1].split("_loading")[0]))
 ok("las librerías que se cargan al usarlas están en el servidor, comprimidas y por un año", len(wanted) == 4 and all(
     web.get(f"/js/vendor/{f}").headers.get("content-encoding") == "gzip" and "immutable" in web.get(f"/js/vendor/{f}").headers["cache-control"] for f in wanted), wanted)
+ok("el cuadro de turnos se descarga aparte, al abrirlo", "schedules_plan" not in app_html and all(web.get(f).status_code == 200 for f in ("/js/schedules_plan.js", "/static/schedules_plan.css")))
 ok("los archivos sueltos se revisan siempre", web.get("/js/app.js").headers["cache-control"] == "no-cache")
 worker = web.get("/sw.js").text
 ok("el modo sin conexión conoce la versión y los archivos actuales", "asistencia-pwa-dev" not in worker and all(f in worker for f in re.findall(r'"(/assets/[^"]+)"', web.get("/app").text)))

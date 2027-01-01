@@ -35,6 +35,11 @@ def _is_flexible(schedule, config) -> bool:
         return True
     return schedule.shift_type == "continuous" and (config.flexible_shift_enable if config else True) and "flex" in (schedule.name or "").lower()
 
+# Desde este día, el turno programado de quien tiene horario flexible dice cuándo se lo esperaba. Sus horas salen siempre de sus
+# marcaciones: así no se pierden si cambió de turno con otra persona. Antes de esta fecha nada se calcula distinto.
+PLAN_FROM = date(2027, 1, 1)
+NEAR_PLAN = timedelta(hours=4)  # una entrada más lejos de la hora programada es de otro turno
+
 def event_kind(event_type: str, schedule) -> Optional[str]:
     """Entrada o salida, para las listas de marcaciones. Sin horas fijas no se sabe al recibirla: la hora no basta."""
     return None if schedule and schedule.shift_type == "flexible" else event_type
@@ -87,10 +92,14 @@ def _must_check_in(config) -> bool:
     return config.require_checkin and not (config.no_checkin_enable and config.no_checkin_status in ("Present", "Normal"))
 
 
-def _flexible_day(summary: Dict, shifts: list, references: list, config) -> None:
+def _flexible_day(summary: Dict, shifts: list, references: list, config, plan=None) -> None:
     """Día de quien no tiene horas fijas: los turnos que empiezan ese día, aunque terminen al siguiente."""
     for shift in shifts:
         name, after = pairing.reference(shift, references)
+        if plan and shift.start:
+            late = shift.start.event_time - datetime.combine(date.fromisoformat(summary["date"]), parse_time(plan.work_start_time))
+            if abs(late) <= NEAR_PLAN:
+                name, after = plan.name, max(int(late.total_seconds() // 60), 0)
         summary["turns"].append({
             "start": shift.start and shift.start.event_time.isoformat(),
             "end": shift.end and shift.end.event_time.isoformat(),
@@ -135,7 +144,12 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
     planned = employee.schedule if is_off else schedule  # en su descanso también puede empezar un turno
     flexible = bool(planned) and _is_flexible(planned, config)
 
-    if is_holiday:
+    plan = None
+    if (not flexible and daily_schedule is not None and schedule and schedule.shift_type == "continuous" and target_date >= PLAN_FROM
+            and employee.schedule and _is_flexible(employee.schedule, config) and parse_time(schedule.work_start_time)):
+        plan, flexible = schedule, True
+
+    if is_holiday and not plan:  # quien tiene turno programado en un festivo debe venir
         is_off = True
 
     if active_leave is not None:
@@ -143,7 +157,7 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
 
     # Sin hora fija de entrada nadie sabe a qué hora debía llegar: si no marca, no se puede decir que faltó
     has_hour = bool(schedule) and not _is_flexible(schedule, config) and parse_time(schedule.work_start_time) is not None
-    given_off = is_holiday or active_leave is not None or (daily_schedule is not None and daily_schedule.is_off)
+    given_off = (is_holiday and not plan) or active_leave is not None or (daily_schedule is not None and daily_schedule.is_off)
     unmarked = not given_off and (not schedule or (not is_off and not has_hour))
     # Todavía no es su hora de entrada, o el día aún no llega: tampoco faltó
     now = now or get_local_now().replace(tzinfo=None)
@@ -211,6 +225,7 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         "leave_type": active_leave.leave_type if active_leave else None,
         "is_early_exit": False,
         "is_off": is_off,
+        "planned": plan.name if plan and not is_off else None,  # turno programado de quien tiene horario flexible
         "turns": [],                  # sin horas fijas: turnos que empiezan este día, con su entrada, su salida y sus minutos
         "on_shift": False,            # sin horas fijas: entró y todavía no sale
         "after_shift": False,         # sin horas fijas: ese día solo salió del turno que empezó el día anterior
@@ -229,8 +244,8 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         summary["schedule_type"] = "off" if is_off else planned.shift_type
         if started:
             summary["is_present"] = True
-            _flexible_day(summary, started, references, config)
-        elif any(s.end and s.end.event_time.date() == target_date for s in shifts):
+            _flexible_day(summary, started, references, config, plan)
+        elif not summary["planned"] and any(s.end and s.end.event_time.date() == target_date for s in shifts):
             summary["after_shift"], summary["unmarked"] = True, False
         elif not is_off:
             summary["is_present"] = not _must_check_in(config)
@@ -498,10 +513,10 @@ def day_status(s: Dict) -> tuple:
             return "ontime", "En turno"
         if any(t["state"] == "review" for t in s["turns"]):
             return "review", "Por revisar"
-        return "ontime", "A tiempo" if s["fixed_hour"] and s["punches"]["entry_1"] else "Asistió"
+        return "ontime", "A tiempo" if s["fixed_hour"] and s["punches"]["entry_1"] and not s["turns"] else "Asistió"
     if s["after_shift"]:
         return "off", "Salida del turno anterior"
-    if s["is_holiday"]:
+    if s["is_holiday"] and s["is_off"]:
         return "off", "Festivo"
     if s["unmarked"]:
         return "unmarked", "Sin marcación"
@@ -511,8 +526,8 @@ def day_status(s: Dict) -> tuple:
 
 
 def expected_day(s: Dict) -> bool:
-    """Día en que se esperaba a la persona: sin festivo, descanso ni novedad."""
-    return not (s["is_holiday"] or s["is_off"] or s["leave_type"])
+    """Día en que se esperaba a la persona: sin festivo, descanso ni novedad. Un festivo es descanso, salvo con turno programado."""
+    return not (s["is_off"] or s["leave_type"])
 
 
 def day_counts(days: List[Dict]) -> Dict:
@@ -532,7 +547,7 @@ def day_counts(days: List[Dict]) -> Dict:
         "fixed": sum(s["fixed_hour"] and (s["is_present"] or is_absent(s)) for s in days),  # días con hora de entrada conocida
         "attended": len(attended),                            # sin contar a quien vino en descanso o festivo
         "ontime": sum(not s["is_late"] for s in attended),
-        "attended_fixed": sum(s["fixed_hour"] for s in attended),
+        "attended_fixed": sum(s["fixed_hour"] and not s["turns"] for s in attended),
     }
 
 

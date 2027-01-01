@@ -30,13 +30,15 @@ const UI = {
     chart: ['chart-4.4.0.js'],
     pdf: ['html2canvas-1.4.1.js', 'jspdf-2.5.1.js'],
     qr: ['qrcode-1.0.0.js'],
+    plan: ['/static/schedules_plan.css', '/js/schedules_plan.js'], // pantalla que se abre poco: no pesa en la primera carga
   },
   _loading: {},
 
   need(name) {
     const load = file => new Promise((resolve, reject) => {
-      const tag = document.createElement('script');
-      tag.src = `/js/vendor/${file}`;
+      const style = file.endsWith('.css'), tag = document.createElement(style ? 'link' : 'script');
+      if (style) { tag.rel = 'stylesheet'; tag.href = file; }
+      else tag.src = file.startsWith('/') ? file : `/js/vendor/${file}`;
       tag.onload = resolve;
       tag.onerror = () => { tag.remove(); reject(new Error('No se pudo descargar una parte de la pantalla. Revisa la conexión e inténtalo de nuevo.')); };
       document.head.append(tag);
@@ -378,7 +380,7 @@ const UI = {
     const names = { split: 'Partida', continuous: 'Continua', flexible: 'Flexible' };
     // Con novedad, en festivo o en descanso el día no tiene turno, aunque la persona sí tenga horario
     const shifts = (r.turns || []).map(s => s.name).filter(Boolean).join(' y ');
-    return `<span class="cell-muted">${shifts ? `${UI.esc(shifts)} (flexible)` : names[r.schedule_type] || (r.leave_type ? 'Con novedad' : r.is_holiday ? 'Festivo' : 'Sin turno')}</span>`;
+    return `<span class="cell-muted">${r.planned ? UI.esc(r.planned) : shifts ? `${UI.esc(shifts)} (flexible)` : names[r.schedule_type] || (r.leave_type ? 'Con novedad' : r.is_holiday ? 'Festivo' : 'Sin turno')}</span>`;
   },
 
   /* Estado y marcaciones de un registro diario. withMethod agrega el medio usado (huella, facial…) */
@@ -399,7 +401,7 @@ const UI = {
     }
     else if (r.after_shift) status = badge('gray', 'Salida del turno anterior');
     else if (hasPunch) status = r.is_late && !r.justification ? badge('yellow', 'Tardanza') : badge('green', 'Presente');
-    else if (r.is_holiday) status = badge('purple', 'Festivo');
+    else if (r.is_holiday && r.is_off) status = badge('purple', 'Festivo');
     else if (r.unmarked) status = badge('gray', 'Sin marcación');
     else if (r.pending) status = badge('gray', 'Pendiente');
     else if (r.is_off) status = badge('gray', 'Descanso');
