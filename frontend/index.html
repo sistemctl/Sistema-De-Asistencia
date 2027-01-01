@@ -43,27 +43,29 @@
     .login-help { margin-top: 20px; font-size: .8125rem; line-height: 1.45; color: var(--text-3); }
 
     /* Lo que hace el sistema, en un ejemplo: la terminal reconoce y la marcación queda en el reloj de 24 horas */
-    .login-scene { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 16px; padding: 26px 28px; color: #fff; background: linear-gradient(165deg, rgba(var(--accent-rgb), .26), rgba(var(--accent-rgb), .07) 75%), #0f1c30; }
-    [data-scheme="dark"] .login-scene { border-left: 1px solid var(--border-light); background: linear-gradient(165deg, rgba(var(--accent-rgb), .12), rgba(var(--accent-rgb), .02) 75%), #0e151f; }
-    .login-now { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; font-size: .8125rem; color: rgba(255, 255, 255, .72); }
-    .login-now time { font-size: 1.125rem; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+    .login-scene { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 16px; padding: 26px 28px; border-left: 1px solid var(--border-light); color: var(--text-1);
+      --ink: var(--accent-rgb); --mark: 217, 119, 6; /* puntos de la figura; luz de la terminal y marcaciones */
+      background: linear-gradient(165deg, rgba(var(--accent-rgb), .045), rgba(var(--accent-rgb), .11)), var(--surface-1); }
+    [data-scheme="dark"] .login-scene { --ink: 226, 238, 255; --mark: 246, 168, 60; background: linear-gradient(165deg, rgba(var(--accent-rgb), .12), rgba(var(--accent-rgb), .02) 75%), #0e151f; }
+    .login-now { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; font-size: .8125rem; color: var(--text-2); }
+    .login-now time { font-size: 1.125rem; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
     .login-now p span:first-child::after { content: ', '; }
     .login-stage { display: flex; align-items: center; justify-content: center; min-height: 0; container-type: size; }
     .login-dial { position: relative; width: min(100cqw, 100cqh, 256px); aspect-ratio: 1; }
     .login-dial svg, .login-dial canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: visible; }
-    .login-dial line { stroke: #fff; stroke-opacity: .2; stroke-width: 1.6; stroke-linecap: round; transition: stroke-opacity .3s; }
+    .login-dial line { stroke: rgb(var(--ink)); stroke-opacity: .24; stroke-width: 1.6; stroke-linecap: round; transition: stroke-opacity .3s; }
     .login-dial line.on { stroke-opacity: .85; }
-    .login-dial circle { fill: #f6a83c; stroke: #0f1c30; stroke-width: 4; transform: scale(0); transform-box: fill-box; transform-origin: center; transition: transform .35s ease-out; }
+    .login-dial circle { fill: rgb(var(--mark)); stroke: var(--surface-1); stroke-width: 4; transform: scale(0); transform-box: fill-box; transform-origin: center; transition: transform .35s ease-out; }
     .login-dial circle.on { transform: none; }
     /* Se lee solo la última marcación, en el mismo lugar */
     .login-day { display: grid; min-height: 44px; margin: 0; padding: 0; list-style: none; text-align: center; }
     .login-day li { grid-area: 1 / 1; opacity: 0; transform: translateY(4px); transition: opacity .3s, transform .3s; }
     .login-day li.now { opacity: 1; transform: none; }
     .login-day time { display: block; font-weight: 600; font-variant-numeric: tabular-nums; }
-    .login-day span { display: block; font-size: .8125rem; color: rgba(255, 255, 255, .72); }
-    .login-pause { position: absolute; right: 14px; bottom: 14px; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; color: rgba(255, 255, 255, .5); }
-    .login-pause:hover { background: rgba(255, 255, 255, .1); color: #fff; }
-    .login-pause:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+    .login-day span { display: block; font-size: .8125rem; color: var(--text-2); }
+    .login-pause { position: absolute; right: 14px; bottom: 14px; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; color: var(--text-3); }
+    .login-pause:hover { background: rgba(var(--accent-rgb), .1); color: var(--text-1); }
+    .login-pause:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     .login-pause .play, .login-pause.paused .stop { display: none; }
     .login-pause.paused .play { display: block; }
 
@@ -85,7 +87,7 @@
     @media (max-width: 720px) {
       .login { padding: 0; place-items: stretch; background: var(--surface-1); }
       .login-card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; max-width: none; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
-      .login-scene, [data-scheme="dark"] .login-scene { order: -1; grid-template: 112px / minmax(0, 1fr) 112px; gap: 16px; border: 0; padding: calc(18px + env(safe-area-inset-top)) 24px 18px; }
+      .login-scene, [data-scheme="dark"] .login-scene { order: -1; grid-template: 112px / minmax(0, 1fr) 112px; gap: 16px; border: 0; border-bottom: 1px solid var(--border-light); padding: calc(18px + env(safe-area-inset-top)) 24px 18px; }
       .login-now { flex-direction: column; align-items: flex-start; align-self: center; justify-content: center; flex-wrap: nowrap; gap: 4px; font-size: .875rem; }
       .login-now time { font-size: 1.75rem; line-height: 1.1; }
       .login-now p span { display: block; }

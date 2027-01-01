@@ -2,7 +2,7 @@
    y cada lectura queda como una marcación en el reloj de 24 horas. Es un ejemplo: no usa datos de ningún empleado. */
 
 const LoginScene = (() => {
-  const COUNT = 1300, ZOOM = 1.1, AMBER = '246,168,60', CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const COUNT = 1300, ZOOM = 1.1, CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const DAY = [
     { time: '07:28', shape: 'face', name: 'Entrada' },
     { time: '12:03', shape: 'finger', name: 'Salida a almuerzo' },
@@ -122,7 +122,7 @@ const LoginScene = (() => {
   for (const key in shapes) shapes[key].sort((a, b) => Math.round(a[1] / 26) - Math.round(b[1] / 26) || a[0] - b[0]);
   const drift = Array.from({ length: COUNT }, () => [random() * 2 * Math.PI, .4 + random() * .6, random() * .3]);
 
-  let canvas, ctx, scale = 1, dial, list, from = shapes.face, to = shapes.face, started = 0, step = 0, done = false, paused = CALM, elapsed = 0, last = 0, recognized = null;
+  let canvas, ctx, scale = 1, dial, list, from = shapes.face, to = shapes.face, started = 0, step = 0, done = false, paused = CALM, elapsed = 0, last = 0, recognized = null, ink = '37, 99, 235', mark = '217, 119, 6', faint = 1;
 
   /* ── Reloj ── */
   const at = (part, radius) => { const a = part * 2 * Math.PI; return [200 + radius * Math.sin(a), 200 - radius * Math.cos(a)].map(n => n.toFixed(1)); };
@@ -161,18 +161,18 @@ const LoginScene = (() => {
       const [ax, ay] = place(a, angles[0]), [bx, by, bz] = place(b, angles[1]), loose = Math.sin(t * Math.PI) * 26;
       const x = ax + (bx - ax) * t + Math.cos(phase + clock / 700 * speed) * (loose + .35), y = ay + (by - ay) * t + Math.sin(phase + clock / 700 * speed) * (loose + .35);
       const read = line === null ? 1 : y < line ? 1 : 0, heat = line === null ? 0 : clamp(1 - Math.abs(y - line) / 20);
-      const bright = (a[3] + (b[3] - a[3]) * t) * (.5 + .5 * read) * (bz < -40 ? .55 : 1), size = a[4] + (b[4] - a[4]) * t + heat * .9;
-      ctx.fillStyle = heat > .05 ? `rgba(${AMBER},${Math.min(1, bright + heat * .6).toFixed(2)})` : `rgba(226,238,255,${bright.toFixed(2)})`;
+      const bright = (a[3] + (b[3] - a[3]) * t) * (read || .5) * faint * (bz < -40 ? .55 : 1), size = a[4] + (b[4] - a[4]) * t + heat * .9;
+      ctx.fillStyle = heat > .05 ? `rgba(${mark},${Math.min(1, bright + heat * .6).toFixed(2)})` : `rgba(${ink},${bright.toFixed(2)})`;
       ctx.fillRect(x - size / 2, y - size / 2, size, size);
     }
     if (line !== null && beam > 0 && beam < 1) {
       const glow = ctx.createLinearGradient(-112, 0, 112, 0), fade = Math.min(1, beam * 8, (1 - beam) * 8);
-      [[0, 0], [.2, .9], [.8, .9], [1, 0]].forEach(([stop, alpha]) => glow.addColorStop(stop, `rgba(${AMBER},${(alpha * fade).toFixed(2)})`));
+      [[0, 0], [.2, .9], [.8, .9], [1, 0]].forEach(([stop, alpha]) => glow.addColorStop(stop, `rgba(${mark},${(alpha * fade).toFixed(2)})`));
       ctx.fillStyle = glow;
       ctx.fillRect(-112, line - .8, 224, 1.6);
       const trail = ctx.createLinearGradient(0, line - 42, 0, line);
-      trail.addColorStop(0, `rgba(${AMBER},0)`);
-      trail.addColorStop(1, `rgba(${AMBER},${(.13 * fade).toFixed(2)})`);
+      trail.addColorStop(0, `rgba(${mark},0)`);
+      trail.addColorStop(1, `rgba(${mark},${(.13 * fade).toFixed(2)})`);
       ctx.fillStyle = trail;
       ctx.fillRect(-84, line - 42, 168, 42);
     }
@@ -198,6 +198,14 @@ const LoginScene = (() => {
     requestAnimationFrame(frame);
   }
 
+  // Los colores salen de la página: cambian con el modo claro u oscuro y con el color de la clínica
+  function colors() {
+    const style = getComputedStyle(canvas);
+    [ink, mark] = ['--ink', '--mark'].map(name => style.getPropertyValue(name).trim());
+    faint = document.documentElement.dataset.scheme === 'dark' ? 1 : 1.25; // sobre claro, los puntos tenues se pierden
+    if (CALM) draw(0, 1, null);
+  }
+
   function resize() {
     const size = canvas.clientWidth, ratio = Math.min(devicePixelRatio || 1, 2);
     if (!size) return;
@@ -213,6 +221,8 @@ const LoginScene = (() => {
       drawDial();
       new ResizeObserver(resize).observe(canvas);
       resize();
+      colors();
+      new MutationObserver(colors).observe(document.documentElement, { attributes: true });
       const button = document.getElementById('loginPause');
       if (CALM) { button.hidden = true; registered(DAY.length); return; } // quien pidió menos movimiento ve la jornada completa, quieta
       registered(0);
