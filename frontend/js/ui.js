@@ -35,6 +35,7 @@ const UI = {
     corrections: ['/js/corrections.js'],
     legal: ['/js/legal.js'],
     audit: ['/js/audit.js'],
+    doors: ['/js/doors.js'],
     plan: ['/static/schedules_plan.css', '/js/schedules_plan.js'], // pantalla que se abre poco: no pesa en la primera carga
   },
   _loading: {},

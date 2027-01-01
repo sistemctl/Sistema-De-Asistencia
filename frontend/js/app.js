@@ -5,7 +5,7 @@ Auth.guard();  // Redirige a login si no hay token
 const PAGES = {
   dashboard:  { module: DashboardPage,  title: 'Inicio',      sub: 'Resumen de la jornada' },
   attendance: { module: AttendanceScreen, title: 'Asistencia', sub: 'Marcaciones y justificaciones' },
-  access:     { module: AccessPage,     title: 'Accesos',     sub: 'Registro de accesos por puerta' },
+  access:     { module: AccessScreen,   title: 'Accesos',     sub: 'Registro y permisos de las puertas' },
   employees:  { module: EmployeesPage,  title: 'Empleados',   sub: 'Gestión del personal' },
   leaves:     { module: LeavesPage,     title: 'Novedades',   sub: 'Gestión de incapacidades, vacaciones y licencias' },
   schedules:  { module: SchedulesScreen, title: 'Horarios',   sub: 'Horarios, turnos y festivos' },

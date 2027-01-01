@@ -70,6 +70,12 @@ const AttendanceScreen = tabbedPage('attendance', () => [
   action: () => AttendanceScreen.current === 'corrections' ? '' : Auth.can('attendance.edit') && `<button class="btn btn-primary" onclick="AttendancePage.openManualPunchModal()">${Icons.plus()} Registrar marcación</button>` || Auth.can('corrections.request') && `<button class="btn btn-primary" onclick="askCorrection()">${Icons.plus()} Pedir corrección</button>`,
 });
 
+const AccessScreen = tabbedPage('access', () => [
+  Auth.can('doors.view') && ['history', 'Historial', c => AccessPage.render(c)],
+  Auth.can('doors.view') && Auth.can('attendance.view') && ['no_entry', 'Sin marcación de entrada', lazy('doors', c => NoEntryPage.render(c))],
+  Auth.can('devices.edit') && ['matrix', 'Permisos por puerta', lazy('doors', c => DoorMatrix.render(c))],
+]);
+
 const SchedulesScreen = tabbedPage('schedules', () => [
   ...(Auth.can('schedules.view') ? [
     ['catalog', 'Horarios', c => SchedulesPage.renderCatalog(c)],

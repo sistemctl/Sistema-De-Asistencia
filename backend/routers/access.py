@@ -7,11 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from backend.auth import require
+from backend.auth import can, require
 from backend.database import get_db
 from backend.models import AccessRecord, Department, DeviceConfig, Employee
-from backend.services import devices
-from backend.utils import METHODS
+from backend.services import devices, door_check
+from backend.utils import METHODS, get_local_now
 
 router = APIRouter(prefix="/api/access", tags=["access"])
 can_view = require("doors.view")
@@ -62,6 +62,22 @@ def _row(record, emp, department, cfg) -> dict:
 def list_access(skip: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500), q=Depends(_filtered)):
     rows = q.order_by(AccessRecord.event_time.desc(), AccessRecord.id.desc()).offset(skip).limit(limit).all()
     return dict(total=q.count(), items=[_row(*r) for r in rows])
+
+
+@router.get("/no-entry")
+def list_without_mark(
+    date_from: date, date_to: date, department_id: Optional[int] = None, search: Optional[str] = None,
+    page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200), db: Session = Depends(get_db), user=Depends(can_view),
+):
+    """Quién abrió una puerta sin marcación de asistencia en las horas anteriores. También muestra sus marcaciones: pide poder ver la asistencia."""
+    if not can(user, "attendance.view"):
+        raise HTTPException(status_code=403, detail="Tu cuenta no tiene el permiso «Ver la asistencia»")
+    if date_to < date_from or (date_to - date_from).days > 92:
+        raise HTTPException(status_code=400, detail="Elige un período de hasta tres meses")
+    rows = door_check.without_mark(db, date_from, date_to, get_local_now().replace(tzinfo=None), department_id, search)
+    return dict(total=len(rows), page=page, pages=max(1, -(-len(rows) // page_size)), items=rows[(page - 1) * page_size:page * page_size],
+                # Con una terminal de asistencia sin conexión pueden faltar marcaciones por descargar
+                waiting=[devices.device_name(d) for d in devices.active_devices(db) if not devices.is_access(d) and not d.is_online])
 
 
 @router.get("/doors")

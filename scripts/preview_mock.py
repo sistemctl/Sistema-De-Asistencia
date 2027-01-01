@@ -143,8 +143,8 @@ def _allowed(rules):
 
 
 def _access(device, rules=None):
-    saved = RULES.get(device["id"], dict(department_ids=[], allowed_ids=[], blocked_ids=[]))
-    rules, sent = {k: (rules or saved)[k] for k in saved}, SENT.get(device["id"], set())
+    saved = RULES.get(device["id"], dict(department_ids=[], position_ids=[], allowed_ids=[], blocked_ids=[], until={}))
+    rules, sent = {k: (rules or saved).get(k, saved[k]) for k in saved}, SENT.get(device["id"], set())
     before, after = _allowed(saved), _allowed(rules)
     names = {e["id"]: e["full_name"] for e in EMPLOYEES}
     people = [dict(id=e["id"], code=e["employee_code"], name=e["full_name"], department=e["department"]["name"], synced=e["id"] in sent, error=None,

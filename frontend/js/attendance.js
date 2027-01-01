@@ -305,9 +305,11 @@ const AttendancePage = {
     });
   },
 
-  async openManualPunchModal() {
+  /* about: empleado y día ya elegidos desde otra pantalla. La hora queda vacía: solo la pone quien la sabe */
+  async openManualPunchModal(about = null) {
     try {
-      const employees = await UI.allEmployees();
+      const employees = about ? [] : await UI.allEmployees();
+      this.afterPunch = about?.done;
       
       const now = new Date();
       // format to YYYY-MM-DDTHH:MM
@@ -315,8 +317,8 @@ const AttendancePage = {
 
       Modal.open('Registrar marcación manual', `
         <div class="field">
-          <label for="manPunchSearch">Empleado</label>
-          ${UI.picker('manPunchSearch', 'manPunchEmpId', employees)}
+          ${about ? `<span class="field-label">Empleado</span><strong>${UI.esc(UI.name(about.name))}</strong><input type="hidden" id="manPunchEmpId" value="${about.employee_id}">`
+            : `<label for="manPunchSearch">Empleado</label>${UI.picker('manPunchSearch', 'manPunchEmpId', employees)}`}
         </div>
         <div class="form-row">
           <div class="field">
@@ -328,7 +330,7 @@ const AttendancePage = {
           </div>
           <div class="field">
             <label for="manPunchTime">Fecha y hora</label>
-            <input type="text" id="manPunchTime" value="${localISO}" />
+            <input type="text" id="manPunchTime" value="${about ? '' : localISO}" ${about ? 'placeholder="Elige el día y la hora"' : ''} />${about ? `<div class="field-hint">${UI.esc(about.hint)}</div>` : ''}
           </div>
         </div>
       `, `
@@ -338,15 +340,16 @@ const AttendancePage = {
 
       setTimeout(() => {
         if (window.flatpickr) {
-          flatpickr("#manPunchTime", {
+          const picker = flatpickr("#manPunchTime", {
             enableTime: true,
             dateFormat: "Y-m-d\\TH:i",
             altInput: true,
             altFormat: "d M Y, H:i",
             locale: "es",
             time_24hr: true,
-            defaultDate: localISO
+            defaultDate: about ? null : localISO
           });
+          if (about) picker.jumpToDate(about.date);
         }
       }, 50);
     } catch (err) {
@@ -371,7 +374,7 @@ const AttendancePage = {
 
       Toast.show("Marcación manual registrada correctamente", "success");
       Modal.close();
-      this.refresh();
+      if (this.afterPunch) this.afterPunch(); else this.refresh();
     } catch (err) {
       Toast.show(err.message || "Error al guardar la marcación manual", "error");
     }

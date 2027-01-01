@@ -11,6 +11,8 @@ const Route = {
     'attendance/corrections': 'attendance/corrections',
     'attendance/rejected': 'attendance/flagged',
     access: 'access',
+    'access/no_entry': 'access/no-entry',
+    'access/matrix': 'access/permissions',
     employees: 'employees',
     leaves: 'leaves',
     schedules: 'schedules',

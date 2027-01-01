@@ -72,7 +72,7 @@ db.add_all(schedules + departments + positions)
 chief.departments = [departments[1]]
 db.flush()
 db.add_all([M.ReferenceShift(name=n, start_time=a, end_time=b, is_active=a == "19:00") for n, a, b in (("Día", "07:00", "19:00"), ("Noche", "19:00", "07:00"), ("Mañana", "07:00", "13:00"))])
-db.add(M.DeviceAccessDepartment(device_id=uci_door.id, department_id=departments[0].id))
+db.add_all([M.DeviceAccessDepartment(device_id=uci_door.id, department_id=departments[0].id), M.DeviceAccessPosition(device_id=pharmacy_door.id, position_id=positions[3].id)])
 first = "Ana Bruno Carla Darío Elena Fabián Gloria Hugo Inés Julián Karen Leonel Marta Nicolás Olga Pablo Rosa Simón Teresa Úrsula Víctor Wendy Ximena Yolanda".split()
 last = "Muestra Ejemplo Prueba Demo Ficticia Modelo".split()
 people = []
@@ -123,6 +123,12 @@ for i, emp in enumerate(people):
             if when < TODAY:
                 db.add(M.AttendanceRecord(employee_id=emp.id, device_user_id=emp.employee_code, device_event_id=f"{emp.id}-{when}", event_time=when, event_type="exit" if n % 2 else "entry",
                                           auth_method=random.choice(["face", "face", "fingerprint"]), device_id=readers[i % 2].id))
+# Accesos por la puerta de UCI, con o sin marcación de asistencia, para «Sin marcación de entrada»
+for i, emp in enumerate(people[:10]):
+    for back, hour in ((1, 7), (1, 11), (4, 15)):
+        when = datetime.combine(DAY - timedelta(days=back), datetime.min.time()) + timedelta(hours=hour, minutes=i * 3)
+        db.add(M.AccessRecord(employee_id=emp.id, device_id=uci_door.id, device_user_id=emp.employee_code, person_name=emp.full_name, device_event_id=f"puerta-{emp.id}-{when}", event_time=when, auth_method="face"))
+db.add(M.AccessRecord(employee_id=people[21].id, device_id=uci_door.id, device_user_id=people[21].employee_code, device_event_id="puerta-sin", event_time=datetime.combine(DAY - timedelta(days=1), datetime.min.time()) + timedelta(hours=7, minutes=12), auth_method="face"))
 db.commit()
 # A la segunda terminal le faltan cosas, para «Por completar»
 main, other = fakes[readers[0].id], fakes[readers[1].id]

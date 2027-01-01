@@ -93,7 +93,7 @@ const Auth = {
 
   // Con cualquiera de estos permisos se abre la pantalla. Las que no están aquí las ve todo el mundo
   pages: {
-    attendance: ['attendance.view'], leaves: ['leaves.view'], access: ['doors.view'], reports: ['reports.view', 'payroll.view'],
+    attendance: ['attendance.view'], leaves: ['leaves.view'], access: ['doors.view', 'devices.edit'], reports: ['reports.view', 'payroll.view'],
     employees: ['employees.view'], areas: ['employees.view'], schedules: ['schedules.view', 'rules.edit'], device: ['devices.edit'], system: ['rules.edit'],
   },
   canOpen: page => page === 'users' ? Auth.isAdmin() : !Auth.pages[page] || Auth.pages[page].some(Auth.can),

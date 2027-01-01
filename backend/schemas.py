@@ -319,6 +319,7 @@ class EmployeeCreate(_EmployeeData):
     last_name: _text(100, required=True)
     qr_enabled: bool = False
     device_rules: dict[int, Literal["department", "allow", "block"]] = {}
+    device_until: dict[int, date] = {}  # último día del permiso en cada puerta
     work_start_time: Time = "07:00"
     work_end_time: Time = "18:00"
 

@@ -5,8 +5,8 @@ Las rutas aceptan `device_id`; sin él se usa el equipo principal.
 import ipaddress
 import threading
 import time
-from datetime import datetime, timedelta
-from typing import List, Literal, Optional
+from datetime import date, datetime, timedelta
+from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user, require
 from backend.database import get_db
-from backend.models import AccessRecord, AttendanceRecord, DeviceAccessDepartment, DeviceAccessPerson, DeviceConfig, Employee, SyncLog
+from backend.models import AccessRecord, AttendanceRecord, Department, DeviceAccessDepartment, DeviceAccessPerson, DeviceAccessPosition, DeviceConfig, Employee, Position, SyncLog
 from backend.schemas import DeviceConfigOut, DeviceConfigUpdate, DeviceStatusOut, SyncLogOut
 from backend.services import devices, live, scheduler as sched
 from backend.services.audit import log_action
@@ -343,6 +343,16 @@ class AccessRules(BaseModel):
     department_ids: List[int] = []
     allowed_ids: List[int] = []
     blocked_ids: List[int] = []
+    # Sin enviarlos se conservan los guardados
+    position_ids: Optional[List[int]] = None
+    until: Optional[Dict[int, date]] = None  # último día de cada permiso individual
+
+
+def _asked(db: Session, cfg: DeviceConfig, data: AccessRules) -> dict:
+    saved = devices.get_rules(db, cfg)
+    rules = {k: sorted(set(saved[k] if v is None else v)) for k, v in data.model_dump(exclude={"until"}).items()}
+    until = saved["until"] if data.until is None else data.until
+    return dict(rules, until={i: day for i, day in until.items() if i in rules["allowed_ids"]})
 
 
 def _door(db: Session, device_id: int) -> DeviceConfig:
@@ -372,15 +382,18 @@ def get_access(device_id: int, db: Session = Depends(get_db), _=Depends(manage))
 @router.post("/devices/{device_id}/access/preview")
 def preview_access(device_id: int, data: AccessRules, db: Session = Depends(get_db), _=Depends(manage)):
     """Muestra quién entraría, sin guardar."""
-    return _access_result(db, _door(db, device_id), data.model_dump())
+    cfg = _door(db, device_id)
+    return _access_result(db, cfg, _asked(db, cfg, data))
 
 
 @router.put("/devices/{device_id}/access")
 def save_access(device_id: int, data: AccessRules, db: Session = Depends(get_db), user=Depends(manage)):
     cfg = _door(db, device_id)
-    rules = {k: sorted(set(v)) for k, v in data.model_dump().items()}
+    rules = _asked(db, cfg, data)
     if set(rules["allowed_ids"]) & set(rules["blocked_ids"]):
         raise HTTPException(status_code=400, detail="Un empleado no puede tener permiso y bloqueo a la vez")
+    if any(day < devices.today() for day in rules["until"].values()):
+        raise HTTPException(status_code=400, detail="El último día de un permiso ya pasó. Elige otra fecha.")
     active = cfg.is_active is not False
     result = _access_result(db, cfg, rules)
     if active and not result["people"]:
@@ -389,18 +402,22 @@ def save_access(device_id: int, data: AccessRules, db: Session = Depends(get_db)
     db.query(DeviceAccessDepartment).filter_by(device_id=cfg.id).delete()
     db.query(DeviceAccessPerson).filter_by(device_id=cfg.id).delete()
     db.add_all(DeviceAccessDepartment(device_id=cfg.id, department_id=i) for i in rules["department_ids"])
-    db.add_all(DeviceAccessPerson(device_id=cfg.id, employee_id=i, allowed=ok)
+    db.query(DeviceAccessPosition).filter_by(device_id=cfg.id).delete()
+    db.add_all(DeviceAccessPosition(device_id=cfg.id, position_id=i) for i in rules["position_ids"])
+    db.add_all(DeviceAccessPerson(device_id=cfg.id, employee_id=i, allowed=ok, until=rules["until"].get(i) if ok else None)
                for key, ok in (("allowed_ids", True), ("blocked_ids", False)) for i in rules[key])
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Un departamento o un empleado ya no existe. Recarga la página.")
+        raise HTTPException(status_code=409, detail="Un departamento, un cargo o un empleado ya no existe. Recarga la página.")
 
     def names(found):
         return ", ".join(found) if found else "ninguno"
     log_action(db, user.id, "UPDATE", "Device", str(cfg.id),
-               f"Permisos de {devices.device_name(cfg)}: {len(result['people'])} empleados. Agregados: {names(result['added'])}. Retirados: {names(result['removed'])}")
+               f"Permisos de {devices.device_name(cfg)}: {len(result['people'])} empleados. Agregados: {names(result['added'])}. Retirados: {names(result['removed'])}. "
+               f"Departamentos: {names([n for (n,) in db.query(Department.name).filter(Department.id.in_(rules['department_ids'])).order_by(Department.name)])}. "
+               f"Cargos: {names([n for (n,) in db.query(Position.name).filter(Position.id.in_(rules['position_ids'])).order_by(Position.name)])}")
     if active and not devices.start_job(cfg.id, None, _log_send(cfg, user.id)):
         devices.request_full_job(cfg.id)
     return dict(result, applying=active)

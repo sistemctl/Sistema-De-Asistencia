@@ -60,6 +60,8 @@ def _prepare_tables():
     run_migration(engine)
     from migrations.migration_access_devices import run_migration as run_access_migration
     run_access_migration(engine)
+    from migrations.migration_door_rules import run_migration as run_door_rules_migration
+    run_door_rules_migration(engine)
     from migrations.migration_employee_inactive import run_migration as run_inactive_migration
     run_inactive_migration(engine)
     from migrations.migration_permissions import run_migration as run_permissions_migration

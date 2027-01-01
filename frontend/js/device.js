@@ -82,7 +82,7 @@ const DevicePage = {
     const content = document.getElementById('deviceTabContent');
     if (!content) return;
     if (tab === 'remote_control') content.innerHTML = this.remoteHtml();
-    else if (tab === 'access_people') await DoorRules.render(content, this.current());
+    else if (tab === 'access_people') await lazy('doors', c => DoorRules.render(c, this.current()))(content);
     else if (tab === 'device_settings') await this.renderSecurity(content);
     else if (tab === 'people') await this.renderPeople(content);
     else if (tab === 'sync_history') await this.renderHistory(content);
@@ -408,7 +408,7 @@ const DevicePage = {
   setupHtml(d) {
     if (this.isDoor(d)) return `<div class="rules device-setup">${UI.settingGroup(`Puesta en marcha: ${this.name(d)}`, 'Sigue este orden. En pausa no se descarga nada ni se aplican cambios automáticos.', [
       UI.settingRow('1. Verificar', 'Muestra los usuarios registrados en la terminal y comprueba la hora. No realiza cambios.', '<button class="btn btn-secondary" onclick="DevicePage.review(this)">Verificar terminal</button>'),
-      UI.settingRow('2. Autorizar personal', 'Por departamento, con permisos y bloqueos individuales.', '<button class="btn btn-secondary" onclick="DevicePage.switchTab(\'access_people\')">Elegir</button>'),
+      UI.settingRow('2. Autorizar personal', 'Por departamento o por cargo, con permisos y bloqueos individuales.', '<button class="btn btn-secondary" onclick="DevicePage.switchTab(\'access_people\')">Elegir</button>'),
       UI.settingRow('3. Sincronizar el personal', 'Prueba primero con un empleado. Después sincroniza al resto y retira a quien no tenga permiso.', '<button class="btn btn-secondary" onclick="DevicePage.openSend()">Sincronizar</button>'),
       UI.settingRow('4. Activar', 'Ajusta la hora, conserva solo al personal autorizado e inicia el registro de accesos.', '<button class="btn btn-primary" onclick="DevicePage.activate()">Activar</button>'),
       d.total_events_synced ? '' : '<div class="setup-remove"><button class="link-btn" onclick="DevicePage.remove()">Eliminar esta terminal</button></div>',

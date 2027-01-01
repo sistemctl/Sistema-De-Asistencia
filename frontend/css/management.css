@@ -275,6 +275,19 @@ button.cal-chip:hover { background: var(--surface-3); }
 .report-card .progress + p { margin-top: 10px; }
 .door-grid { margin-bottom: 16px; }
 .door-grid .check-grid { max-height: 340px; overflow: auto; }
+.door-positions { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.door-positions summary { font-size: .875rem; font-weight: 600; cursor: pointer; }
+.door-positions[open] summary { margin-bottom: 6px; }
+.door-positions p { margin: 0; font-size: .8125rem; color: var(--text-2); }
+.door-until { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: .8125rem; color: var(--text-2); }
+.door-until[hidden] { display: none; }
+.door-until input { width: 150px; min-height: 36px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text-1); font: inherit; }
+.door-matrix th:not(:first-child), .door-matrix td { text-align: center; }
+.door-matrix :is(tbody, tfoot) th { padding: 2px 14px; font-size: .875rem; font-weight: 500; text-align: left; white-space: normal; }
+.door-matrix :is(tbody, tfoot) th { position: sticky; left: 0; background: var(--surface-1); }
+.door-matrix td { padding-block: 2px; }
+.door-matrix tfoot :is(th, td) { height: 44px; border-top: 1px solid var(--border-strong, var(--border)); }
+.door-matrix td label { display: inline-grid; place-items: center; min-width: 44px; min-height: 36px; cursor: pointer; }
 .door-buttons { display: flex; gap: 8px; margin-top: 10px; }
 .door-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .door-chips .badge { padding-right: 4px; white-space: normal; }
@@ -437,6 +450,7 @@ button.cal-chip:hover { background: var(--surface-3); }
 
 /* Equipos en la ficha del empleado: el nombre de la regla debe leerse completo */
 #fDevices .rule-control { flex: 0 0 auto; width: auto; max-width: none; }
+#fDevices .rule-control:has(select) { flex-direction: column; align-items: stretch; gap: 0; }
 #fDevices .rule-control select { width: 232px; margin-right: 0; }
 @media (max-width: 480px) {
   #fDevices .rule-row:has(select) { flex-wrap: wrap; }

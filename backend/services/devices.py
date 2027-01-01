@@ -15,7 +15,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 
 import requests
 from requests.auth import HTTPDigestAuth
@@ -23,9 +23,11 @@ from sqlalchemy.orm import Session
 
 from backend.config import UPLOADS_DIR
 from backend.models import (
-    DeviceAccessDepartment, DeviceAccessPerson, DeviceConfig, DeviceFingerDeletion, DevicePendingDeletion, Employee, EmployeeDeviceSync,
+    DeviceAccessDepartment, DeviceAccessPerson, DeviceAccessPosition, DeviceConfig, DeviceFingerDeletion, DevicePendingDeletion, Employee, EmployeeDeviceSync,
 )
+from backend.services.audit import log_action
 from backend.services.hikvision import HikvisionClient
+from backend.utils import get_local_now
 
 logger = logging.getLogger(__name__)
 
@@ -81,10 +83,22 @@ def is_access(cfg) -> bool:
     return getattr(cfg, "purpose", None) == "access"
 
 
+def today() -> date:
+    return get_local_now().date()
+
+
+def _ended(row: DeviceAccessPerson | None) -> bool:
+    """Un permiso vale hasta el final de su último día."""
+    return bool(row and row.until and row.until < today())
+
+
 def get_rules(db: Session, cfg: DeviceConfig) -> dict:
-    people = db.query(DeviceAccessPerson).filter_by(device_id=cfg.id).all()
+    """Permisos vigentes. Los que terminaron no cuentan, aunque todavía no se hayan borrado."""
+    people = [p for p in db.query(DeviceAccessPerson).filter_by(device_id=cfg.id) if not _ended(p)]
     return dict(
         department_ids=sorted(i for (i,) in db.query(DeviceAccessDepartment.department_id).filter_by(device_id=cfg.id)),
+        position_ids=sorted(i for (i,) in db.query(DeviceAccessPosition.position_id).filter_by(device_id=cfg.id)),
+        until={p.employee_id: p.until for p in people if p.allowed and p.until},
         allowed_ids=sorted(p.employee_id for p in people if p.allowed),
         blocked_ids=sorted(p.employee_id for p in people if not p.allowed),
     )
@@ -97,8 +111,23 @@ def allowed_ids(db: Session, cfg: DeviceConfig, rules: dict = None) -> set:
         return {i for (i,) in active} - {i for (i,) in db.query(DeviceAccessPerson.employee_id).filter_by(device_id=getattr(cfg, "id", None), allowed=False)}
     rules = rules or get_rules(db, cfg)
     granted = {i for (i,) in active.filter(
-        Employee.department_id.in_(rules["department_ids"]) | Employee.id.in_(rules["allowed_ids"]))}
+        Employee.department_id.in_(rules["department_ids"]) | Employee.position_id.in_(rules["position_ids"]) | Employee.id.in_(rules["allowed_ids"]))}
     return granted - set(rules["blocked_ids"])
+
+
+def _reason(emp: Employee, rules: dict) -> str:
+    return ("Permiso individual" if emp.id in rules["allowed_ids"] else "Por su cargo" if emp.position_id in rules["position_ids"] and emp.department_id not in rules["department_ids"]
+            else "Por su departamento")
+
+
+def _drop_ended(db: Session, cfg: DeviceConfig):
+    """Borra los permisos que terminaron y lo deja en la auditoría."""
+    for row in db.query(DeviceAccessPerson).filter(DeviceAccessPerson.device_id == cfg.id, DeviceAccessPerson.until < today()).all():
+        emp = db.get(Employee, row.employee_id)
+        text = f"Terminó el permiso de {emp.employee_code} ({emp.full_name}) en {device_name(cfg)}: era hasta el {row.until:%d/%m/%Y}"
+        db.delete(row)
+        db.commit()
+        log_action(db, None, "UPDATE", "Device", str(cfg.id), text)
 
 
 def is_allowed(db: Session, cfg: DeviceConfig, emp: Employee) -> bool:
@@ -344,7 +373,8 @@ def queue_changes(db: Session, employees: list[Employee]):
 
 def enforce_access(db: Session, client, cfg: DeviceConfig):
     """Bloquea o retira a quien no debe pasar y, en una puerta, agrega a quien falta, venga de donde venga el cambio.
-    Se llama en cada sincronización."""
+    Se llama en cada sincronización: así se retira también a quien se le terminó el permiso."""
+    _drop_ended(db, cfg)
     allowed = allowed_ids(db, cfg)
     rows = {r.employee_id: r for r in db.query(EmployeeDeviceSync).filter_by(device_id=cfg.id)}
     for emp in db.query(Employee).filter(Employee.id.in_(set(rows) - allowed)).all():
@@ -427,10 +457,10 @@ def person_devices(db: Session, emp: Employee = None) -> list[dict]:
         rule = default if not emp else "allow" if emp.id in rules["allowed_ids"] else "block" if emp.id in rules["blocked_ids"] else default
         found.append(dict(
             id=cfg.id, name=device_name(cfg), purpose="access" if is_access(cfg) else "attendance", is_active=cfg.is_active is not False, is_online=bool(cfg.is_online),
-            department_ids=rules["department_ids"], rule=rule, allowed=bool(emp) and emp.id in allowed_ids(db, cfg, rules),
+            department_ids=rules["department_ids"], position_ids=rules["position_ids"], until=rules["until"].get(emp.id) if emp else None, rule=rule, allowed=bool(emp) and emp.id in allowed_ids(db, cfg, rules),
             present=bool(row), synced=bool(row and row.synced), blocked=bool(row and row.blocked), error=row.last_error if row else None,
             last=dict(present=row.in_device, face=row.has_face, fingerprints=row.fingers, card=row.has_card, checked_at=row.checked_at) if row and row.checked_at else None,
-            reason="Permiso individual" if rule == "allow" else "Por su departamento"))
+            reason=_reason(emp, rules) if emp else "Por su departamento"))
     return found
 
 
@@ -469,9 +499,9 @@ def only_here(db: Session, cfg: DeviceConfig) -> int:
     return len(allowed_ids(db, cfg).difference(*(allowed_ids(db, d) for d in others)))
 
 
-def save_person_rules(db: Session, emp: Employee, rules: dict[int, str], new=False) -> tuple[list[DeviceConfig], list[str]]:
+def save_person_rules(db: Session, emp: Employee, rules: dict[int, str], new=False, until: dict[int, date | None] = {}) -> tuple[list[DeviceConfig], list[str]]:
     """Guarda dónde marca una persona (allow o block) y por qué puertas entra (allow, block o department), sin confirmar
-    ni enviar nada. Devuelve los equipos que cambian y el detalle."""
+    ni enviar nada. until: último día del permiso en cada puerta. Devuelve los equipos que cambian y el detalle."""
     changed, changes = [], []
     for device_id, rule in rules.items():
         cfg = get_device(db, device_id)
@@ -481,9 +511,17 @@ def save_person_rules(db: Session, emp: Employee, rules: dict[int, str], new=Fal
         if not door and rule == "department":
             raise DeviceError(f"{device_name(cfg)} es de asistencia: indica si el empleado marca ahí o no")
         current = db.query(DeviceAccessPerson).filter_by(device_id=cfg.id, employee_id=emp.id).first()
+        if _ended(current):
+            db.delete(current)
+            db.flush()
+            current = None
         before = ("department" if door else "allow") if not current else "allow" if current.allowed else "block"
-        if rule == before:
+        old_end = current.until if current else None
+        end = until.get(device_id, old_end) if door and rule == "allow" else None
+        if rule == before and end == old_end:
             continue
+        if end and end < today():
+            raise DeviceError(f"El último día del permiso en {device_name(cfg)} ya pasó. Elige otra fecha.")
         changed.append(cfg)
         if not door:
             if current:
@@ -498,11 +536,11 @@ def save_person_rules(db: Session, emp: Employee, rules: dict[int, str], new=Fal
             db.delete(current)
             db.flush()
         if rule != "department":
-            db.add(DeviceAccessPerson(device_id=cfg.id, employee_id=emp.id, allowed=rule == "allow"))
+            db.add(DeviceAccessPerson(device_id=cfg.id, employee_id=emp.id, allowed=rule == "allow", until=end))
         db.flush()
         if cfg.is_active is not False and not new and before == {emp.id} and not is_allowed(db, cfg, emp):
             raise DeviceError(f"Es el único empleado autorizado en {device_name(cfg)}. Autoriza antes a otro o pausa la terminal.")
-        changes.append(f"{device_name(cfg)}: {dict(allow='permiso individual', block='bloqueo', department='según su departamento')[rule]}")
+        changes.append(f"{device_name(cfg)}: {dict(allow='permiso individual', block='bloqueo', department='según su departamento y su cargo')[rule]}{f' hasta el {end:%d/%m/%Y}' if end else ''}")
     if any(not is_access(cfg) for cfg in changed):
         attendance = [d for d in all_devices(db) if not is_access(d)]
         usable = [d for d in attendance if d.is_active is not False] or attendance
@@ -512,10 +550,10 @@ def save_person_rules(db: Session, emp: Employee, rules: dict[int, str], new=Fal
     return changed, changes
 
 
-def set_person_rules(db: Session, emp: Employee, rules: dict[int, str]) -> list[str]:
+def set_person_rules(db: Session, emp: Employee, rules: dict[int, str], until: dict[int, date | None] = {}) -> list[str]:
     """Guarda las reglas de una persona y las lleva a los equipos que cambian. Devuelve lo que cambió."""
     try:
-        changed, changes = save_person_rules(db, emp, rules)
+        changed, changes = save_person_rules(db, emp, rules, until=until)
     except DeviceError:
         db.rollback()
         raise
@@ -556,7 +594,7 @@ def access_people(db: Session, cfg: DeviceConfig, rules: dict = None) -> list[di
     states = {r.employee_id: r for r in db.query(EmployeeDeviceSync).filter_by(device_id=cfg.id)}
     found = db.query(Employee).filter(Employee.id.in_(allowed_ids(db, cfg, rules))).order_by(Employee.first_name, Employee.last_name)
     return [dict(id=e.id, code=e.employee_code, name=e.full_name, department=e.department.name if e.department else None,
-                 reason="Permiso individual" if e.id in rules["allowed_ids"] else "Por su departamento",
+                 reason=_reason(e, rules), until=rules["until"].get(e.id) if e.id in rules["allowed_ids"] else None,
                  synced=bool(e.id in states and states[e.id].synced), error=states[e.id].last_error if e.id in states else None,
                  no_credential=not photo_file(e) and not e.card_number)
             for e in found]

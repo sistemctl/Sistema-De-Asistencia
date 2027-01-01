@@ -215,6 +215,7 @@ const DashboardPage = {
       }
     }
     add(a.corrections, `<strong>${a.corrections} ${a.corrections === 1 ? 'corrección' : 'correcciones'}</strong> por aprobar`, "Route.go('attendance/corrections')", 'Aprobar o rechazar');
+    add(a.no_entry, `<strong>${people(a.no_entry)}</strong> ${a.no_entry === 1 ? 'abrió' : 'abrieron'} una puerta sin marcación de entrada`, "Route.go('access/no_entry')", 'Revisar los accesos de ayer y de hoy');
     add(a.silent, `<strong>${people(a.silent)}</strong> sin marcaciones en ${a.silent_days} días`, "DashboardPage.showPeople('silent')", Auth.can('employees.edit') ? 'Revisar y desactivar a quienes se retiraron' : 'Verificar si continúan vinculados');
     body.innerHTML = rows.length ? rows.join('') : UI.empty('Todo al día', 'No hay nada pendiente por resolver.');
   },

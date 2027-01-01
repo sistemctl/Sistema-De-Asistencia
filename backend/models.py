@@ -303,6 +303,17 @@ class DeviceAccessDepartment(Base):
     __table_args__ = (UniqueConstraint("device_id", "department_id", name="uq_device_department"),)
 
 
+class DeviceAccessPosition(Base):
+    """Cargos que pueden entrar por una terminal de solo acceso, sean del área que sean."""
+    __tablename__ = "device_access_positions"
+
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("device_config.id", ondelete="CASCADE"), nullable=False, index=True)
+    position_id = Column(Integer, ForeignKey("positions.id", ondelete="CASCADE"), nullable=False)
+
+    __table_args__ = (UniqueConstraint("device_id", "position_id", name="uq_device_position"),)
+
+
 class DeviceAccessPerson(Base):
     """Excepciones por persona en una terminal de solo acceso. El bloqueo gana siempre."""
     __tablename__ = "device_access_people"
@@ -311,6 +322,7 @@ class DeviceAccessPerson(Base):
     device_id = Column(Integer, ForeignKey("device_config.id", ondelete="CASCADE"), nullable=False, index=True)
     employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
     allowed = Column(Boolean, nullable=False)
+    until = Column(Date, nullable=True)  # último día de un permiso; vacío: no termina
 
     __table_args__ = (UniqueConstraint("device_id", "employee_id", name="uq_device_access_person"),)
 

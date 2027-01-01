@@ -4,6 +4,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 import secrets
+from datetime import date
 from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
@@ -347,7 +348,7 @@ def get_employee(emp_id: int, db: Session = Depends(get_db), _=Depends(can_view)
 def create_employee(data: EmployeeCreate, db: Session = Depends(get_db), current_user=Depends(can_edit)):
     if db.query(Employee).filter(Employee.employee_code == data.employee_code).first():
         raise HTTPException(status_code=400, detail="El código de empleado ya existe")
-    fields = data.model_dump(exclude={"device_rules"})
+    fields = data.model_dump(exclude={"device_rules", "device_until"})
     _check(db, fields)
     if data.device_rules and not can(current_user, "devices.edit"):
         raise HTTPException(status_code=403, detail="No tienes permiso para asignar terminales")
@@ -359,7 +360,7 @@ def create_employee(data: EmployeeCreate, db: Session = Depends(get_db), current
     db.flush()
     try:
         # Antes de enviarlo: así nunca llega a un equipo donde no debe estar
-        changes = devices.save_person_rules(db, emp, data.device_rules, new=True)[1]
+        changes = devices.save_person_rules(db, emp, data.device_rules, new=True, until=data.device_until)[1]
     except devices.DeviceError as e:
         db.rollback()
         raise HTTPException(status_code=409, detail=str(e))
@@ -551,6 +552,7 @@ def delete_employee(emp_id: int, db: Session = Depends(get_db), current_user=Dep
 
 class PersonDevices(BaseModel):
     rules: Dict[int, Literal["department", "allow", "block"]]
+    until: Dict[int, Optional[date]] = {}  # último día del permiso en una puerta; vacío: no termina
 
 
 @router.get("/{emp_id}/devices")
@@ -575,7 +577,7 @@ def set_person_devices(emp_id: int, data: PersonDevices, db: Session = Depends(g
     """Dónde marca y por qué puertas entra. En una puerta es la misma excepción que se ve en «Quién entra»."""
     emp = _find(db, emp_id)
     try:
-        changes = devices.set_person_rules(db, emp, data.rules)
+        changes = devices.set_person_rules(db, emp, data.rules, data.until)
     except devices.DeviceError as e:
         raise HTTPException(status_code=409, detail=str(e))
     if changes:

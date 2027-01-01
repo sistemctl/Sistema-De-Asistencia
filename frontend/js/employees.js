@@ -440,7 +440,7 @@ const EmployeesPage = {
         ${!emp.is_active ? '' : devices.length > 1 ? `<div class="sheet-devices">${devices.map(d => `<span class="badge badge-${!d.allowed && d.present && !d.blocked ? 'red' : d.allowed && d.synced ? 'green' : 'gray'}" ${d.error ? `title="${UI.esc(d.error)}"` : ''}>${UI.esc(d.name)}: ${d.allowed ? (d.synced ? 'puede marcar' : 'sincronización pendiente') : d.present && !d.blocked ? 'bloqueo pendiente' : 'no marca aquí'}</span>`).join('')}</div>` : ''}
         ${item?.is_active === false && item.pending_devices?.length ? `<div class="notice">Está inactivo, pero aún puede usar ${UI.esc(item.pending_devices.join(', '))}. Se bloqueará al recuperar la conexión.</div>` : ''}
         ${shown.length ? `<h4 class="sheet-title">Puertas</h4><div class="sheet-devices">${shown.map(d => d.allowed
-          ? `<span class="badge badge-${d.synced ? 'green' : 'gray'}">${UI.esc(d.name)}: ${UI.esc(d.reason.toLowerCase())}${d.synced ? '' : ', sincronización pendiente'}</span>`
+          ? `<span class="badge badge-${d.synced ? 'green' : 'gray'}">${UI.esc(d.name)}: ${UI.esc(d.reason.toLowerCase())}${d.until ? ` hasta el ${UI.shortDate(d.until)}` : ''}${d.synced ? '' : ', sincronización pendiente'}</span>`
           : `<span class="badge badge-red">${UI.esc(d.name)}: ${emp.is_active ? 'sin permiso, retiro pendiente' : 'bloqueo pendiente'}</span>`).join('')}</div>` : ''}
         ${stats ? `<h4 class="sheet-title">${emp.is_active ? `Últimos ${stats.total_days} días` : 'Últimos 30 días, hasta su retiro'}</h4>
         <div class="stat-grid compact">
@@ -523,7 +523,7 @@ const EmployeesPage = {
       <section class="form-section">
         <h4>Trabajo</h4>
         <div class="form-row">
-          <div class="field"><label for="fPositionId">Cargo</label><select id="fPositionId"><option value="">Sin cargo</option>${UI.options(this.positions, emp?.position_id)}</select></div>
+          <div class="field"><label for="fPositionId">Cargo</label><select id="fPositionId" onchange="EmployeesPage.paintDevices()"><option value="">Sin cargo</option>${UI.options(this.positions, emp?.position_id)}</select></div>
           <div class="field"><label for="fDept">Departamento</label><select id="fDept" onchange="EmployeesPage.paintDevices()"><option value="">Sin departamento</option>${UI.options(this.depts, emp?.department_id)}</select></div>
         </div>
         <div class="form-row">
@@ -575,7 +575,8 @@ const EmployeesPage = {
       <h5>Puertas</h5>
       ${doors.length ? `<p class="field-hint">Solo controlan el acceso: no se incluyen en la asistencia.</p>
         ${doors.map(d => row(d, `<select id="fDevice${d.id}" class="form-control" aria-label="Acceso a ${UI.esc(d.name)}" onchange="EmployeesPage.paintDevices()" ${can ? '' : 'disabled'}>
-          ${UI.options([{ id: 'department', name: 'Según su departamento' }, { id: 'allow', name: 'Permitir' }, { id: 'block', name: 'Bloquear' }], d.rule)}</select>`)).join('')}`
+          ${UI.options([{ id: 'department', name: 'Según departamento y cargo' }, { id: 'allow', name: 'Permitir' }, { id: 'block', name: 'Bloquear' }], d.rule)}</select>
+          <label class="door-until" id="fDoorUntil${d.id}" hidden>Último día <input type="date" id="fUntil${d.id}" min="${UI.isoDate()}" value="${d.until || ''}" onchange="EmployeesPage.paintDevices()" ${can ? '' : 'disabled'}></label>`)).join('')}`
         : none('Aún no hay puertas registradas.', 'Se agregan en Terminales biométricas, como terminal de solo acceso.')}
     </section>`;
   },
@@ -592,20 +593,24 @@ const EmployeesPage = {
     return input.type === 'checkbox' ? (input.checked ? 'allow' : 'block') : input.value;
   },
 
+  /* Último día del permiso en una puerta. Vacío: no termina */
+  chosenUntil(d) { return d.purpose === 'access' && this.chosenRule(d) === 'allow' ? document.getElementById(`fUntil${d.id}`).value || null : null; },
+
   /* Explica qué pasa en cada equipo con lo elegido en el formulario, y muestra la fecha de retiro si está inactivo */
   paintDevices() {
     const active = document.getElementById('fIsActive')?.value !== 'false';
     const lastDay = document.getElementById('fLastDayField');
     if (lastDay) lastDay.hidden = active;
+    for (const d of this.devices) if (d.purpose === 'access') document.getElementById(`fDoorUntil${d.id}`).hidden = this.chosenRule(d) !== 'allow';
     for (const d of this.devices) document.getElementById(`fDeviceState${d.id}`).textContent = d.purpose === 'access' ? this.doorState(d, active) : this.readerState(d, active);
   },
 
   doorState(d, active) {
     if (!active) return 'Sin acceso: está inactivo.';
-    const rule = this.chosenRule(d), byDepartment = d.department_ids.includes(Number(document.getElementById('fDept').value));
-    const enters = rule === 'allow' || (rule === 'department' && byDepartment);
-    const text = rule === 'allow' ? 'Con acceso: permiso individual.' : rule === 'block' ? 'Sin acceso: bloqueo individual.'
-      : byDepartment ? 'Con acceso: por su departamento.' : 'Sin acceso: su departamento no está autorizado.';
+    const rule = this.chosenRule(d), byDepartment = d.department_ids.includes(Number(document.getElementById('fDept').value)), byPosition = d.position_ids.includes(Number(document.getElementById('fPositionId').value));
+    const enters = rule === 'allow' || (rule === 'department' && (byDepartment || byPosition)), until = this.chosenUntil(d);
+    const text = rule === 'allow' ? `Con acceso: permiso individual${until ? ` hasta el ${UI.shortDate(until)}` : ', sin fecha de fin'}.` : rule === 'block' ? 'Sin acceso: bloqueo individual.'
+      : byDepartment ? 'Con acceso: por su departamento.' : byPosition ? 'Con acceso: por su cargo.' : 'Sin acceso: no lo autorizan su departamento ni su cargo.';
     if (enters !== d.allowed || !this.editing) return text;
     return text + (d.is_active === false ? ' La terminal está en pausa.' : enters && !d.synced ? ' Sincronización pendiente.' : !enters && d.present && !d.blocked ? ' Conserva el acceso: retiro pendiente en la terminal.' : '');
   },
@@ -680,11 +685,14 @@ const EmployeesPage = {
       : body.inactive_since === null && (this.editing.is_active || this.editing.inactive_since) ? ['fInactiveSince', 'Elige su último día de trabajo']
       : body.inactive_since > today ? ['fInactiveSince', 'No puede ser un día futuro']
       : this.chosenReaders()?.length === 0 ? ['fReaders', 'Selecciona al menos una terminal de asistencia activa. De lo contrario, no podrá marcar.'] : [];
+    const ended = problem ? null : this.devices.find(d => this.chosenUntil(d) && this.chosenUntil(d) < today);
+    if (ended) return this.showProblem(`fUntil${ended.id}`, 'El último día no puede ser un día pasado');
     this.showProblem(field, problem);
     if (problem) return;
 
-    const rules = Auth.can('devices.edit') ? Object.fromEntries(this.devices.filter(d => this.chosenRule(d) !== d.rule).map(d => [d.id, this.chosenRule(d)])) : {};
-    if (!id && Object.keys(rules).length) body.device_rules = rules;
+    const rules = Auth.can('devices.edit') ? Object.fromEntries(this.devices.filter(d => this.chosenRule(d) !== d.rule || this.chosenUntil(d) !== (d.until || null)).map(d => [d.id, this.chosenRule(d)])) : {};
+    const until = Object.fromEntries(this.devices.filter(d => rules[d.id] === 'allow' && d.purpose === 'access').map(d => [d.id, this.chosenUntil(d)]));
+    if (!id && Object.keys(rules).length) Object.assign(body, { device_rules: rules, device_until: Object.fromEntries(Object.entries(until).filter(([, day]) => day)) });
     // Solo lo que cambió: enviar el horario borra los turnos futuros, y enviar el carné
     // desactivado borra la tarjeta, aunque nadie los haya tocado
     if (id) body = Object.fromEntries(Object.entries(body).filter(([k, v]) => v !== (this.editing[k] || (typeof v === 'boolean' ? false : null))));
@@ -696,7 +704,7 @@ const EmployeesPage = {
       let photoError = '', deviceError = '', current = saved;
       if (id && Object.keys(rules).length) {
         try {
-          await API.put(`/api/employees/${saved.id}/devices`, { rules });
+          await API.put(`/api/employees/${saved.id}/devices`, { rules, until });
           current = await API.get(`/api/employees/${saved.id}`) || saved;
         } catch (e) {
           deviceError = e.message;
