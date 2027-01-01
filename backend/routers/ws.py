@@ -4,7 +4,7 @@ from starlette.concurrency import run_in_threadpool
 import json
 import logging
 
-from backend.auth import sees_people
+from backend.auth import can
 from backend.services.web_security import user_from_cookie
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,7 @@ async def websocket_endpoint(websocket: WebSocket):
         await websocket.close(code=1008)
         return
     await websocket.accept()
-    if sees_people(user):
+    if can(user, "attendance.view"):
         await manager.connect(websocket)
     try:
         while True:

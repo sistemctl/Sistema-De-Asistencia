@@ -25,7 +25,7 @@ db.add_all([
     M.Schedule(id=3, name="Noche fija", shift_type="continuous", work_start_time="18:00", work_end_time="06:00", work_days=every),
     M.Department(id=1, name="Urgencias"), M.Holiday(date=date(2026, 9, 9), name="Festivo", is_active=True, is_custom=True),
     M.User(id=1, username="jefe", full_name="Quien Confirma", role="admin", hashed_password="x", is_active=True),
-    M.User(id=2, username="lector", full_name="Solo Mira", role="viewer", hashed_password="x", is_active=True, perm_export_reports=True),
+    M.User(id=2, username="lector", full_name="Solo Mira", role="viewer", hashed_password="x", is_active=True, permissions=["reports.view", "payroll.view", "doors.view"]),
     M.User(id=3, username="nadie", full_name="Sin Permisos", role="viewer", hashed_password="x", is_active=True)])
 db.commit()
 user = [1]

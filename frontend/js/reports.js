@@ -66,13 +66,13 @@ const ReportsPage = {
 
   async render() {
     const hash = window.location.hash;
-    const isRecords = hash.includes('/records') || hash.includes('-records'), isPayroll = hash.includes('/payroll') && Auth.canExportReports();
+    const isRecords = hash.includes('/records') || hash.includes('-records'), isPayroll = hash.includes('/payroll');
 
     document.getElementById('pageContent').innerHTML = `
       <div class="tabs-container">
-        <a id="repTabBtnAnalytics" data-tab="analytics" class="tab-btn" href="#reports">Resumen</a>
-        <a id="repTabBtnRecords" data-tab="records" class="tab-btn" href="#reports/records">Registros y exportación</a>
-        ${Auth.canExportReports() ? '<a id="repTabBtnPayroll" data-tab="payroll" class="tab-btn" href="#reports/payroll">Nómina</a>' : ''}
+        ${Auth.can('reports.view') ? `<a id="repTabBtnAnalytics" data-tab="analytics" class="tab-btn" href="#reports">Resumen</a>
+        <a id="repTabBtnRecords" data-tab="records" class="tab-btn" href="#reports/records">Registros y exportación</a>` : ''}
+        ${Auth.can('payroll.view') ? '<a id="repTabBtnPayroll" data-tab="payroll" class="tab-btn" href="#reports/payroll">Nómina</a>' : ''}
       </div>
 
       <!-- ── ANALÍTICAS ── -->
@@ -456,9 +456,11 @@ const ReportsPage = {
     ReportsExport.closeExportMenu();
   },
 
-  openTab(tab) { this.switchReportTab(tab === 'records' || (tab === 'payroll' && Auth.canExportReports()) ? tab : 'analytics'); },
+  openTab(tab) { this.switchReportTab(['records', 'payroll'].includes(tab) ? tab : 'analytics'); },
 
   switchReportTab(tabName) {
+    if (tabName === 'payroll' && !Auth.can('payroll.view')) tabName = 'analytics';
+    if (tabName !== 'payroll' && !Auth.can('reports.view')) tabName = 'payroll';
     for (const name of ['analytics', 'records', 'payroll']) {
       const id = name[0].toUpperCase() + name.slice(1), content = document.getElementById(`repTabContent${id}`);
       document.getElementById(`repTabBtn${id}`)?.classList.toggle('active', name === tabName);

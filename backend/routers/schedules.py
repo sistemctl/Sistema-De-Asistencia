@@ -4,9 +4,9 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from backend.auth import check_permission, check_permission_or
-require_manage_schedules = check_permission("perm_manage_schedules")
-require_view_schedules = check_permission_or("perm_manage_schedules", "perm_view_employees")
+from backend.auth import require
+require_manage_schedules = require("schedules.edit")
+require_view_schedules = require("employees.view")  # son el catálogo, no los turnos de nadie
 
 from backend.database import get_db
 from backend.models import Schedule, Employee, ReferenceShift

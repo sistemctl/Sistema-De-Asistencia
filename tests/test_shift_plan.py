@@ -24,7 +24,7 @@ db.add_all([
     M.Schedule(id=5, name="Diurno", shift_type="split", work_start_time="07:30", lunch_start_time="12:00", lunch_end_time="14:00", work_end_time="18:00", work_days="1,2,3,4,5"),
     M.Holiday(date=date(2027, 1, 11), name="Reyes", is_active=True, is_custom=True),
     M.User(id=1, username="jefe", full_name="Jefe", role="admin", hashed_password="x", is_active=True),
-    M.User(id=2, username="mira", full_name="Mira", role="viewer", hashed_password="x", is_active=True, perm_view_employees=True),
+    M.User(id=2, username="mira", full_name="Mira", role="viewer", hashed_password="x", is_active=True, permissions=["schedules.view"]),
     M.User(id=3, username="nadie", full_name="Nadie", role="viewer", hashed_password="x", is_active=True)])
 db.flush()
 for id, code, name, dept, sched, active in ((1, "00101", "Ana", 1, 1, True), (2, "102", "Beto", 1, 1, True), (3, "103", "=1+1", None, 5, True), (4, "104", "Dani", 2, 1, True), (5, "105", "Eva", 1, 1, False)):

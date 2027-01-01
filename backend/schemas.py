@@ -6,6 +6,7 @@ from datetime import datetime, date
 from typing import Annotated, List, Literal, Optional
 from pydantic import BaseModel, BeforeValidator, EmailStr, Field, StringConstraints, field_serializer, field_validator, model_validator
 
+from backend.permissions import NAMES, ROLES
 from backend.services.assets import photo_ref
 
 
@@ -20,7 +21,8 @@ class Token(BaseModel):
     token_type: str = "bearer"
     user: "UserOut"
 
-Role = Literal["admin", "hr_admin", "viewer"]
+Role = Literal[tuple(ROLES)]
+Permissions = List[Literal[tuple(NAMES)]]
 
 
 class UserOut(BaseModel):
@@ -31,14 +33,8 @@ class UserOut(BaseModel):
     is_active: bool
     force_password_change: bool = False
     last_login: Optional[datetime] = None
-    perm_manage_device: bool = False
-    perm_manage_settings: bool = False
-    perm_manage_employees: bool = False
-    perm_manage_schedules: bool = False
-    perm_export_reports: bool = False
-    perm_manage_attendance: bool = False
-    perm_sync_device: bool = False
-    perm_view_employees: bool = False
+    role_name: str
+    permissions: List[str]
 
     class Config:
         from_attributes = True
@@ -49,14 +45,7 @@ class UserCreate(BaseModel):
     full_name: str
     role: Role = "viewer"
     force_password_change: bool = False
-    perm_manage_device: bool = False
-    perm_manage_settings: bool = False
-    perm_manage_employees: bool = False
-    perm_manage_schedules: bool = False
-    perm_export_reports: bool = False
-    perm_manage_attendance: bool = False
-    perm_sync_device: bool = False
-    perm_view_employees: bool = False
+    permissions: Optional[Permissions] = None  # sin ellos, los de su rol
 
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
@@ -64,14 +53,7 @@ class UserUpdate(BaseModel):
     role: Optional[Role] = None
     is_active: Optional[bool] = None
     force_password_change: Optional[bool] = None
-    perm_manage_device: Optional[bool] = None
-    perm_manage_settings: Optional[bool] = None
-    perm_manage_employees: Optional[bool] = None
-    perm_manage_schedules: Optional[bool] = None
-    perm_export_reports: Optional[bool] = None
-    perm_manage_attendance: Optional[bool] = None
-    perm_sync_device: Optional[bool] = None
-    perm_view_employees: Optional[bool] = None
+    permissions: Optional[Permissions] = None
 
 
 

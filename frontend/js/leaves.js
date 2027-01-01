@@ -40,7 +40,7 @@ const LeavesPage = {
   async render() {
     const container = document.getElementById('pageContent');
     if (!container) return;
-    const canEdit = Auth.canManageEmployees();
+    const canEdit = Auth.can('leaves.edit');
     this.page = 1;
 
     container.innerHTML = `
@@ -101,7 +101,7 @@ const LeavesPage = {
       if (!tbody) return;
 
       const found = search ? this.leaves.filter(l => l.employee && UI.matches(l.employee, search)) : this.leaves;
-      const canEdit = Auth.canManageEmployees();
+      const canEdit = Auth.can('leaves.edit');
       const pages = Math.ceil(found.length / this.limit) || 1;
       this.page = Math.min(this.page, pages);
       document.getElementById('leavesPagination').innerHTML = found.length

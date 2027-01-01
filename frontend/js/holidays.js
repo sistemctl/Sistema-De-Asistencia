@@ -7,7 +7,7 @@ const HolidaysPage = {
   async render() {
     const container = document.getElementById('tabContent');
     if (!container) return;
-    const canEdit = Auth.canManageSettings();
+    const canEdit = Auth.can('rules.edit');
 
     container.innerHTML = `
       <div class="list-head">
@@ -44,7 +44,7 @@ const HolidaysPage = {
       this.holidays = await API.get(`/api/holidays?year=${this.currentYear}`) || [];
       const tbody = document.getElementById('holidaysTable');
       if (!tbody) return;
-      const canEdit = Auth.canManageSettings();
+      const canEdit = Auth.can('rules.edit');
       if (!this.holidays.length) {
         tbody.innerHTML = `<tr><td colspan="5">${UI.empty('No hay festivos en este año')}</td></tr>`;
         return;

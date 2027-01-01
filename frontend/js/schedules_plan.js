@@ -8,7 +8,7 @@ const ShiftPlanPage = {
   async render(container) {
     const now = new Date(), chevron = d => UI.icon(`<polyline points="${d}"/>`);
     this.month ??= new Date(now.getFullYear(), now.getMonth(), 1);
-    this.canEdit = Auth.canManageSchedules();
+    this.canEdit = Auth.can('schedules.edit');
     container.innerHTML = `
       <div class="week-bar cal-bar plan-bar">
         <div class="week-nav">

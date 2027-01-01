@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
 from datetime import date
@@ -6,14 +6,14 @@ from datetime import date
 from backend.database import get_db
 from backend.models import User, AuditLog
 from backend.schemas import AuditLogOut
-from backend.routers.auth import get_current_user
+from backend.auth import require_admin
 
 router = APIRouter(prefix="/api/audit", tags=["audit"])
 
 @router.get("", response_model=dict)
 def get_audit_logs(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
     action: Optional[str] = None,
     entity: Optional[str] = None,
     user_id: Optional[int] = None,
@@ -24,11 +24,8 @@ def get_audit_logs(
 ):
     """
     Obtiene el historial de auditoría con soporte de paginación y filtros.
-    Solo accesible para Super Administradores.
+    Solo para administradores.
     """
-    if current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="Privilegios insuficientes.")
-
     # Usamos joinedload para traer el usuario en la misma consulta y evitar DetachedInstanceError
     query = db.query(AuditLog).options(joinedload(AuditLog.user))
 
@@ -62,7 +59,7 @@ def get_audit_logs(
 @router.get("/export")
 def export_audit_logs(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
     action: Optional[str] = None,
     entity: Optional[str] = None,
     user_id: Optional[int] = None,
@@ -71,11 +68,8 @@ def export_audit_logs(
 ):
     """
     Exporta el historial de auditoría filtrado a formato CSV.
-    Solo accesible para Super Administradores.
+    Solo para administradores.
     """
-    if current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="Privilegios insuficientes.")
-
     query = db.query(AuditLog).options(joinedload(AuditLog.user))
 
     if action:

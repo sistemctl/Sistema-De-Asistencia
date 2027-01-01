@@ -10,6 +10,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from backend.database import Base
+from backend.permissions import NAMES, complete, role_name
 
 
 class User(Base):
@@ -20,23 +21,25 @@ class User(Base):
     username = Column(String(50), unique=True, nullable=False, index=True)
     hashed_password = Column(String(255), nullable=False)
     full_name = Column(String(150), nullable=False)
-    role = Column(String(20), default="viewer")          # admin | viewer
+    role = Column(String(20), default="viewer")          # los de ROLES, en backend/permissions.py
     is_active = Column(Boolean, default=True)
     force_password_change = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.now)
     last_login = Column(DateTime, nullable=True)
 
-    # Granular Permissions
-    perm_manage_users = Column(Boolean, default=False)
-    perm_manage_device = Column(Boolean, default=False)
-    perm_manage_settings = Column(Boolean, default=False)
-    perm_manage_employees = Column(Boolean, default=False)
-    perm_manage_schedules = Column(Boolean, default=False)
-    perm_export_reports = Column(Boolean, default=False)
-    perm_manage_attendance = Column(Boolean, default=False)
-    perm_sync_device = Column(Boolean, default=False)
-    perm_view_employees = Column(Boolean, default=False)
+    permissions_text = Column("permissions", Text, default="")  # los de backend/permissions.py, separados por comas
 
+    @property
+    def permissions(self) -> list:
+        return complete(NAMES if self.role == "admin" else (self.permissions_text or "").split(","))
+
+    @property
+    def role_name(self) -> str:
+        return role_name(self.role)
+
+    @permissions.setter
+    def permissions(self, keys):
+        self.permissions_text = ",".join(complete(keys))
 
 
 class Department(Base):

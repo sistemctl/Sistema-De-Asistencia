@@ -48,6 +48,15 @@ def fresh():
     return _reader
 
 
+def api_routes(items=None, prefix=""):
+    """Todas las rutas del sistema, con su dirección. FastAPI guarda las de cada módulo dentro de otro objeto: «app.routes» solo muestra unas pocas."""
+    for r in app.routes if items is None else items:
+        if hasattr(r, "original_router"):
+            yield from api_routes(r.original_router.routes, prefix + r.include_context.prefix)
+        elif getattr(r, "methods", None):
+            yield prefix + r.path, r
+
+
 def ok(name, condition, detail=""):
     global failures
     failures += not condition

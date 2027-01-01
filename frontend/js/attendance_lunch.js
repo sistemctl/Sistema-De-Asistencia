@@ -82,7 +82,7 @@ const LunchPage = {
 
   dayRow(r, i) {
     const time = iso => iso ? `<span class="cell-time">${iso.slice(11, 16)}</span>` : '<span class="cell-muted">—</span>';
-    const canEdit = Auth.canManageAttendance() && ['missing', 'waiting', 'unclear'].includes(r.state);
+    const canEdit = Auth.can('attendance.edit') && ['missing', 'waiting', 'unclear'].includes(r.state);
     return `<tr>
       <td>${this.person(r)}</td>
       <td class="cell-date">${UI.shortDate(r.date)}</td>

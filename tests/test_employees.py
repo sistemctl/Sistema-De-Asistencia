@@ -436,7 +436,7 @@ def biometricos():
     ok("sin equipos inexistentes ni reglas raras", refused(api.put(f"{EMP}/{a}/devices", json=dict(rules={"999": "block"}))) and refused(rule(a, one="quizas")))
 
     # Quien no administra equipos
-    app.dependency_overrides[get_current_user] = lambda: M.User(id=ADMIN, role="hr_admin", is_active=True, perm_manage_employees=True, perm_view_employees=True)
+    app.dependency_overrides[get_current_user] = lambda: M.User(id=ADMIN, role="hr_admin", is_active=True, permissions=["employees.edit", "leaves.edit", "schedules.view"])
     ok("sin permiso de Dispositivo los ve pero no los cambia", isinstance(shown(a), dict) and api.get(f"{EMP}/device-options").status_code == 200 and rule(a, two="allow").status_code == 403 and enter(900) == (True, False))
     ok("tampoco los elige al crear, pero sí puede crear", new(906, device_rules={str(TWO): "block"}).status_code == 403 and not db.query(M.Employee).filter_by(employee_code="906").first() and new(907).status_code == 201)
 
@@ -815,13 +815,13 @@ def permisos():
     settle(DOOR)
     free = new(801).json()["id"]
     roles = dict(
-        rrhh=M.User(id=8, role="hr_admin", is_active=True, perm_manage_employees=True, perm_manage_schedules=True, perm_view_employees=True, perm_export_reports=True, perm_manage_attendance=True),
-        auditor=M.User(id=9, role="viewer", is_active=True, perm_view_employees=True, perm_export_reports=True),
-        solo_horarios=M.User(id=10, role="viewer", is_active=True, perm_manage_schedules=True),
+        rrhh=M.User(id=8, role="hr_admin", is_active=True, permissions=["employees.edit", "leaves.edit", "schedules.edit", "schedules.view", "reports.view", "payroll.view", "doors.view", "attendance.edit"]),
+        auditor=M.User(id=9, role="viewer", is_active=True, permissions=["schedules.view", "reports.view", "payroll.view", "doors.view"]),
+        solo_horarios=M.User(id=10, role="viewer", is_active=True, permissions=["schedules.edit"]),
         nadie=M.User(id=11, role="viewer", is_active=True),
     )
     shift = dict(name="P", shift_type="continuous", work_start_time="07:00", work_end_time="17:00", work_days="1")
-    can = dict(rrhh={"ver", "crear", "editar", "borrar", "horario", "turno"}, auditor={"ver"}, solo_horarios={"horario", "turno"}, nadie=set())
+    can = dict(rrhh={"ver", "crear", "editar", "borrar", "horario", "turno"}, auditor={"ver"}, solo_horarios={"ver", "horario", "turno"}, nadie=set())
     for name, user in roles.items():
         app.dependency_overrides[get_current_user] = lambda user=user: user
         tries = dict(

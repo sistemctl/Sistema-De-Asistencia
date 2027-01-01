@@ -9,6 +9,7 @@ from backend.auth import authenticate_user, session_token, get_current_user, get
 from backend.config import ACCESS_TOKEN_EXPIRE_HOURS
 from backend.database import get_db
 from backend.models import User
+from backend.permissions import GROUPS, ROLES, names
 from backend.schemas import LoginRequest, Token, UserCreate, UserOut, UserUpdate
 
 from backend.services.audit import log_action
@@ -64,30 +65,31 @@ def _check_password(password: str):
         raise HTTPException(status_code=400, detail="La contraseña debe tener al menos 8 caracteres, con mayúsculas, minúsculas, números y símbolos")
 
 
-# Como se llaman en la pantalla de Usuarios
-ROLES = {"admin": "Súper administrador", "hr_admin": "Gestor de RR. HH.", "viewer": "Auditor"}
-PERMISSIONS = {
-    "perm_view_employees": "Ver empleados", "perm_export_reports": "Exportar reportes", "perm_manage_employees": "Gestionar empleados",
-    "perm_manage_schedules": "Gestionar horarios", "perm_manage_attendance": "Gestionar asistencia", "perm_sync_device": "Sincronizar las terminales",
-    "perm_manage_settings": "Cambiar reglas de asistencia", "perm_manage_device": "Configurar las terminales",
-}
+def _check_role(role: str):
+    if ROLES[role].get("unavailable"):
+        raise HTTPException(status_code=400, detail=f"El rol {ROLES[role]['name']} aún no está disponible. {ROLES[role]['unavailable']}")
 
 
-def _permissions(user) -> str:
-    return "todos los permisos" if user.role == "admin" else ", ".join(name for field, name in PERMISSIONS.items() if getattr(user, field)) or "ningún permiso"
+@router.get("/roles")
+def list_roles(_: User = Depends(require_admin)):
+    """Los roles y los permisos, como los muestra la pantalla de Usuarios."""
+    return {"roles": [dict(role, id=id) for id, role in ROLES.items()],
+            "groups": [dict(name=group, permissions=[dict(id=id, name=name, needs=needs) for id, (name, needs) in items.items()]) for group, items in GROUPS.items()]}
 
 
 @router.post("/users", response_model=UserOut, status_code=201)
 def create_user(data: UserCreate, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
     _check_password(data.password)
+    _check_role(data.role)
     if db.query(User).filter(User.username == data.username).first():
         raise HTTPException(status_code=400, detail="El usuario ya existe")
     user = User(username=data.username, hashed_password=get_password_hash(data.password), full_name=data.full_name, role=data.role,
-                force_password_change=data.force_password_change, **{field: getattr(data, field) for field in PERMISSIONS})
+                force_password_change=data.force_password_change, permissions=ROLES[data.role]["permissions"] if data.permissions is None else data.permissions)
     db.add(user)
     db.commit()
     db.refresh(user)
-    log_action(db, current_user.id, "CREATE", "User", str(user.id), f"Cuenta creada: {user.full_name} ({user.username}), {ROLES[user.role]}, con {_permissions(user)}")
+    granted = "todos los permisos" if user.role == "admin" else names(user.permissions) or "ningún permiso"
+    log_action(db, current_user.id, "CREATE", "User", str(user.id), f"Cuenta creada: {user.full_name} ({user.username}), {user.role_name}, con {granted}")
     return user
 
 
@@ -95,13 +97,12 @@ def create_user(data: UserCreate, db: Session = Depends(get_db), current_user: U
 def update_user(user_id: int, data: UserUpdate, request: Request, response: Response, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Un administrador cambia cualquier cuenta. Los demás, solo su nombre y su contraseña."""
     own, is_admin = user_id == current_user.id, current_user.role == "admin"
-    access = {field: value for field in ("role", "is_active", *PERMISSIONS) if (value := getattr(data, field)) is not None}
-    if not is_admin and (not own or access):
+    if not is_admin and (not own or any(value is not None for value in (data.role, data.is_active, data.permissions))):
         raise HTTPException(status_code=403, detail="Solo un administrador puede hacer esto")
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
-    if own and (access.get("role", "admin") != "admin" or access.get("is_active") is False):
+    if own and (data.role not in (None, "admin") and is_admin or data.is_active is False):
         # Quien hace el cambio es un administrador activo: así siempre queda al menos uno
         raise HTTPException(status_code=400, detail="No puedes quitarte el rol de administrador ni suspender tu propia cuenta. Pídeselo a otro administrador.")
     if data.password is not None:
@@ -111,16 +112,23 @@ def update_user(user_id: int, data: UserUpdate, request: Request, response: Resp
     if data.full_name is not None and data.full_name != user.full_name:
         changes.append(f"nombre de «{user.full_name}» a «{data.full_name}»")
         user.full_name = data.full_name
-    if "role" in access and access["role"] != user.role:
-        changes.append(f"rol de «{ROLES.get(user.role, user.role)}» a «{ROLES[access['role']]}»")
-    for text, value in (("se le dio", True), ("se le quitó", False)):
-        names = [name for field, name in PERMISSIONS.items() if access.get(field) is value and bool(getattr(user, field)) != value]
-        if names:
-            changes.append(f"{text}: {', '.join(names)}")
-    if "is_active" in access and access["is_active"] != user.is_active:
-        changes.append("cuenta activada" if access["is_active"] else "cuenta suspendida")
-    for field, value in access.items():
-        setattr(user, field, value)
+    before, granted = set(user.permissions), data.permissions
+    if data.role is not None and data.role != user.role:
+        _check_role(data.role)
+        changes.append(f"rol de «{user.role_name}» a «{ROLES[data.role]['name']}»")
+        user.role = data.role
+        if granted is None:
+            granted = ROLES[data.role]["permissions"]
+    if granted is not None:
+        user.permissions = granted
+    after = set(user.permissions)
+    if after - before:
+        changes.append(f"se le dio: {names(after - before)}")
+    if before - after:
+        changes.append(f"se le quitó: {names(before - after)}")
+    if data.is_active is not None and data.is_active != user.is_active:
+        changes.append("cuenta activada" if data.is_active else "cuenta suspendida")
+        user.is_active = data.is_active
     if data.password is not None:
         user.hashed_password = get_password_hash(data.password)
         changes.append("contraseña cambiada")
@@ -144,7 +152,7 @@ def delete_user(user_id: int, db: Session = Depends(get_db), current_user: User 
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
-    text = f"Cuenta eliminada: {user.full_name} ({user.username}), {ROLES.get(user.role, user.role)}"
+    text = f"Cuenta eliminada: {user.full_name} ({user.username}), {user.role_name}"
     db.delete(user)
     db.commit()
     log_action(db, current_user.id, "DELETE", "User", str(user_id), text)

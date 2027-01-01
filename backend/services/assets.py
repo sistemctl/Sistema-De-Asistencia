@@ -183,8 +183,8 @@ def _may_open(folder: str, connection: HTTPConnection) -> bool:
     if not user:
         return False
     if folder.split(os.sep)[0] == "justifications":  # incapacidades y permisos: solo quien maneja la asistencia
-        return user.role == "admin" or bool(user.perm_manage_attendance or user.perm_export_reports)
-    return True
+        return "attendance.view" in user.permissions
+    return "employees.view" in user.permissions
 
 
 class Uploads(StaticFiles):

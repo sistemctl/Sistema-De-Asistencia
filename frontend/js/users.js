@@ -3,28 +3,21 @@
 const UsersPage = {
   users: [],
 
-  roles: {
-    viewer: ['Auditor', 'Solo consulta y exporta reportes'],
-    hr_admin: ['Gestor de RR. HH.', 'Gestiona empleados, horarios y asistencia'],
-    admin: ['Súper administrador', 'Tiene acceso a todo, sin excepciones'],
+  roles: [], groups: [], // los define el servidor, en backend/permissions.py
+
+  role(id) { return this.roles.find(r => r.id === id); },
+
+  async loadRoles() {
+    if (!this.roles.length) Object.assign(this, await API.get('/api/auth/roles'));
   },
 
-  /* [campo del API, id del control, nombre, roles que lo traen marcado al elegirlos] */
-  permissions: [
-    ['perm_view_employees', 'pViewEmployees', 'Ver empleados', ['viewer', 'hr_admin', 'admin']],
-    ['perm_export_reports', 'pExportReports', 'Exportar reportes', ['viewer', 'hr_admin', 'admin']],
-    ['perm_manage_employees', 'pManageEmployees', 'Gestionar empleados', ['hr_admin', 'admin']],
-    ['perm_manage_schedules', 'pManageSchedules', 'Gestionar horarios', ['hr_admin', 'admin']],
-    ['perm_manage_attendance', 'pManageAttendance', 'Gestionar asistencia', ['hr_admin', 'admin']],
-    ['perm_sync_device', 'pSyncDevice', 'Sincronizar las terminales', ['hr_admin', 'admin']],
-    ['perm_manage_settings', 'pManageSettings', 'Cambiar reglas de asistencia', ['admin']],
-    ['perm_manage_device', 'pManageDevice', 'Configurar las terminales', ['admin']],
-  ],
+  /* Si sus permisos no son los que trae su rol */
+  adjusted(u) { return u.role !== 'admin' && String(u.permissions) !== String(this.role(u.role)?.permissions); },
 
   async renderList(container) {
     container.innerHTML = `
       <div class="list-head">
-        <p>Cuentas con acceso al sistema. Solo un súper administrador puede crearlas y dar permisos, y cada cambio queda en la auditoría.</p>
+        <p>Cuentas con acceso al sistema. Solo un administrador puede crearlas y dar permisos, y cada cambio queda en la auditoría.</p>
         <button class="btn btn-primary" id="btnNewUser" data-main>${Icons.plus()} Nuevo usuario</button>
       </div>
       <div class="table-card"><div class="table-wrap">
@@ -47,30 +40,37 @@ const UsersPage = {
     return `${UI.shortDate(u.last_login.slice(0, 10))}${idle ? '<div class="cell-note warning">Más de 90 días sin usarse</div>' : ''}`;
   },
 
-  matrix() {
-    const roles = Object.keys(this.roles).reverse();
-    return `
-      <div class="list-head"><p>Permisos que se marcan al elegir cada rol. Después se pueden ajustar en cada usuario, salvo en el súper administrador, que siempre los tiene todos.</p></div>
+  async renderRoles(content) {
+    content.innerHTML = '<div class="skeleton sk-kpi"></div>';
+    try { await this.loadRoles(); } catch (e) { content.innerHTML = UI.empty('No se pudieron cargar los roles', UI.esc(e.message)); return; }
+    const roles = this.roles.filter(r => !r.unavailable), later = this.roles.filter(r => r.unavailable);
+    content.innerHTML = `
+      <div class="list-head"><p>Lo que trae marcado cada rol. Después se puede ajustar en cada cuenta, salvo en la del administrador, que siempre tiene todo.</p></div>
       <div class="table-card perm-matrix"><div class="table-wrap">
         <table class="table-auto">
-          <thead><tr><th>Permiso</th>${roles.map(r => `<th>${this.roles[r][0]}</th>`).join('')}</tr></thead>
-          <tbody>${this.permissions.map(([, , name, allowed]) => `
-            <tr><td class="cell-strong">${name}</td>${roles.map(r => `<td>${allowed.includes(r)
+          <thead><tr><th>Permiso</th>${roles.map(r => `<th title="${UI.esc(r.hint)}">${UI.esc(r.name)}</th>`).join('')}</tr></thead>
+          <tbody>${this.groups.map(g => `
+            <tr class="perm-group"><th colspan="${roles.length + 1}" scope="rowgroup">${UI.esc(g.name)}</th></tr>${g.permissions.map(p => `
+            <tr><td>${UI.esc(p.name)}</td>${roles.map(r => `<td>${r.permissions.includes(p.id)
               ? `<span class="perm-yes">${Icons.check(16, 16)}<span class="sr-only">Sí</span></span>`
-              : '<span class="cell-muted" aria-label="No">—</span>'}</td>`).join('')}</tr>`).join('')}
+              : '<span class="cell-muted" aria-label="No">—</span>'}</td>`).join('')}</tr>`).join('')}`).join('')}
+            <tr class="perm-group"><th colspan="${roles.length + 1}" scope="rowgroup">Solo del administrador</th></tr>
+            <tr><td>Usuarios, copias de seguridad, correo y auditoría</td>${roles.map(r => `<td>${r.id === 'admin'
+              ? `<span class="perm-yes">${Icons.check(16, 16)}<span class="sr-only">Sí</span></span>` : '<span class="cell-muted" aria-label="No">—</span>'}</td>`).join('')}</tr>
           </tbody>
         </table>
-      </div></div>`;
+      </div></div>
+      ${later.map(r => `<p class="field-hint perm-later"><strong>${UI.esc(r.name)}:</strong> ${UI.esc(r.unavailable)}</p>`).join('')}`;
   },
 
   async loadTable() {
     try {
-      this.users = await API.get('/api/auth/users') || [];
+      [this.users] = await Promise.all([API.get('/api/auth/users').then(list => list || []), this.loadRoles()]);
       const tbody = document.getElementById('usersTable');
       if (!tbody) return;
       const ownId = Auth.user()?.id;
       tbody.innerHTML = this.users.map(u => {
-        const role = `<span class="badge badge-${u.role === 'admin' ? 'blue' : 'gray'}">${this.roles[u.role]?.[0] || UI.esc(u.role)}</span>`;
+        const role = `<span class="badge badge-${u.role === 'admin' ? 'blue' : 'gray'}">${UI.esc(u.role_name)}</span>${this.adjusted(u) ? '<div class="cell-note">Permisos ajustados</div>' : ''}`;
         const state = u.is_active ? '<span class="badge badge-green">Activo</span>' : '<span class="badge badge-gray">Suspendido</span>';
         return `
           <tr class="${u.is_active ? '' : 'row-off'}">
@@ -119,7 +119,7 @@ const UsersPage = {
   openForm(id = null) {
     const u = this.users.find(x => x.id === id);
     const own = !!u && u.id === Auth.user()?.id;
-    const role = u?.role || 'viewer';
+    const role = u?.role || 'viewer', granted = u?.permissions || this.role(role).permissions;
 
     Modal.open(u ? 'Editar usuario' : 'Nuevo usuario', `
       <div class="form-row">
@@ -132,11 +132,12 @@ const UsersPage = {
         <h4>Rol y permisos</h4>
         ${own ? '<p class="field-hint own-hint">No puedes cambiar tu propio rol ni suspender tu cuenta, para que no pierdas el acceso.</p>' : ''}
         <div class="field"><label for="uRole">Rol</label>
-          <select id="uRole" ${own ? 'disabled' : ''}>${Object.entries(this.roles).map(([value, [name]]) => `<option value="${value}" ${value === role ? 'selected' : ''}>${name}</option>`).join('')}</select>
+          <select id="uRole" ${own ? 'disabled' : ''}>${this.roles.map(r => `<option value="${r.id}" ${r.id === role ? 'selected' : ''} ${r.unavailable ? 'disabled' : ''}>${UI.esc(r.name)}${r.unavailable ? ' (aún no disponible)' : ''}</option>`).join('')}</select>
           <div class="field-hint" id="uRoleHint"></div></div>
-        <div class="check-grid" id="uPerms">
-          ${this.permissions.map(([field, pid, name, allowed]) => `<label><input type="checkbox" id="${pid}" ${(u ? u[field] : allowed.includes(role)) ? 'checked' : ''}> ${name}</label>`).join('')}
-        </div>
+        <div id="uPerms">${this.groups.map(g => `
+          <fieldset class="perm-set"><legend>${UI.esc(g.name)}</legend>
+            ${g.permissions.map(p => `<label><input type="checkbox" value="${p.id}" ${granted.includes(p.id) ? 'checked' : ''}> ${UI.esc(p.name)}</label>`).join('')}
+          </fieldset>`).join('')}</div>
         ${u ? UI.settingRow('Cuenta activa', 'Si se desactiva, no podrá acceder al sistema.', '', 'uIsActive') : ''}
       </div>`, `
       <button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
@@ -148,28 +149,41 @@ const UsersPage = {
     }
     const select = document.getElementById('uRole');
     select.addEventListener('change', () => {
-      this.permissions.forEach(([, pid, , allowed]) => { document.getElementById(pid).checked = allowed.includes(select.value); });
+      const { permissions } = this.role(select.value);
+      document.querySelectorAll('#uPerms input').forEach(c => { c.checked = permissions.includes(c.value); });
       this.showRole(select.value, own);
     });
+    document.getElementById('uPerms').addEventListener('change', e => this.follow(e.target));
     this.showRole(role, own);
   },
 
+  /* Marcar un permiso marca los que necesita; quitarlo quita los que dependen de él */
+  follow(box) {
+    const all = this.groups.flatMap(g => g.permissions), input = id => document.querySelector(`#uPerms [value="${id}"]`);
+    const linked = box.checked ? all.find(p => p.id === box.value).needs : all.filter(p => p.needs.includes(box.value)).map(p => p.id);
+    for (const other of linked.map(input)) {
+      if (other.checked === box.checked) continue;
+      other.checked = box.checked;
+      this.follow(other);
+    }
+  },
+
   showRole(role, own) {
-    document.getElementById('uRoleHint').textContent = this.roles[role]?.[1] || '';
-    // Al súper administrador el servidor le permite todo: desmarcar permisos no tendría efecto
+    document.getElementById('uRoleHint').textContent = this.role(role)?.hint || '';
+    // Al administrador el servidor le permite todo: desmarcar permisos no tendría efecto
     document.querySelectorAll('#uPerms input').forEach(c => { c.disabled = own || role === 'admin'; });
   },
 
   async saveUser(id) {
     const value = i => document.getElementById(i).value;
     const data = { full_name: value('uFullName').trim(), role: value('uRole') };
-    this.permissions.forEach(([field, pid]) => { data[field] = document.getElementById(pid).checked; });
+    data.permissions = [...document.querySelectorAll('#uPerms input:checked')].map(c => c.value);
     if (!data.full_name) return Toast.show('Escribe el nombre completo', 'warning');
 
     const original = this.users.find(x => x.id === id);
     if (original) {
       data.is_active = document.getElementById('uIsActive').checked;
-      Object.keys(data).forEach(k => { if (data[k] === original[k]) delete data[k]; });
+      Object.keys(data).forEach(k => { if (String(data[k]) === String(original[k])) delete data[k]; });
       if (!Object.keys(data).length) return Modal.close();
     } else {
       data.username = value('uUsername').trim();

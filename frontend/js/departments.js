@@ -6,7 +6,7 @@ function catalogPage(cfg) {
     items: [],
 
     async render() {
-      const canEdit = Auth.canManageEmployees();
+      const canEdit = Auth.can('employees.edit');
       document.getElementById('tabContent').innerHTML = `
         <div class="list-head">
           <p>${cfg.intro}</p>
@@ -36,7 +36,7 @@ function catalogPage(cfg) {
           tbody.innerHTML = `<tr><td colspan="4">${UI.empty(`No hay ${cfg.many}`, `Crea el primer ${cfg.one} para organizar a los empleados.`)}</td></tr>`;
           return;
         }
-        const canEdit = Auth.canManageEmployees();
+        const canEdit = Auth.can('employees.edit');
         tbody.innerHTML = this.items.map(i => `
           <tr>
             <td><span class="cell-strong">${UI.esc(i.name)}</span>${i.description ? `<div class="cell-note only-mobile-block">${UI.esc(i.description)}</div>` : ''}</td>

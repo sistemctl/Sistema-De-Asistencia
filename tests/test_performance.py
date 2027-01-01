@@ -78,7 +78,7 @@ ok("una pantalla con un archivo faltante no impide arrancar", assets.load_bundle
 
 print("── Compresión y fotos ──")
 with D.SessionLocal() as db:  # las fotos piden una sesión iniciada
-    db.add(M.User(username="quien_mira", full_name="Quien mira", role="viewer", hashed_password=get_password_hash("Prueba123*"), is_active=True))
+    db.add(M.User(username="quien_mira", full_name="Quien mira", role="viewer", hashed_password=get_password_hash("Prueba123*"), is_active=True, permissions=["employees.view"]))
     db.commit()
 assert web.post("/api/auth/login", json=dict(username="quien_mira", password="Prueba123*")).status_code == 200
 departments = [M.Department(name=f"Área {i}") for i in range(12)]

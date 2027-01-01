@@ -22,7 +22,7 @@ db.add_all([
     M.Schedule(id=3, name="Corrido", shift_type="continuous", work_start_time="07:00", work_end_time="19:00", work_days="1,2,3,4,5,6,7"),
     M.Department(id=1, name="Urgencias"), M.Holiday(date=date(2026, 9, 9), name="Festivo", is_active=True, is_custom=True),
     M.User(id=1, username="jefe", full_name="Jefe", role="admin", hashed_password="x", is_active=True),
-    M.User(id=2, username="lector", full_name="Lector", role="viewer", hashed_password="x", is_active=True, perm_export_reports=True),
+    M.User(id=2, username="lector", full_name="Lector", role="viewer", hashed_password="x", is_active=True, permissions=["reports.view", "payroll.view", "doors.view"]),
     M.User(id=3, username="nadie", full_name="Nadie", role="viewer", hashed_password="x", is_active=True)])
 db.commit()
 user = [1]

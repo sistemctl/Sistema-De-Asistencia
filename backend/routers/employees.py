@@ -13,10 +13,9 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.auth import get_current_user, check_permission, check_permission_or
-require_admin = check_permission("perm_manage_employees")
-require_device = check_permission("perm_manage_device")
-require_view_employees = check_permission_or("perm_manage_employees", "perm_view_employees")
+from backend.auth import can, require
+can_view, can_enroll, can_edit = require("employees.view"), require("employees.enroll"), require("employees.edit")
+require_device = require("devices.edit")
 from backend.config import UPLOADS_DIR
 from backend.services.assets import forget_thumb, photo_ref
 
@@ -41,12 +40,12 @@ router = APIRouter(prefix="/api/employees", tags=["employees"])
 # ── Departamentos ─────────────────────────────────────────────────────────────
 
 @router.get("/departments", response_model=list[DepartmentOut])
-def list_departments(db: Session = Depends(get_db), _=Depends(require_view_employees)):
+def list_departments(db: Session = Depends(get_db), _=Depends(can_view)):
     return db.query(Department).order_by(Department.name).all()
 
 
 @router.post("/departments", response_model=DepartmentOut, status_code=201)
-def create_department(data: DepartmentCreate, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def create_department(data: DepartmentCreate, db: Session = Depends(get_db), current_user=Depends(can_edit)):
     if db.query(Department).filter(Department.name == data.name).first():
         raise HTTPException(status_code=400, detail="El departamento ya existe")
     dept = Department(**data.model_dump())
@@ -60,7 +59,7 @@ def create_department(data: DepartmentCreate, db: Session = Depends(get_db), cur
 
 
 @router.put("/departments/{dept_id}", response_model=DepartmentOut)
-def update_department(dept_id: int, data: DepartmentCreate, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def update_department(dept_id: int, data: DepartmentCreate, db: Session = Depends(get_db), current_user=Depends(can_edit)):
     dept = db.query(Department).filter(Department.id == dept_id).first()
     if not dept:
         raise HTTPException(status_code=404, detail="Departamento no encontrado")
@@ -81,7 +80,7 @@ def update_department(dept_id: int, data: DepartmentCreate, db: Session = Depend
 
 
 @router.delete("/departments/{dept_id}", status_code=204)
-def delete_department(dept_id: int, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def delete_department(dept_id: int, db: Session = Depends(get_db), current_user=Depends(can_edit)):
     dept = db.query(Department).filter(Department.id == dept_id).first()
     if not dept:
         raise HTTPException(status_code=404, detail="Departamento no encontrado")
@@ -95,12 +94,12 @@ def delete_department(dept_id: int, db: Session = Depends(get_db), current_user=
 # ── Cargos (Positions) ────────────────────────────────────────────────────────
 
 @router.get("/positions", response_model=list[PositionOut])
-def list_positions(db: Session = Depends(get_db), _=Depends(require_view_employees)):
+def list_positions(db: Session = Depends(get_db), _=Depends(can_view)):
     return db.query(Position).order_by(Position.name).all()
 
 
 @router.post("/positions", response_model=PositionOut, status_code=201)
-def create_position(data: PositionCreate, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def create_position(data: PositionCreate, db: Session = Depends(get_db), current_user=Depends(can_edit)):
     if db.query(Position).filter(Position.name == data.name).first():
         raise HTTPException(status_code=400, detail="El cargo ya existe")
     pos = Position(**data.model_dump())
@@ -114,7 +113,7 @@ def create_position(data: PositionCreate, db: Session = Depends(get_db), current
 
 
 @router.put("/positions/{pos_id}", response_model=PositionOut)
-def update_position(pos_id: int, data: PositionCreate, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def update_position(pos_id: int, data: PositionCreate, db: Session = Depends(get_db), current_user=Depends(can_edit)):
     pos = db.query(Position).filter(Position.id == pos_id).first()
     if not pos:
         raise HTTPException(status_code=404, detail="Cargo no encontrado")
@@ -135,7 +134,7 @@ def update_position(pos_id: int, data: PositionCreate, db: Session = Depends(get
 
 
 @router.delete("/positions/{pos_id}", status_code=204)
-def delete_position(pos_id: int, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def delete_position(pos_id: int, db: Session = Depends(get_db), current_user=Depends(can_edit)):
     pos = db.query(Position).filter(Position.id == pos_id).first()
     if not pos:
         raise HTTPException(status_code=404, detail="Cargo no encontrado")
@@ -147,14 +146,6 @@ def delete_position(pos_id: int, db: Session = Depends(get_db), current_user=Dep
 
 
 # ── Empleados ─────────────────────────────────────────────────────────────────
-
-def _may_manage_devices(user) -> bool:
-    try:
-        require_device(user)
-        return True
-    except HTTPException:
-        return False
-
 
 def _find(db: Session, emp_id: int) -> Employee:
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
@@ -242,7 +233,7 @@ def list_employees(
     skip: int = 0,
     limit: int = 100,
     db: Session = Depends(get_db),
-    _=Depends(require_view_employees),
+    _=Depends(can_view),
 ):
     from sqlalchemy.orm import joinedload
     q = db.query(Employee).options(
@@ -321,14 +312,14 @@ def _capture(db: Session, device_id: Optional[int], action):
 
 
 @router.post("/device-capture/face")
-def capture_face(body: CaptureBody, db: Session = Depends(get_db), _=Depends(require_admin)):
+def capture_face(body: CaptureBody, db: Session = Depends(get_db), _=Depends(can_enroll)):
     """Toma el rostro en el equipo y lo devuelve para revisarlo. No cambia la foto de nadie."""
     from fastapi import Response
     return Response(content=_capture(db, body.device_id, lambda client: client.capture_face()), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/device-capture/card")
-def capture_card(body: CaptureBody, employee_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(require_admin)):
+def capture_card(body: CaptureBody, employee_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(can_enroll)):
     """Lee el número de una tarjeta en el equipo. Si ya es de otra persona, lo dice. No guarda nada."""
     number = _capture(db, body.device_id, lambda client: client.capture_card())
     _check(db, dict(card_number=number), employee_id)
@@ -336,23 +327,23 @@ def capture_card(body: CaptureBody, employee_id: Optional[int] = None, db: Sessi
 
 
 @router.get("/device-options")
-def device_options(db: Session = Depends(get_db), _=Depends(require_view_employees)):
+def device_options(db: Session = Depends(get_db), _=Depends(can_view)):
     """Los equipos y la regla con la que empieza un empleado nuevo."""
     return devices.person_devices(db)
 
 
 @router.get("/{emp_id}", response_model=EmployeeOut)
-def get_employee(emp_id: int, db: Session = Depends(get_db), _=Depends(require_view_employees)):
+def get_employee(emp_id: int, db: Session = Depends(get_db), _=Depends(can_view)):
     return _ready(db, _find(db, emp_id))
 
 
 @router.post("", response_model=EmployeeOut, status_code=201)
-def create_employee(data: EmployeeCreate, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def create_employee(data: EmployeeCreate, db: Session = Depends(get_db), current_user=Depends(can_edit)):
     if db.query(Employee).filter(Employee.employee_code == data.employee_code).first():
         raise HTTPException(status_code=400, detail="El código de empleado ya existe")
     fields = data.model_dump(exclude={"device_rules"})
     _check(db, fields)
-    if data.device_rules and not _may_manage_devices(current_user):
+    if data.device_rules and not can(current_user, "devices.edit"):
         raise HTTPException(status_code=403, detail="No tienes permiso para asignar terminales")
     if data.qr_enabled and not data.card_number:
         fields["card_number"] = _new_card(db)
@@ -376,7 +367,7 @@ def create_employee(data: EmployeeCreate, db: Session = Depends(get_db), current
 
 
 @router.post("/bulk-qr-generate")
-def bulk_qr_generate(db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def bulk_qr_generate(db: Session = Depends(get_db), current_user=Depends(can_edit)):
     """Da un código QR a los activos que no tienen tarjeta. Las tarjetas físicas no se tocan."""
     employees = db.query(Employee).filter(
         Employee.is_active == True,  # noqa: E712
@@ -394,7 +385,7 @@ def bulk_qr_generate(db: Session = Depends(get_db), current_user=Depends(require
 
 
 @router.post("/{emp_id}/regenerate-qr")
-def regenerate_qr(emp_id: int, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def regenerate_qr(emp_id: int, db: Session = Depends(get_db), current_user=Depends(can_edit)):
     emp = _find(db, emp_id)
     old_card = emp.card_number
     emp.qr_enabled = True
@@ -419,7 +410,7 @@ class BulkActionInput(BaseModel):
 def bulk_update_employees(
     data: BulkUpdateInput,
     db: Session = Depends(get_db),
-    current_user=Depends(require_admin)
+    current_user=Depends(can_edit)
 ):
     if not data.employee_ids:
         raise HTTPException(status_code=400, detail="Selecciona al menos un empleado")
@@ -448,7 +439,7 @@ class BulkDeactivateInput(BulkActionInput):
 
 
 @router.put("/bulk-deactivate")
-def bulk_deactivate_employees(data: BulkDeactivateInput, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def bulk_deactivate_employees(data: BulkDeactivateInput, db: Session = Depends(get_db), current_user=Depends(can_edit)):
     """Desactiva a varios. Se bloquean en las terminales, nunca se borran de ellas, y su historial se conserva."""
     from backend.utils import get_local_now
     employees = db.query(Employee).filter(Employee.id.in_(data.employee_ids), Employee.is_active == True).all()  # noqa: E712
@@ -468,7 +459,7 @@ def bulk_deactivate_employees(data: BulkDeactivateInput, db: Session = Depends(g
 
 
 @router.get("/data/excel")
-def download_data(everyone: bool = False, db: Session = Depends(get_db), _=Depends(require_admin)):
+def download_data(everyone: bool = False, db: Session = Depends(get_db), _=Depends(can_edit)):
     """Excel para completar departamento, cargo y horario."""
     from backend.utils import get_local_now
     return Response(employee_data.template(db, everyone), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -476,7 +467,7 @@ def download_data(everyone: bool = False, db: Session = Depends(get_db), _=Depen
 
 
 @router.post("/data/excel")
-def upload_data(file: UploadFile = File(...), signature: str = Form(""), db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def upload_data(file: UploadFile = File(...), signature: str = Form(""), db: Session = Depends(get_db), current_user=Depends(can_edit)):
     """Sin signature solo muestra qué cambiaría. Con la que devolvió esa revisión, lo guarda."""
     try:
         found = employee_data.review(db, file.file.read(employee_data.MAX_BYTES + 1))
@@ -503,10 +494,13 @@ def upload_data(file: UploadFile = File(...), signature: str = Form(""), db: Ses
 
 
 @router.put("/{emp_id}", response_model=EmployeeOut)
-def update_employee(emp_id: int, data: EmployeeUpdate, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def update_employee(emp_id: int, data: EmployeeUpdate, db: Session = Depends(get_db), current_user=Depends(can_enroll)):
     from backend.utils import get_local_now
     emp = _find(db, emp_id)
     fields = data.model_dump(exclude_unset=True)
+    # Quien solo enrola asigna la tarjeta que leyó en la terminal, y nada más
+    if not can(current_user, "employees.edit") and (set(fields) != {"card_number"} or not fields["card_number"] or emp.qr_enabled):
+        raise HTTPException(status_code=403, detail="Tu cuenta puede enrolar, pero no cambiar los datos del empleado")
     _check(db, fields, emp_id)
 
     if fields.get("qr_enabled") and not (fields.get("card_number") or emp.card_number):
@@ -538,7 +532,7 @@ def update_employee(emp_id: int, data: EmployeeUpdate, db: Session = Depends(get
 
 
 @router.delete("/{emp_id}", status_code=204)
-def delete_employee(emp_id: int, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def delete_employee(emp_id: int, db: Session = Depends(get_db), current_user=Depends(can_edit)):
     emp = _find(db, emp_id)
     code, name = emp.employee_code, emp.full_name
     kept = _delete(db, emp)
@@ -554,12 +548,12 @@ class PersonDevices(BaseModel):
 
 
 @router.get("/{emp_id}/devices")
-def get_person_devices(emp_id: int, db: Session = Depends(get_db), _=Depends(require_view_employees)):
+def get_person_devices(emp_id: int, db: Session = Depends(get_db), _=Depends(can_view)):
     return devices.person_devices(db, _find(db, emp_id))
 
 
 @router.get("/{emp_id}/devices/live")
-def get_live_status(emp_id: int, db: Session = Depends(get_db), _=Depends(require_view_employees)):
+def get_live_status(emp_id: int, db: Session = Depends(get_db), _=Depends(can_view)):
     """Pregunta a cada equipo si la persona está, si puede pasar y qué credenciales tiene. No cambia nada."""
     return devices.live_status(db, _find(db, emp_id))
 
@@ -590,7 +584,7 @@ async def upload_photo(
     emp_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user=Depends(require_admin),
+    current_user=Depends(can_enroll),
 ):
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
@@ -642,7 +636,7 @@ async def upload_photo(
 
 
 @router.get("/{emp_id}/photo")
-def get_photo(emp_id: int, db: Session = Depends(get_db), _=Depends(require_view_employees)):
+def get_photo(emp_id: int, db: Session = Depends(get_db), _=Depends(can_view)):
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp or not emp.photo_path:
         raise HTTPException(status_code=404, detail="Sin foto")
@@ -655,7 +649,7 @@ def get_photo(emp_id: int, db: Session = Depends(get_db), _=Depends(require_view
 # ── Sincronización con dispositivo ───────────────────────────────────────────
 
 @router.post("/{emp_id}/sync-to-device")
-def sync_employee_to_device(emp_id: int, db: Session = Depends(get_db), _=Depends(require_admin)):
+def sync_employee_to_device(emp_id: int, db: Session = Depends(get_db), _=Depends(can_enroll)):
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
@@ -713,7 +707,7 @@ def enroll_fingerprint(
     emp_id: int,
     body: FingerprintEnrollBody,
     db: Session = Depends(get_db),
-    current_user=Depends(require_admin),
+    current_user=Depends(can_enroll),
 ):
     """Captura la huella en el equipo elegido y la copia a los demás.
 
@@ -772,7 +766,7 @@ def delete_fingerprint(
     emp_id: int,
     finger_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_admin),
+    current_user=Depends(can_enroll),
 ):
     """Elimina una huella específica de un empleado en todos los equipos activos."""
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
@@ -797,7 +791,7 @@ def delete_fingerprint(
 
 
 @router.post("/import-from-device")
-def import_employees_from_device(db: Session = Depends(get_db), _=Depends(require_admin)):
+def import_employees_from_device(db: Session = Depends(get_db), _=Depends(can_edit)):
     from backend.services.hikvision import HikvisionClient
     import requests
     from requests.auth import HTTPDigestAuth
@@ -939,7 +933,7 @@ def _send_summary(results: list[dict], total: int) -> dict:
 def bulk_sync_employees(
     data: BulkActionInput,
     db: Session = Depends(get_db),
-    current_user=Depends(require_admin)
+    current_user=Depends(can_enroll)
 ):
     if not data.employee_ids:
         raise HTTPException(status_code=400, detail="Selecciona al menos un empleado")
@@ -961,7 +955,7 @@ def bulk_sync_employees(
 @router.post("/export-all-to-device")
 def export_all_to_device(
     db: Session = Depends(get_db),
-    current_user=Depends(require_admin)
+    current_user=Depends(can_enroll)
 ):
     """Exporta a todos los empleados activos a los biométricos activos (info + foto)."""
     employees = db.query(Employee).filter(Employee.is_active == True).all()  # noqa: E712
@@ -983,7 +977,7 @@ def export_all_to_device(
 def bulk_delete_employees(
     data: BulkActionInput,
     db: Session = Depends(get_db),
-    current_user=Depends(require_admin)
+    current_user=Depends(can_edit)
 ):
     if not data.employee_ids:
         raise HTTPException(status_code=400, detail="Selecciona al menos un empleado")
@@ -1011,7 +1005,7 @@ def bulk_delete_employees(
 def get_employee_attendance_summary(
     employee_id: int,
     db: Session = Depends(get_db),
-    _=Depends(require_view_employees)
+    user=Depends(can_view)
 ):
     """Retorna resumen de asistencia de los últimos 30 días y los últimos 20 registros para el modal de perfil."""
     from datetime import date, timedelta
@@ -1022,6 +1016,25 @@ def get_employee_attendance_summary(
     emp = db.query(Employee).filter(Employee.id == employee_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
+
+    person = devices.person_devices(db, emp)
+    profile = {
+        "employee": {
+            "id": emp.id,
+            "employee_code": emp.employee_code,
+            "full_name": emp.full_name,
+            "department": emp.department.name if emp.department else "-",
+            "position": emp.position.name if emp.position else "-",
+            "schedule": emp.schedule.name if emp.schedule else "Sin horario",
+            "photo_path": photo_ref(emp.photo_path),
+            "is_active": emp.is_active,
+            "inactive_since": emp.inactive_since,
+        },
+        "devices": [d for d in person if d["purpose"] == "attendance"],
+        "doors": [d for d in person if d["purpose"] == "access"],
+    }
+    if not can(user, "attendance.view"):
+        return profile  # quien solo enrola ve sus datos y sus terminales, no su asistencia
 
     today = get_local_now().date()
     date_from = today - timedelta(days=29)
@@ -1066,21 +1079,8 @@ def get_employee_attendance_summary(
             "rejected": rejected_reading(r.raw_data),
         })
 
-    person = devices.person_devices(db, emp)
     return {
-        "employee": {
-            "id": emp.id,
-            "employee_code": emp.employee_code,
-            "full_name": emp.full_name,
-            "department": emp.department.name if emp.department else "-",
-            "position": emp.position.name if emp.position else "-",
-            "schedule": emp.schedule.name if emp.schedule else "Sin horario",
-            "photo_path": photo_ref(emp.photo_path),
-            "is_active": emp.is_active,
-            "inactive_since": emp.inactive_since,
-        },
-        "devices": [d for d in person if d["purpose"] == "attendance"],
-        "doors": [d for d in person if d["purpose"] == "access"],
+        **profile,
         "period": {
             "date_from": date_from.isoformat(),
             "date_to": today.isoformat(),

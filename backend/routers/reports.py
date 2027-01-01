@@ -7,8 +7,8 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, selectinload
 import io
 
-from backend.auth import get_current_user, check_permission
-get_current_user = check_permission("perm_export_reports")
+from backend.auth import require
+can_view = require("reports.view")
 from backend.database import get_db
 from backend.services.report_generator import (
     generate_excel_report,
@@ -48,7 +48,7 @@ def get_attendance_report(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    _=Depends(can_view),
 ):
     from backend.utils import get_local_now
     from datetime import timedelta
@@ -141,7 +141,7 @@ def get_attendance_report_async(
     schedule_id: Optional[int] = Query(None),
     columns: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    _=Depends(can_view),
 ):
     from backend.utils import get_local_now
     from datetime import timedelta
@@ -212,7 +212,7 @@ def get_attendance_report_async(
 
 
 @router.get("/report/status/{task_id}")
-def get_report_status(task_id: str, _=Depends(get_current_user)):
+def get_report_status(task_id: str, _=Depends(can_view)):
     if task_id not in report_tasks:
         return {"status": "not_found", "error": "Tarea no encontrada"}
     
@@ -225,7 +225,7 @@ def get_report_status(task_id: str, _=Depends(get_current_user)):
 
 
 @router.get("/report/download/{task_id}")
-def download_report(task_id: str, _=Depends(get_current_user)):
+def download_report(task_id: str, _=Depends(can_view)):
     if task_id not in report_tasks:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Archivo no encontrado")
@@ -257,7 +257,7 @@ def export_excel(
     position_id: Optional[int] = Query(None),
     schedule_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    _=Depends(can_view),
 ):
     df = datetime.combine(date_from, datetime.min.time()) if date_from else None
     dt = datetime.combine(date_to, datetime.max.time()) if date_to else None
@@ -288,7 +288,7 @@ def export_pdf(
     position_id: Optional[int] = Query(None),
     schedule_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    _=Depends(can_view),
 ):
     df = datetime.combine(date_from, datetime.min.time()) if date_from else None
     dt = datetime.combine(date_to, datetime.max.time()) if date_to else None
@@ -319,7 +319,7 @@ def export_consolidated(
     schedule_id: Optional[int] = Query(None),
     columns: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    _=Depends(can_view),
 ):
     df = datetime.combine(date_from, datetime.min.time()) if date_from else None
     dt = datetime.combine(date_to, datetime.max.time()) if date_to else None
@@ -349,7 +349,7 @@ def _payroll(
     search: str = Query(""),
     department_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
-    _=Depends(check_permission("perm_export_reports")),
+    _=Depends(require("payroll.view")),
 ) -> tuple:
     if date_from > date_to or (date_to - date_from).days > 92:
         raise HTTPException(status_code=400, detail="Elige un período de tres meses o menos.")
@@ -377,7 +377,7 @@ def get_analytics(
     position_id: Optional[int] = Query(None),
     schedule_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    _=Depends(can_view),
 ):
     from backend.utils import get_local_now
     from datetime import timedelta
@@ -612,7 +612,7 @@ def get_analytics_batch(
     position_id: Optional[int] = Query(None),
     schedule_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    _=Depends(can_view),
 ):
     from backend.utils import get_local_now
     from datetime import datetime, timedelta
@@ -817,7 +817,7 @@ def get_analytics_details(
     position_id: Optional[int] = Query(None),
     schedule_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    _=Depends(can_view),
 ):
     from backend.utils import get_local_now
     from datetime import datetime, timedelta

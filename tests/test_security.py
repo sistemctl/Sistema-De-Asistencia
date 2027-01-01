@@ -8,7 +8,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
-from simulator import D, M, app, folder, ok  # siempre primero: cambia la base por una temporal
+from simulator import D, M, api_routes, app, folder, ok  # siempre primero: cambia la base por una temporal
 import simulator
 
 from fastapi.testclient import TestClient
@@ -38,10 +38,10 @@ hashed = get_password_hash(KEY)
 with D.SessionLocal() as db:
     db.add_all([
         M.User(username="jefe", full_name="Jefe", role="admin", hashed_password=hashed, is_active=True),
-        M.User(username="usuarios", full_name="Solo usuarios", role="hr_admin", hashed_password=hashed, is_active=True, perm_manage_users=True),
+        M.User(username="usuarios", full_name="Sin administrar", role="hr_admin", hashed_password=hashed, is_active=True, permissions=[]),
         M.User(username="nada", full_name="Sin permisos", role="viewer", hashed_password=hashed, is_active=True),
-        M.User(username="mira", full_name="Mira", role="viewer", hashed_password=hashed, is_active=True, perm_view_employees=True),
-        M.User(username="asiste", full_name="Asistencia", role="viewer", hashed_password=hashed, is_active=True, perm_manage_attendance=True),
+        M.User(username="mira", full_name="Mira", role="viewer", hashed_password=hashed, is_active=True, permissions=["schedules.view"]),
+        M.User(username="asiste", full_name="Asistencia", role="viewer", hashed_password=hashed, is_active=True, permissions=["attendance.edit"]),
         M.User(username="retirado", full_name="Retirado", role="admin", hashed_password=hashed, is_active=False),
         M.DeviceConfig(name="Uno", ip_address="127.0.0.1", port=9, username="x", password="x", is_active=True)])
     db.commit()
@@ -77,9 +77,9 @@ ok("no revela si una foto existe", stranger.get("/uploads/faces/123.jpg").status
 ok("las marcas en vivo no se pueden escuchar", live(stranger) is None)
 ok("la documentación técnica no es pública", all(stranger.get(p).status_code == 404 for p in ("/docs", "/redoc", "/openapi.json")))
 OPEN = {"/api/auth/login", "/api/auth/logout", "/api/settings/public", "/api/health"}
-exposed = [(m, r.path) for r in app.routes if getattr(r, "path", "").startswith("/api") and r.path not in OPEN for m in r.methods
-           if stranger.request(m, re.sub(r"\{[^}]+\}", "1", r.path)).status_code not in (401, 405)]
-ok("todo lo demás de /api exige iniciar sesión", not exposed, exposed)
+closed = [(m, path) for path, r in api_routes() if path.startswith("/api") and path not in OPEN for m in r.methods]
+exposed = [(m, path) for m, path in closed if stranger.request(m, re.sub(r"\{[^}]+\}", "1", path)).status_code != 401]
+ok("todo lo demás de /api exige iniciar sesión", not exposed and len(closed) > 120, (len(closed), exposed))
 ok("el logo sí se ve al iniciar sesión, y pesa poco", stranger.get("/uploads/logo/logo.jpeg?v=1").status_code == 200 and len(stranger.get("/uploads/logo/logo.jpeg?v=1").content) < (root / "logo/logo.jpeg").stat().st_size / 10)
 ok("el logo original se conserva", Image.open(root / "logo/logo.jpeg").size == (2200, 1800))
 png = stranger.get("/uploads/logo/logo.png?v=1")
@@ -115,31 +115,31 @@ print("── Permisos ──")
 nobody, viewer, keeper = enter("nada"), enter("mira"), enter("usuarios")
 ok("sin permisos no se ve quién faltó ni quién marcó", [nobody.get(p).status_code for p in ("/api/dashboard/kpis/details?type=absent", "/api/dashboard/recent-events", "/api/device/logs", "/api/device/security")] == [403] * 4)
 ok("pero sí los totales", nobody.get("/api/dashboard/kpis").status_code == nobody.get("/api/dashboard/weekly").status_code == 200)
-ok("quien puede ver empleados lo ve igual que antes", viewer.get("/api/dashboard/kpis/details?type=absent").status_code == viewer.get("/api/dashboard/recent-events").status_code == 200)
+ok("ver empleados y turnos no deja ver quién faltó; ver la asistencia sí", [who.get(p).status_code for who in (viewer, enter("asiste")) for p in ("/api/dashboard/kpis/details?type=absent", "/api/dashboard/recent-events")] == [403, 403, 200, 200])
 users = {u["username"]: u["id"] for u in boss.get("/api/auth/users").json()}
 account = lambda who, name, **data: who.put(f"/api/auth/users/{users[name]}", json=data)  # noqa: E731
-ok("el permiso antiguo de administrar usuarios ya no sirve para entrar a las cuentas", [keeper.get("/api/auth/users").status_code, keeper.delete(f"/api/auth/users/{users['nada']}").status_code,
-    keeper.post("/api/auth/users", json=dict(username="nuevo", password="Otra1234*", full_name="x")).status_code] == [403] * 3)
-ok("nadie se da permisos ni rol a sí mismo", [account(keeper, "usuarios", **d).status_code for d in (dict(role="admin"), dict(perm_manage_settings=True), dict(is_active=True))] == [403] * 3)
+ok("solo un administrador entra a las cuentas y a los roles", [keeper.get("/api/auth/roles").status_code, keeper.get("/api/auth/users").status_code, keeper.delete(f"/api/auth/users/{users['nada']}").status_code,
+    keeper.post("/api/auth/users", json=dict(username="nuevo", password="Otra1234*", full_name="x")).status_code] == [403] * 4)
+ok("nadie se da permisos ni rol a sí mismo", [account(keeper, "usuarios", **d).status_code for d in (dict(role="admin"), dict(permissions=["rules.edit"]), dict(is_active=True))] == [403] * 3)
 ok("ni cambia a otra cuenta", [account(keeper, n, password="Otra1234*").status_code for n in ("jefe", "nada")] == [403] * 2)
 ok("pero sí su propio nombre", account(keeper, "usuarios", full_name="Otro nombre").status_code == 200)
 ok("un administrador no puede quitarse el rol ni suspenderse ni eliminarse: siempre queda uno", [account(boss, "jefe", role="viewer").status_code, account(boss, "jefe", is_active=False).status_code,
     boss.delete(f"/api/auth/users/{users['jefe']}").status_code] == [400] * 3 and boss.get("/api/auth/users").status_code == 200)
 ok("un rol que no existe se rechaza", account(boss, "nada", role="dueño").status_code == 422)
-made = boss.post("/api/auth/users", json=dict(username="nueva", password="Otra1234*", full_name="Cuenta Nueva", role="viewer", perm_view_employees=True)).json()
+made = boss.post("/api/auth/users", json=dict(username="nueva", password="Otra1234*", full_name="Cuenta Nueva", role="viewer", permissions=["leaves.view"])).json()
 users["nueva"] = made["id"]
-account(boss, "nueva", role="hr_admin", perm_view_employees=False, perm_manage_attendance=True, perm_export_reports=False, is_active=False, password="Distinta1*")
+account(boss, "nueva", role="hr_admin", permissions=["attendance.edit"], is_active=False, password="Distinta1*")
 account(boss, "nueva", role="hr_admin", is_active=False)
 boss.delete(f"/api/auth/users/{made['id']}")
 logs = [(l["action"], l["details"]) for l in boss.get("/api/audit?entity=User").json()["items"]][::-1]
 ok("cada cambio de acceso queda en la auditoría, sin la contraseña", logs[-3:] == [
-    ("CREATE", "Cuenta creada: Cuenta Nueva (nueva), Auditor, con Ver empleados"),
-    ("UPDATE", "Cuenta de Cuenta Nueva (nueva): rol de «Auditor» a «Gestor de RR. HH.»; se le dio: Gestionar asistencia; se le quitó: Ver empleados; cuenta suspendida; contraseña cambiada"),
-    ("DELETE", "Cuenta eliminada: Cuenta Nueva (nueva), Gestor de RR. HH.")] and "1*" not in str(logs), logs)
+    ("CREATE", "Cuenta creada: Cuenta Nueva (nueva), Consulta, con Ver empleados, Ver novedades"),
+    ("UPDATE", "Cuenta de Cuenta Nueva (nueva): rol de «Consulta» a «Talento Humano»; se le dio: Ver la asistencia, Corregir y justificar la asistencia; se le quitó: Ver novedades; cuenta suspendida; contraseña cambiada"),
+    ("DELETE", "Cuenta eliminada: Cuenta Nueva (nueva), Talento Humano")] and "1*" not in str(logs), logs)
 ok("se ve el último ingreso de cada cuenta", {u["username"]: bool(u["last_login"]) for u in boss.get("/api/auth/users").json()}["retirado"] is False and all(u["last_login"] for u in boss.get("/api/auth/users").json() if u["username"] == "jefe"))
 
 session = D.SessionLocal()
-session.add(M.User(username="reglas", full_name="Reglas", role="hr_admin", hashed_password=session.query(M.User).filter_by(username="jefe").one().hashed_password, is_active=True, perm_manage_settings=True))
+session.add(M.User(username="reglas", full_name="Reglas", role="hr_admin", hashed_password=session.query(M.User).filter_by(username="jefe").one().hashed_password, is_active=True, permissions=["rules.edit"]))
 if not session.query(M.SystemConfig).first():
     session.add(M.SystemConfig(company_name="Prueba"))
 session.commit()

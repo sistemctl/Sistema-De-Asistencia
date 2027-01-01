@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, selectinload
 
-from backend.auth import get_current_user, require_see_people, sees_people
+from backend.auth import can, get_current_user, require
 from backend.database import get_db
 from backend.models import AttendanceRecord, Employee, EmployeeLeave
 from backend.services.assets import photo_ref
@@ -48,7 +48,7 @@ def get_kpis(date: str = None, db: Session = Depends(get_db), user=Depends(get_c
     departments.sort(key=lambda d: (d["id"] is None, -d["absent"], -d["late"], -d["total"], d["name"] or ""))
     groups = _count(people)
     return dict(target_date=day.isoformat(), total_employees=len(people), today_present=groups["ontime"] + groups["late"], groups=groups,
-                departments=departments if sees_people(user) else [])  # en un área de una persona, el número ya dice quién faltó
+                departments=departments if can(user, "attendance.view") else [])  # en un área de una persona, el número ya dice quién faltó
 
 
 @router.get("/weekly")
@@ -60,7 +60,7 @@ def get_weekly_data(db: Session = Depends(get_db), _=Depends(get_current_user)):
 
 
 @router.get("/recent-events")
-def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(require_see_people)):
+def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(require("attendance.view"))):
     records = (
         db.query(AttendanceRecord)
         .options(selectinload(AttendanceRecord.employee).options(selectinload(Employee.department), selectinload(Employee.schedule)))
@@ -102,7 +102,7 @@ def _silent(db: Session):
 
 
 @router.get("/attention")
-def get_attention(db: Session = Depends(get_db), _=Depends(require_see_people)):
+def get_attention(db: Session = Depends(get_db), user=Depends(require("employees.view"))):
     """Lo que alguien debe resolver y no depende del día que se esté mirando."""
     missing = lambda condition: func.count(Employee.id).filter(condition)  # noqa: E731
     row = db.query(
@@ -111,7 +111,7 @@ def get_attention(db: Session = Depends(get_db), _=Depends(require_see_people)):
     ).filter(Employee.is_active == True).one()  # noqa: E712
     return dict(
         missing=dict(zip(("department", "position", "schedule", "photo"), row)),
-        silent=_silent(db).count(),
+        silent=_silent(db).count() if can(user, "attendance.view") else 0,
         silent_days=SILENT_DAYS,
         offline=[d.name or "Terminal" for d in active_devices(db) if not d.is_online],
     )
@@ -124,7 +124,7 @@ def _off_text(s: dict) -> str:
 
 
 @router.get("/kpis/details")
-def get_kpi_details(type: str, date: str = None, department: str = None, db: Session = Depends(get_db), _=Depends(require_see_people)):
+def get_kpi_details(type: str, date: str = None, department: str = None, db: Session = Depends(get_db), _=Depends(require("attendance.view"))):
     """Personas de un grupo del día. type: uno de GROUPS, «present», «total» o «silent». department: su número o «none»."""
     person = lambda e: dict(employee_code=e.employee_code, full_name=e.full_name, department=e.department.name if e.department else "-",  # noqa: E731
                             position=e.position.name if e.position else "-")

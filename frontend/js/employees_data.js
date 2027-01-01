@@ -64,7 +64,7 @@ const EmployeeData = {
   showSilent(people) {
     this.people = people;
     const last = r => r.last_mark ? UI.shortDate(r.last_mark.slice(0, 10)) : 'Nunca';
-    if (!Auth.canManageEmployees() || !people.length) return UI.openTable('Sin marcaciones recientes', [...UI.personColumns(['Departamento', 'department'], ['Cargo', 'position']), ['Última marcación', last, 'num']], people);
+    if (!Auth.can('employees.edit') || !people.length) return UI.openTable('Sin marcaciones recientes', [...UI.personColumns(['Departamento', 'department'], ['Cargo', 'position']), ['Última marcación', last, 'num']], people);
     Modal.open('Sin marcaciones recientes', `
       <p class="form-intro">Elige solo a quienes ya no trabajan en la clínica. Al desactivarlos no podrán marcar ni abrir puertas; su historial, su rostro y su huella se conservan.</p>
       ${UI.table([[`<input type="checkbox" id="slAll" aria-label="Elegir todos">`, r => `<input type="checkbox" class="sl-one" value="${r.id}" aria-label="Elegir a ${UI.esc(UI.name(r.full_name))}">`, 'cell-check'],

@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 import backend.config as config
 import backend.routers.employees as routes
 from backend.auth import get_password_hash
+from backend.permissions import ROLES
 from backend.services import live
 from backend.services.assets import Uploads
 
@@ -53,11 +54,9 @@ def device(name, **extra):
 readers = [device("Entrada principal", is_active=True), device("Sede Lima", is_active=True)]
 uci_door, pharmacy_door = device("UCI", purpose="access", is_active=True), device("Farmacia", purpose="access", is_active=False)
 db.add(M.SystemConfig(company_name="Clínica de demostración", entry_tolerance_minutes=10, exit_tolerance_minutes=10))
-on = {f"perm_{p}": True for p in ("manage_employees", "manage_schedules", "manage_attendance", "view_employees", "export_reports", "sync_device")}
 password = get_password_hash("demo")
-for username, name, role, perms in (("admin", "Usuario Demostración", "admin", {}), ("gestor", "Gestor de Prueba", "hr_admin", on),
-                                    ("auditor", "Auditor de Prueba", "viewer", dict(perm_view_employees=True, perm_export_reports=True))):
-    db.add(M.User(username=username, full_name=name, role=role, hashed_password=password, is_active=True, **perms))
+for username, name, role in (("admin", "Usuario Demostración", "admin"), ("gestor", "Gestor de Prueba", "hr_admin"), ("auditor", "Auditor de Prueba", "viewer"), ("soporte", "Soporte de Prueba", "support")):
+    db.add(M.User(username=username, full_name=name, role=role, hashed_password=password, is_active=True, permissions=ROLES[role]["permissions"]))
 week, every = "1,2,3,4,5", "1,2,3,4,5,6,7"
 schedules = [
     M.Schedule(name="Administrativo", shift_type="split", work_start_time="07:30", lunch_start_time="12:00", lunch_end_time="14:00", work_end_time="18:00",

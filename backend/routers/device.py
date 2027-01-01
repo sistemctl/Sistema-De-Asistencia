@@ -14,7 +14,7 @@ from sqlalchemy import DateTime, case, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.auth import get_current_user, check_permission, check_permission_or
+from backend.auth import get_current_user, require
 from backend.database import get_db
 from backend.models import AccessRecord, AttendanceRecord, DeviceAccessDepartment, DeviceAccessPerson, DeviceConfig, Employee, SyncLog
 from backend.schemas import DeviceConfigOut, DeviceConfigUpdate, DeviceStatusOut, SyncLogOut
@@ -23,8 +23,9 @@ from backend.services.audit import log_action
 from backend.utils import get_local_now
 
 router = APIRouter(prefix="/api/device", tags=["device"])
-manage = check_permission("perm_manage_device")
-sync_allowed = check_permission_or("perm_manage_device", "perm_sync_device")
+manage = require("devices.edit")
+sync_allowed = require("devices.sync")
+move_door = require("doors.open")
 
 
 def _get(db: Session, device_id: Optional[int]) -> DeviceConfig:
@@ -488,13 +489,13 @@ def reboot_device(device_id: Optional[int] = None, db: Session = Depends(get_db)
 
 
 @router.post("/open-door")
-def open_door(device_id: Optional[int] = None, db: Session = Depends(get_db), user=Depends(manage)):
+def open_door(device_id: Optional[int] = None, db: Session = Depends(get_db), user=Depends(move_door)):
     return _command(db, device_id, user, lambda c: c.open_door(), "Apertura remota de puerta",
                     "Comando de apertura enviado correctamente.", "No se pudo abrir la puerta")
 
 
 @router.post("/close-door")
-def close_door(device_id: Optional[int] = None, db: Session = Depends(get_db), user=Depends(manage)):
+def close_door(device_id: Optional[int] = None, db: Session = Depends(get_db), user=Depends(move_door)):
     return _command(db, device_id, user, lambda c: c.close_door(), "Cierre remoto de puerta",
                     "Comando de cierre enviado correctamente.", "No se pudo cerrar la puerta")
 

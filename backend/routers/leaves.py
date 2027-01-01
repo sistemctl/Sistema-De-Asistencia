@@ -6,11 +6,11 @@ from datetime import date
 from backend.database import get_db
 from backend.models import EmployeeLeave, Employee
 from backend.schemas import LeaveOut, LeaveCreate, LeaveUpdate
-from backend.auth import get_current_user, check_permission, check_permission_or
+from backend.auth import require
 
 # Permitimos a los gestores de empleados administrar novedades (vacaciones/incapacidades)
-require_manage_leaves = check_permission("perm_manage_employees")
-require_view_leaves = check_permission_or("perm_manage_employees", "perm_view_employees")
+require_manage_leaves = require("leaves.edit")
+require_view_leaves = require("leaves.view")
 
 router = APIRouter(prefix="/api/leaves", tags=["leaves"])
 

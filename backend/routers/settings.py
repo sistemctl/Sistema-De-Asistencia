@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 
 from backend.database import get_db
-from backend.auth import get_current_user, check_permission, require_admin
+from backend.auth import get_current_user, require, require_admin
 from backend.models import SystemConfig, User
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -417,7 +417,7 @@ def update_settings(
 def patch_settings(
     data: SettingsPatchSchema,
     db: Session = Depends(get_db),
-    current_user: User = Depends(check_permission("perm_manage_settings"))
+    current_user: User = Depends(require("rules.edit"))
 ):
     config = db.query(SystemConfig).first()
     if not config:

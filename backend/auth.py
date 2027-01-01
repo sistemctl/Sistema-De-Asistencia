@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from backend.config import SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_HOURS
 from backend.database import get_db
 from backend.models import User
+from backend.permissions import NAMES
 
 # ── Configuración ─────────────────────────────────────────────────────────────
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -93,44 +94,28 @@ def get_current_user(
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
     if current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="Se requieren permisos de administrador")
+        raise HTTPException(status_code=403, detail="Solo un administrador puede hacer esto")
     return current_user
 
 
-def check_permission(perm_name: str):
-    def dep(current_user: User = Depends(get_current_user)):
-        if current_user.role == "admin": # El Super Admin siempre tiene todo permitido
-            return current_user
-        if not getattr(current_user, perm_name, False):
-            raise HTTPException(status_code=403, detail="No tienes los permisos requeridos")
+require_admin.permission = "admin"
+
+
+def can(user: User, permission: str) -> bool:
+    return permission in user.permissions
+
+
+def require(permission: str):
+    """Exige un permiso de backend/permissions.py. «.permission» le dice a las pruebas qué pide cada ruta."""
+    if permission not in NAMES:
+        raise ValueError(f"No existe el permiso {permission}")
+
+    def dep(current_user: User = Depends(get_current_user)) -> User:
+        if not can(current_user, permission):
+            raise HTTPException(status_code=403, detail=f"Tu cuenta no tiene el permiso «{NAMES[permission]}»")
         return current_user
+    dep.permission = permission
     return dep
-
-
-PEOPLE_PERMS = ("perm_view_employees", "perm_manage_employees", "perm_manage_attendance", "perm_export_reports")
-
-
-def sees_people(user: User) -> bool:
-    """Si puede ver quién marcó, llegó tarde o faltó. Los demás solo ven los totales."""
-    return user.role == "admin" or any(getattr(user, perm, False) for perm in PEOPLE_PERMS)
-
-
-def require_see_people(current_user: User = Depends(get_current_user)) -> User:
-    if not sees_people(current_user):
-        raise HTTPException(status_code=403, detail="No tienes los permisos requeridos")
-    return current_user
-
-
-def check_permission_or(perm_primary: str, perm_secondary: str):
-    def dep(current_user: User = Depends(get_current_user)):
-        if current_user.role == "admin": # El Super Admin siempre tiene todo permitido
-            return current_user
-        if getattr(current_user, perm_primary, False) or getattr(current_user, perm_secondary, False):
-            return current_user
-        raise HTTPException(status_code=403, detail="No tienes los permisos requeridos")
-    return dep
-
-
 
 
 _NO_USER_HASH = get_password_hash("nadie entra con esta")

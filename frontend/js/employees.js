@@ -10,7 +10,7 @@ const EmployeesPage = {
   columnNames: { code: 'Código', position: 'Cargo', dept: 'Departamento', schedule: 'Horario', device: 'Sincronización', creds: 'Credenciales', status: 'Estado' },
 
   async render() {
-    const isAdmin = Auth.canManageEmployees();
+    const isAdmin = Auth.can('employees.edit');
     const select = (id, label, all) => `<div class="field"><label for="${id}">${label}</label><select id="${id}"><option value="">${all}</option></select></div>`;
 
     document.getElementById('pageContent').innerHTML = `
@@ -196,7 +196,7 @@ const EmployeesPage = {
     if (!this.items.length) {
       container.innerHTML = this.filtered
         ? UI.empty('Ningún empleado coincide con los filtros', '', '<button class="btn btn-secondary" onclick="document.getElementById(\'btnClearFilters\').click()">Quitar los filtros</button>')
-        : UI.empty('Aún no hay empleados', 'Crea el primero o impórtalos de la terminal.', Auth.canManageEmployees() ? '<button class="btn btn-primary" onclick="EmployeesPage.openForm()">Nuevo empleado</button>' : '');
+        : UI.empty('Aún no hay empleados', 'Crea el primero o impórtalos de la terminal.', Auth.can('employees.edit') ? '<button class="btn btn-primary" onclick="EmployeesPage.openForm()">Nuevo empleado</button>' : '');
     } else {
       container.innerHTML = this.view() === 'table' ? this.tableHtml() : `<div class="employee-grid">${this.items.map(e => this.cardHtml(e)).join('')}</div>`;
     }
@@ -215,12 +215,12 @@ const EmployeesPage = {
     return `${UI.esc(s.name)}<div class="cell-note">${s.shift_type === 'flexible' ? 'Flexible' : `${s.work_start_time} a ${s.work_end_time}`}</div>`;
   },
 
-  syncText(e, isAdmin) {
+  syncText(e, canSend) {
     const where = UI.esc((e.pending_devices || []).join(', '));
     if (!e.is_active) return where ? `<span class="badge badge-red" title="Aún puede usar esa terminal">Bloqueo pendiente</span><div class="cell-note">${where}</div>` : '<span class="cell-muted">Bloqueado</span>';
     if (e.open_devices?.length) return `<span class="badge badge-red" title="Aún puede marcar o acceder en esa terminal">Bloqueo pendiente</span><div class="cell-note">${UI.esc(e.open_devices.join(', '))}</div>`;
     if (e.synced_to_device && !where) return `<span class="sync-ok">${Icons.check()} Sincronizado</span>`;
-    return `${isAdmin
+    return `${canSend
       ? `<button type="button" class="btn btn-secondary btn-sm" id="sync-badge-${e.id}" onclick="EmployeesPage.syncEmployeeToDevice(${e.id})" title="No está en la terminal o tiene cambios pendientes">Sincronizar</button>`
       : '<span class="badge badge-yellow">Pendiente</span>'}${where ? `<div class="cell-note">Pendiente en ${where}</div>` : ''}`;
   },
@@ -234,6 +234,7 @@ const EmployeesPage = {
   status: e => e.is_active ? '<span class="badge badge-green">Activo</span>' : `<span class="badge badge-gray">Inactivo</span>${e.inactive_since ? `<div class="cell-note">Hasta ${EmployeesPage.day(e.inactive_since)}</div>` : ''}`,
 
   actions(e) {
+    if (!Auth.can('employees.edit')) return e.is_active ? `<div class="row-actions"><button type="button" class="btn btn-secondary btn-sm" onclick="EmployeesPage.enroll(${e.id})">Enrolar</button></div>` : '';
     return `<div class="row-actions">
       ${UI.iconButton(Icons.edit(), 'Editar', `EmployeesPage.openForm(${e.id})`)}
       <button type="button" class="btn-icon" aria-haspopup="menu" aria-expanded="false" title="Más acciones" aria-label="Más acciones de ${UI.esc(UI.name(e.full_name))}" onclick="EmployeesPage.rowMenu(this, ${e.id})">${UI.icon(UI.dots)}</button>
@@ -241,7 +242,7 @@ const EmployeesPage = {
   },
 
   tableHtml() {
-    const isAdmin = Auth.canManageEmployees();
+    const isAdmin = Auth.can('employees.edit'), canEnroll = Auth.can('employees.enroll');
     return `
       <div class="table-wrap">
         <table class="employees-table">
@@ -249,7 +250,7 @@ const EmployeesPage = {
             ${isAdmin ? '<th class="cell-check"><span class="sr-only">Elegir</span></th>' : ''}
             <th>Empleado</th>
             ${Object.entries(this.columnNames).map(([col, name]) => `<th class="col-${col}">${name}</th>`).join('')}
-            ${isAdmin ? '<th class="cell-actions"><span class="sr-only">Acciones</span></th>' : ''}
+            ${canEnroll ? '<th class="cell-actions"><span class="sr-only">Acciones</span></th>' : ''}
           </tr></thead>
           <tbody id="empTable">
             ${this.items.map(e => `
@@ -264,10 +265,10 @@ const EmployeesPage = {
                 <td class="col-position">${UI.esc(e.position?.name || '—')}</td>
                 <td class="col-dept">${UI.esc(e.department?.name || '—')}</td>
                 <td class="col-schedule">${this.scheduleText(e)}</td>
-                <td class="col-device">${this.syncText(e, isAdmin)}</td>
+                <td class="col-device">${this.syncText(e, canEnroll)}</td>
                 <td class="col-creds">${this.credentials(e)}</td>
                 <td class="col-status">${this.status(e)}</td>
-                ${isAdmin ? `<td class="cell-actions">${this.actions(e)}</td>` : ''}
+                ${canEnroll ? `<td class="cell-actions">${this.actions(e)}</td>` : ''}
               </tr>`).join('')}
           </tbody>
         </table>
@@ -275,7 +276,7 @@ const EmployeesPage = {
   },
 
   cardHtml(e) {
-    const isAdmin = Auth.canManageEmployees();
+    const isAdmin = Auth.can('employees.edit'), canEnroll = Auth.can('employees.enroll');
     return `
       <article class="employee-card">
         <header>
@@ -283,14 +284,14 @@ const EmployeesPage = {
           <button type="button" class="cell-person" onclick="EmployeesPage.showProfile(${e.id})" title="Ver ficha">
             ${this.photo(e)}<span>${UI.esc(UI.name(e.full_name))}<span class="cell-note">${UI.esc(e.position?.name || 'Sin cargo')}</span></span>
           </button>
-          ${isAdmin ? this.actions(e) : ''}
+          ${canEnroll ? this.actions(e) : ''}
         </header>
         <dl>
           <div><dt>Código</dt><dd><code class="copyable" title="Copiar código">${UI.esc(e.employee_code)}</code></dd></div>
           <div><dt>Departamento</dt><dd>${UI.esc(e.department?.name || 'Sin departamento')}</dd></div>
           <div><dt>Horario</dt><dd>${this.scheduleText(e)}</dd></div>
         </dl>
-        <footer>${this.status(e)}${this.credentials(e)}<span class="grow"></span>${this.syncText(e, isAdmin)}</footer>
+        <footer>${this.status(e)}${this.credentials(e)}<span class="grow"></span>${this.syncText(e, canEnroll)}</footer>
       </article>`;
   },
 
@@ -420,7 +421,7 @@ const EmployeesPage = {
   async showProfile(id) {
     try {
       const { employee: emp, stats, devices = [], doors = [], recent_records: records = [] } = await API.get(`/api/employees/${id}/attendance-summary`);
-      const isAdmin = Auth.canManageEmployees();
+      const isAdmin = Auth.can('employees.edit');
       const item = this.items.find(e => e.id === id);
       const stat = (label, value, sub) => `<div class="stat"><span class="stat-label">${label}</span><span class="stat-value">${value}</span><span class="stat-sub">${sub}</span></div>`;
       const types = { entry: 'Entrada', exit: 'Salida' };
@@ -441,7 +442,7 @@ const EmployeesPage = {
         ${shown.length ? `<h4 class="sheet-title">Puertas</h4><div class="sheet-devices">${shown.map(d => d.allowed
           ? `<span class="badge badge-${d.synced ? 'green' : 'gray'}">${UI.esc(d.name)}: ${UI.esc(d.reason.toLowerCase())}${d.synced ? '' : ', sincronización pendiente'}</span>`
           : `<span class="badge badge-red">${UI.esc(d.name)}: ${emp.is_active ? 'sin permiso, retiro pendiente' : 'bloqueo pendiente'}</span>`).join('')}</div>` : ''}
-        <h4 class="sheet-title">${emp.is_active ? `Últimos ${stats.total_days} días` : 'Últimos 30 días, hasta su retiro'}</h4>
+        ${stats ? `<h4 class="sheet-title">${emp.is_active ? `Últimos ${stats.total_days} días` : 'Últimos 30 días, hasta su retiro'}</h4>
         <div class="stat-grid compact">
           ${stat('Días asistidos', stats.days_present, `de ${stats.total_days}`)}
           ${stat('Días sin asistir', stats.days_absent, 'incluye descansos y festivos')}
@@ -454,11 +455,10 @@ const EmployeesPage = {
           ['Hora', r => new Date(r.event_time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }), 'cell-time'],
           ['Tipo', r => `${types[r.event_type] || 'Marcación'}${r.is_late && r.event_type === 'entry' ? ' <span class="badge badge-yellow">Tardanza</span>' : ''} ${UI.rejected(r.rejected)}`],
           ['Medio', r => `${UI.method(r.auth_method)}${r.device_name ? `<div class="cell-note">${UI.esc(r.device_name)}</div>` : ''}`],
-        ], records)}`,
-        `${isAdmin ? `
-          ${emp.is_active ? button('Enrolar en la terminal', `EmployeesPage.enroll(${id})`) : ''}
-          ${item?.qr_enabled ? button('Imprimir credencial', `EmployeesPage.showBadge(${id})`) : ''}` : ''}
-         ${button('Ver reporte', `Modal.close(); ReportsPage.openForEmployee(${id})`)}
+        ], records)}` : ''}`,
+        `${emp.is_active && Auth.can('employees.enroll') ? button('Enrolar en la terminal', `EmployeesPage.enroll(${id})`) : ''}
+         ${isAdmin && item?.qr_enabled ? button('Imprimir credencial', `EmployeesPage.showBadge(${id})`) : ''}
+         ${!Auth.can('reports.view') ? '' : button('Ver reporte', `Modal.close(); ReportsPage.openForEmployee(${id})`)}
          ${isAdmin ? button('Editar', `EmployeesPage.openForm(${id})`, 'btn-primary') : button('Cerrar', 'Modal.close()')}`);
       document.getElementById('modalBox').style.maxWidth = '680px';
     } catch (e) {
@@ -559,7 +559,7 @@ const EmployeesPage = {
 
   // ── Terminales y accesos autorizados ─────────────────────────────────────────
   devicesSection() {
-    const can = Auth.canManageDevice(), readers = this.devices.filter(d => d.purpose !== 'access'), doors = this.devices.filter(d => d.purpose === 'access');
+    const can = Auth.can('devices.edit'), readers = this.devices.filter(d => d.purpose !== 'access'), doors = this.devices.filter(d => d.purpose === 'access');
     const row = (d, control) => `<div class="rule-row">
       <div class="rule-text"><strong>${UI.esc(d.name)}</strong><span id="fDeviceState${d.id}" aria-live="polite"></span></div>
       <div class="rule-control">${control}</div>
@@ -583,7 +583,7 @@ const EmployeesPage = {
   /* Biométricos en los que podrá marcar. Sin equipos o sin permiso para cambiarlos no hay nada que revisar */
   chosenReaders() {
     const readers = this.devices.filter(d => d.purpose !== 'access'), active = readers.filter(d => d.is_active !== false);
-    if (!Auth.canManageDevice() || !readers.some(d => this.chosenRule(d) !== d.rule)) return null;
+    if (!Auth.can('devices.edit') || !readers.some(d => this.chosenRule(d) !== d.rule)) return null;
     return (active.length ? active : readers).filter(d => this.chosenRule(d) === 'allow');
   },
 
@@ -683,7 +683,7 @@ const EmployeesPage = {
     this.showProblem(field, problem);
     if (problem) return;
 
-    const rules = Auth.canManageDevice() ? Object.fromEntries(this.devices.filter(d => this.chosenRule(d) !== d.rule).map(d => [d.id, this.chosenRule(d)])) : {};
+    const rules = Auth.can('devices.edit') ? Object.fromEntries(this.devices.filter(d => this.chosenRule(d) !== d.rule).map(d => [d.id, this.chosenRule(d)])) : {};
     if (!id && Object.keys(rules).length) body.device_rules = rules;
     // Solo lo que cambió: enviar el horario borra los turnos futuros, y enviar el carné
     // desactivado borra la tarjeta, aunque nadie los haya tocado

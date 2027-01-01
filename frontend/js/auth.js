@@ -81,18 +81,24 @@ const API = {
 const Auth = {
   user: () => JSON.parse(localStorage.getItem('user') || 'null'),
   isAdmin: () => Auth.user()?.role === 'admin',
-  canManageUsers: () => Auth.isAdmin(),
-  canManageDevice: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_device,
-  canManageSettings: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_settings,
-  canManageEmployees: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_employees,
-  canManageSchedules: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_schedules,
-  canExportReports: () => Auth.isAdmin() || !!Auth.user()?.perm_export_reports,
-  canViewAccess: () => Auth.canExportReports() || Auth.canManageDevice(),
-  canManageAttendance: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_attendance,
-  canSyncDevice: () => Auth.isAdmin() || !!Auth.user()?.perm_sync_device || !!Auth.user()?.perm_manage_device,
-  canViewEmployees: () => Auth.isAdmin() || !!Auth.user()?.perm_view_employees || !!Auth.user()?.perm_manage_employees,
+  /* Permisos de backend/permissions.py. El servidor vuelve a comprobarlos en cada pedido */
+  can: permission => !!Auth.user()?.permissions?.includes(permission),
 
+  // Con cualquiera de estos permisos se abre la pantalla. Las que no están aquí las ve todo el mundo
+  pages: {
+    attendance: ['attendance.view'], leaves: ['leaves.view'], access: ['doors.view'], reports: ['reports.view', 'payroll.view'],
+    employees: ['employees.view'], areas: ['employees.view'], schedules: ['schedules.view', 'rules.edit'], device: ['devices.edit'], system: ['rules.edit'],
+  },
+  canOpen: page => page === 'users' ? Auth.isAdmin() : !Auth.pages[page] || Auth.pages[page].some(Auth.can),
 
+  /* Trae los permisos actuales de la cuenta: pudieron cambiar con la sesión abierta. Responde si cambiaron */
+  async refresh() {
+    const key = u => JSON.stringify([u?.role, u?.role_name, u?.permissions]), before = key(Auth.user());
+    const user = await API.get('/api/auth/me');
+    if (!user) return false;
+    localStorage.setItem('user', JSON.stringify(user));
+    return key(user) !== before;
+  },
 
   logout() {
     fetch('/api/auth/logout', { method: 'POST', keepalive: true }).catch(() => {});

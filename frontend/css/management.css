@@ -337,7 +337,12 @@ button.cal-chip:hover { background: var(--surface-3); }
 .dir-empty { padding: 9px 10px; }
 .password-hint { margin: -8px 0 14px; }
 .own-hint { margin: -8px 0 14px; }
-#uPerms { margin-bottom: 14px; }
+#uPerms { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 20px; margin-bottom: 14px; }
+.perm-set { min-width: 0; margin: 0; padding: 0; border: none; }
+.perm-set legend { padding: 0 0 4px; font-size: .8125rem; font-weight: 600; color: var(--text-2); }
+.perm-set label { display: flex; align-items: center; gap: 9px; min-height: 32px; font-size: .875rem; cursor: pointer; }
+.perm-group th { padding: 14px 14px 8px; text-align: left !important; }
+.perm-later { margin-top: 12px; }
 .password-hint + .choice { margin-bottom: 18px; }
 .perm-matrix { max-width: 860px; }
 .perm-matrix th:not(:first-child), .perm-matrix td:not(:first-child) { text-align: center; }

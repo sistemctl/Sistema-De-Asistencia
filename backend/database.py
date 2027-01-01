@@ -62,6 +62,8 @@ def _prepare_tables():
     run_access_migration(engine)
     from migrations.migration_employee_inactive import run_migration as run_inactive_migration
     run_inactive_migration(engine)
+    from migrations.migration_permissions import run_migration as run_permissions_migration
+    run_permissions_migration(engine)
     from migrations.migration_attendance_index import run_migration as run_index_migration
     try:
         run_index_migration(engine)

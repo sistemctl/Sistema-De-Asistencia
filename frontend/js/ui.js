@@ -31,6 +31,7 @@ const UI = {
     pdf: ['html2canvas-1.4.1.js', 'jspdf-2.5.1.js'],
     qr: ['qrcode-1.0.0.js'],
     lunch: ['/js/attendance_lunch.js'],
+    users: ['/js/users.js'],
     plan: ['/static/schedules_plan.css', '/js/schedules_plan.js'], // pantalla que se abre poco: no pesa en la primera carga
   },
   _loading: {},

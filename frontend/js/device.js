@@ -32,7 +32,7 @@ const DevicePage = {
           <strong>${this.name(d)}</strong><span class="cell-muted">${this.isDoor(d) ? 'Solo acceso' : 'Asistencia'} · ${UI.esc(d.ip_address)}</span>
           <span class="device-state ${cls}"><i></i>${state}</span></button>`;
       }).join('')}
-      ${Auth.isAdmin() ? '<button type="button" class="device-card device-add" onclick="DevicePage.openAdd()"><strong>+ Agregar terminal</strong><span class="cell-muted">De asistencia o de control de acceso</span></button>' : ''}`;
+      ${Auth.can('devices.edit') ? '<button type="button" class="device-card device-add" onclick="DevicePage.openAdd()"><strong>+ Agregar terminal</strong><span class="cell-muted">De asistencia o de control de acceso</span></button>' : ''}`;
   },
 
   selectDevice(id) {
@@ -47,8 +47,8 @@ const DevicePage = {
 
   tabs() {
     return [['device_status', 'Estado y conexión'], ...(this.isDoor(this.current()) ? [['access_people', 'Personal autorizado']] : []),
-      ...(Auth.isAdmin() && this.current()?.is_active !== false ? [['people', 'Enrolamiento pendiente']] : []),
-      ...(Auth.isAdmin() ? [['remote_control', 'Control remoto'], ['device_settings', 'Autenticación y voz']] : []),
+      ...(Auth.can('devices.edit') && this.current()?.is_active !== false ? [['people', 'Enrolamiento pendiente']] : []),
+      ...(Auth.can('devices.edit') ? [['remote_control', 'Control remoto'], ['device_settings', 'Autenticación y voz']] : []),
       ['sync_history', 'Historial de sincronización']];
   },
 
@@ -106,7 +106,7 @@ const DevicePage = {
     };
     const row = p => `<div class="fix-row"><div><strong>${UI.esc(UI.name(p.name))}</strong><span class="cell-muted">${UI.esc(p.code)} · ${reasons[p.reason](p)}</span></div>
       <div class="fix-actions">${p.reason === 'missing' || p.reason === 'not_sent' ? `<button class="btn btn-secondary btn-sm" onclick="DevicePage.sendPeople([${p.id}], this)">Sincronizar</button>`
-        : `${door ? '' : `<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.enroll(${p.id})">Enrolar rostro</button>`}<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.openForm(${p.id})">${p.reason === 'rejected' ? 'Cambiar foto' : 'Cargar foto'}</button>`}
+        : `${door ? '' : `<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.enroll(${p.id})">Enrolar rostro</button>`}${Auth.can('employees.edit') ? `<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.openForm(${p.id})">${p.reason === 'rejected' ? 'Cambiar foto' : 'Cargar foto'}</button>` : ''}`}
         ${p.identifies || p.reason === 'missing' ? '' : p.finger_elsewhere ? `<button class="btn btn-secondary btn-sm" onclick="DevicePage.sendPeople([${p.id}], this, true)">Copiar huella</button>`
         : door ? '' : `<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.enroll(${p.id}, { start: 'finger' })">Enrolar huella</button>`}</div></div>`;
     const group = (title, text, people) => `<section class="card rule-group"><h3>${title} <small>${n(people.length)}</small></h3><p>${text}</p><div class="fix-list">${people.map(row).join('')}</div></section>`;
@@ -174,7 +174,7 @@ const DevicePage = {
 
   // ── Estado y conexión ──────────────────────────────────────────────────────
   async renderStatus(content) {
-    const admin = Auth.isAdmin(), d = this.current(), paused = d?.is_active === false, several = this.devices.length > 1, door = this.isDoor(d);
+    const admin = Auth.can('devices.edit'), d = this.current(), paused = d?.is_active === false, several = this.devices.length > 1, door = this.isDoor(d);
     const canPause = door || this.devices.filter(x => !this.isDoor(x) && x.is_active !== false).length > 1;
     const results = '<div id="deviceReport"></div><div id="deviceSend"></div>';
     content.innerHTML = `
@@ -269,7 +269,7 @@ const DevicePage = {
   async loadStatus() {
     try {
       const id = this.deviceId;
-      const [s, d] = await Promise.all([API.get(this.url('status')), Auth.isAdmin() ? API.get(this.url('detail')).catch(() => null) : null]);
+      const [s, d] = await Promise.all([API.get(this.url('status')), Auth.can('devices.edit') ? API.get(this.url('detail')).catch(() => null) : null]);
       if (id !== this.deviceId) return; // se eligió otro equipo mientras respondía
       const row = document.getElementById('deviceKpisRow');
       if (!row || !s) return;
@@ -293,7 +293,7 @@ const DevicePage = {
   },
 
   async loadConfig() {
-    if (!Auth.isAdmin()) return;
+    if (!Auth.can('devices.edit')) return;
     try {
       const c = await API.get(this.url('config'));
       const set = (id, value) => { document.getElementById(id).value = value ?? ''; };
@@ -657,7 +657,7 @@ const DevicePage = {
     const which = this.devices.length > 1 ? `Estas órdenes se aplican solo a ${this.name(this.current())}.` : '';
     return `
       <div class="rules">
-        ${UI.settingGroup('Puerta', which, [
+        ${!Auth.can('doors.open') ? '' : UI.settingGroup('Puerta', which, [
           action('Abrir la puerta', 'La abre durante unos segundos, igual que una identificación válida.', 'Abrir puerta', 'remoteOpenDoor'),
           action('Cerrar la puerta', 'La bloquea de inmediato.', 'Cerrar puerta', 'remoteCloseDoor'),
         ])}

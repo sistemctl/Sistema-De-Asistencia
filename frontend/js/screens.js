@@ -63,15 +63,17 @@ const AttendanceScreen = tabbedPage('attendance', () => [
   ['recent', 'Últimas marcaciones', c => AttendancePage.renderRecent(c)],
   ['rejected', 'Marcaciones observadas', c => RejectedPage.render(c)],
 ], {
-  action: () => Auth.canManageEmployees() && `<button class="btn btn-primary" onclick="AttendancePage.openManualPunchModal()">${Icons.plus()} Registrar marcación</button>`,
+  action: () => Auth.can('attendance.edit') && `<button class="btn btn-primary" onclick="AttendancePage.openManualPunchModal()">${Icons.plus()} Registrar marcación</button>`,
 });
 
 const SchedulesScreen = tabbedPage('schedules', () => [
-  ['catalog', 'Horarios', c => SchedulesPage.renderCatalog(c)],
-  ['reference', 'Turnos de referencia', c => ReferenceShiftsPage.render(c)],
-  ['plan', 'Cuadro mensual', lazy('plan', c => ShiftPlanPage.render(c))],
-  ['matrix', 'Programación semanal', c => SchedulesPage.renderWeeklyMatrix(c)],
-  ['calendar', 'Calendario', c => SchedulesPage.renderCalendar(c)],
+  ...(Auth.can('schedules.view') ? [
+    ['catalog', 'Horarios', c => SchedulesPage.renderCatalog(c)],
+    ['reference', 'Turnos de referencia', c => ReferenceShiftsPage.render(c)],
+    ['plan', 'Cuadro mensual', lazy('plan', c => ShiftPlanPage.render(c))],
+    ['matrix', 'Programación semanal', c => SchedulesPage.renderWeeklyMatrix(c)],
+    ['calendar', 'Calendario', c => SchedulesPage.renderCalendar(c)],
+  ] : []),
   ['holidays', 'Festivos', () => HolidaysPage.render()],
 ]);
 
@@ -81,12 +83,12 @@ const AreasScreen = tabbedPage('areas', () => [
 ]);
 
 const UsersScreen = tabbedPage('users', () => [
-  ['list', 'Usuarios', c => UsersPage.renderList(c)],
-  ['matrix', 'Permisos por rol', c => { c.innerHTML = UsersPage.matrix(); }],
+  ['list', 'Usuarios', lazy('users', c => UsersPage.renderList(c))],
+  ['matrix', 'Roles', lazy('users', c => UsersPage.renderRoles(c))],
 ]);
 
 const SystemScreen = tabbedPage('system', () => [
-  Auth.canManageSettings() && ['rules', 'Reglas de asistencia', () => SystemSettingsPage.render()],
+  Auth.can('rules.edit') && ['rules', 'Reglas de asistencia', () => SystemSettingsPage.render()],
   ...(Auth.isAdmin() ? [
     ['branding', 'Apariencia', c => SystemConfigPage.open('branding', c)],
     ['email_settings', 'Correo', c => SystemConfigPage.open('email_settings', c)],

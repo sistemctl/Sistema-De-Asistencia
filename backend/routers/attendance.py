@@ -8,10 +8,10 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, selectinload
 from pathlib import Path
 
-from backend.auth import get_current_user, check_permission, check_permission_or
+from backend.auth import require
 
-require_view_attendance = check_permission_or("perm_manage_attendance", "perm_export_reports")
-require_manage_attendance = check_permission("perm_manage_attendance")
+require_view_attendance = require("attendance.view")
+require_manage_attendance = require("attendance.edit")
 
 from backend.database import get_db
 from backend.services import devices, lunch, payroll

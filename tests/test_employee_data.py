@@ -20,7 +20,7 @@ db.add_all([M.SystemConfig(company_name="Prueba"), *(M.Department(id=i, name=n) 
             *(M.Position(id=i, name=n) for i, n in enumerate(("AUXILIAR ENFERMERIA", "PROFESIONAL  DE CARTERA"), 1)),
             M.Schedule(id=1, name="Marcaciones", shift_type="flexible", work_start_time="00:00", work_end_time="00:00", work_days=every),
             M.Schedule(id=2, name="CORRIDO", shift_type="continuous", work_start_time="06:00", work_end_time="18:00", work_days=every),
-            M.User(id=1, username="jefe", full_name="Jefe", role="admin", hashed_password="x", is_active=True), M.User(id=2, username="mira", full_name="Mira", role="viewer", hashed_password="x", is_active=True, perm_view_employees=True)])
+            M.User(id=1, username="jefe", full_name="Jefe", role="admin", hashed_password="x", is_active=True), M.User(id=2, username="mira", full_name="Mira", role="viewer", hashed_password="x", is_active=True, permissions=["schedules.view"])])
 db.commit()
 people = {}
 for code, name, dept, pos, sched, active in (("101", "Ana", None, None, 1, True), ("102", "Beto", 1, None, 1, True), ("00103", "Caro", None, 1, None, True), ("104", "Dani", 1, 1, 1, True), ("105", "Eva", None, None, 1, False), ("106", "=1+1", None, None, 1, True)):

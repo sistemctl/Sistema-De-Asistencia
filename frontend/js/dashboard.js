@@ -41,7 +41,7 @@ const DashboardPage = {
             <div class="panel-head"><h3 class="panel-title" id="dayTitle">Resumen de la jornada</h3></div>
             <div id="dayBody"><div class="skeleton sk-kpi"></div></div>
           </article>
-          <article class="card" style="order:4">
+          <article class="card" style="order:4" ${this.canSeePeople() ? '' : 'hidden'}>
             <div class="panel-head">
               <div>
                 <h3 class="panel-title">Marcaciones en tiempo real</h3>
@@ -57,7 +57,7 @@ const DashboardPage = {
             <div class="panel-head"><h3 class="panel-title">Pendientes</h3></div>
             <div id="attentionBody"><div class="skeleton sk-kpi"></div></div>
           </article>
-          <article class="card" style="order:3">
+          <article class="card" style="order:3" ${this.canSeePeople() ? '' : 'hidden'}>
             <div class="panel-head">
               <div>
                 <h3 class="panel-title">Por departamento</h3>
@@ -157,7 +157,7 @@ const DashboardPage = {
       </table>`;
   },
 
-  canSeePeople: () => Auth.canViewEmployees() || Auth.canManageAttendance() || Auth.canExportReports(),
+  canSeePeople: () => Auth.can('attendance.view'),
 
   async showPeople(type, area) {
     const names = { total: 'Todo el personal' };
@@ -187,7 +187,7 @@ const DashboardPage = {
   // ── Por atender ──────────────────────────────────────────────────────────────
   async loadAttention() {
     try {
-      this.attention = this.canSeePeople() ? await API.get('/api/dashboard/attention') : {};
+      this.attention = Auth.can('employees.view') ? await API.get('/api/dashboard/attention') : {};
       this.paintAttention();
     } catch (e) {
       console.error('Error cargando lo pendiente:', e);
@@ -206,15 +206,15 @@ const DashboardPage = {
     if (this.canSeePeople()) add(this.overdue, `<strong>${people(this.overdue)}</strong> sin marcación de entrada después de la hora prevista`, "DashboardPage.showPeople('absent')", 'Ver el detalle');
     if (a.offline?.length) {
       const text = `<strong>${UI.esc(a.offline.join(', '))}</strong> sin conexión`;
-      rows.push(Auth.isAdmin() ? `<button type="button" class="attention-row" onclick="location.hash='device'"><span>${text}</span><small>Ver la terminal</small></button>`
+      rows.push(Auth.canOpen('device') ? `<button type="button" class="attention-row" onclick="location.hash='device'"><span>${text}</span><small>Ver la terminal</small></button>`
         : `<div class="attention-row"><span>${text}</span><small>Informa al administrador del sistema</small></div>`);
     }
-    if (Auth.canManageEmployees() && a.missing) {
+    if (Auth.can('employees.edit') && a.missing) {
       for (const [key, filter, name] of [['department', 'filterDept', 'departamento'], ['schedule', 'filterSchedule', 'horario'], ['position', 'filterPosition', 'cargo'], ['photo', 'filterPhoto', 'foto']]) {
         add(a.missing[key], `<strong>${people(a.missing[key])}</strong> sin ${name}`, `EmployeesPage.openFiltered({ ${filter}: 'none', filterStatus: 'true' })`, 'Completar los datos en Empleados');
       }
     }
-    add(a.silent, `<strong>${people(a.silent)}</strong> sin marcaciones en ${a.silent_days} días`, "DashboardPage.showPeople('silent')", Auth.canManageEmployees() ? 'Revisar y desactivar a quienes se retiraron' : 'Verificar si continúan vinculados');
+    add(a.silent, `<strong>${people(a.silent)}</strong> sin marcaciones en ${a.silent_days} días`, "DashboardPage.showPeople('silent')", Auth.can('employees.edit') ? 'Revisar y desactivar a quienes se retiraron' : 'Verificar si continúan vinculados');
     body.innerHTML = rows.length ? rows.join('') : UI.empty('Todo al día', 'No hay nada pendiente por resolver.');
   },
 
@@ -277,6 +277,7 @@ const DashboardPage = {
   },
 
   async loadLiveFeed() {
+    if (!this.canSeePeople()) return;
     try {
       const data = await API.get(`/api/dashboard/recent-events?limit=${this.LIVE}`);
       const body = document.getElementById('liveFeedBody');
@@ -287,7 +288,7 @@ const DashboardPage = {
     } catch (e) {
       console.error('Error cargando marcaciones recientes:', e);
       const body = document.getElementById('liveFeedBody');
-      if (body) body.innerHTML = UI.empty(e.status === 403 ? 'Tu usuario no tiene permiso para consultar las marcaciones' : 'No se pudieron cargar las marcaciones');
+      if (body) body.innerHTML = UI.empty('No se pudieron cargar las marcaciones');
     }
   },
 

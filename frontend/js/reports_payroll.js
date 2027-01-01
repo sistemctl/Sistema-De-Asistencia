@@ -78,7 +78,7 @@ const ReportsPayroll = {
   },
 
   go(page) {
-    const self = ReportsPayroll, state = document.getElementById('pyState').value, size = 50, { from, to } = UI.range('pyDates'), canReview = Auth.canManageAttendance() || Auth.canExportReports();
+    const self = ReportsPayroll, state = document.getElementById('pyState').value, size = 50, { from, to } = UI.range('pyDates');
     const rows = self.rows.filter(r => !state || (state === 'review' ? r.review : r.state === 'Completo'));
     self.page = page;
     document.getElementById('pyTable').innerHTML = rows.slice((page - 1) * size, page * size).map(r => {
@@ -88,7 +88,7 @@ const ReportsPayroll = {
         <td><strong>${UI.esc(UI.name(r.employee_name))}</strong><div class="cell-note">${UI.esc(r.employee_code)}${r.department ? ` · ${UI.esc(r.department)}` : ''}</div>${extra ? `<div class="cell-note only-mobile-block">${extra}</div>` : ''}</td>
         <td class="num hide-mobile">${r.shifts}</td>${cell('day')}${cell('night')}${cell('holiday_day')}${cell('holiday_night')}
         <td class="num"><strong>${UI.time(r.total)}</strong>${r.open ? '<div class="cell-note">En curso</div>' : ''}</td>${cell('over')}
-        <td class="num">${r.review ? `<button type="button" class="badge badge-yellow" ${canReview ? '' : 'disabled'} onclick="ReviewPage.openFor(${UI.arg(r.employee_code)}, '${from}', '${to}')" aria-label="Revisar ${r.review} ${r.review === 1 ? 'jornada' : 'jornadas'} de ${UI.esc(UI.name(r.employee_name))}">${r.review}</button>` : '<span class="cell-muted">—</span>'}</td>
+        <td class="num">${r.review ? `<button type="button" class="badge badge-yellow" onclick="ReviewPage.openFor(${UI.arg(r.employee_code)}, '${from}', '${to}')" aria-label="Revisar ${r.review} ${r.review === 1 ? 'jornada' : 'jornadas'} de ${UI.esc(UI.name(r.employee_name))}">${r.review}</button>` : '<span class="cell-muted">—</span>'}</td>
       </tr>`;
     }).join('') || `<tr><td colspan="9">${UI.empty('Sin empleados', 'Prueba con otras fechas o borra los filtros.')}</td></tr>`;
     const pages = Math.max(1, Math.ceil(rows.length / size));

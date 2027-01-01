@@ -1,6 +1,11 @@
 """Datos ficticios para `preview_frontend.py --mock`. Ningún nombre corresponde a personas reales."""
 import json
+import sys
 from datetime import date, datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from backend.permissions import GROUPS, ROLES  # noqa: E402
 
 NOW = datetime.now().replace(microsecond=0)
 TODAY = NOW.date()
@@ -57,19 +62,15 @@ SETTINGS = dict(
     backup_dir="backups", backup_retention_days=7, button_style="rounded", sidebar_style="dark", theme_preset="light",
     card_style="glass", enable_mesh_bg=True)
 
-PERMS = ["users", "device", "settings", "employees", "schedules", "attendance"]
-
-
-def _user(i, name, username, role, on):
+def _user(i, name, username, role):
     u = dict(id=i, username=username, full_name=name, role=role, is_active=i != 4, force_password_change=False,
              created_at=CREATED, last_login=None if i == 4 else (NOW - timedelta(hours=i * 5)).isoformat())
-    u.update({f"perm_manage_{p}": on for p in PERMS})
-    u.update(perm_export_reports=True, perm_sync_device=on, perm_view_employees=True)
+    u.update(role_name=ROLES[role]["name"], permissions=ROLES[role]["permissions"])
     return u
 
 
-USERS = [_user(1, "Usuario Demostración", "admin", "admin", True), _user(2, "Gestor de Prueba", "gestor", "hr_admin", True),
-         _user(3, "Auditor de Prueba", "auditor", "viewer", False), _user(4, "Usuario Inactivo", "inactivo", "viewer", False)]
+USERS = [_user(1, "Usuario Demostración", "admin", "admin"), _user(2, "Gestor de Prueba", "gestor", "hr_admin"),
+         _user(3, "Auditor de Prueba", "auditor", "viewer"), _user(4, "Usuario Inactivo", "inactivo", "viewer")]
 
 
 def _summary(emp, d, k):
@@ -185,6 +186,8 @@ REPORT = dict(model="DS-DEMO-02", firmware="V0.0.0", serial="DEMO-0002", capacit
 def get(path, q):
     if path == "/api/settings/public" or path == "/api/settings":
         return SETTINGS
+    if path == "/api/auth/roles":
+        return {"roles": [dict(r, id=i) for i, r in ROLES.items()], "groups": [dict(name=g, permissions=[dict(id=i, name=n, needs=d) for i, (n, d) in items.items()]) for g, items in GROUPS.items()]}
     if path == "/api/auth/users":
         return USERS
     if path == "/api/auth/me":

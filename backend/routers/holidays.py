@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 import holidays
 
 from backend.database import get_db
-from backend.auth import get_current_user, check_permission
+from backend.auth import get_current_user, require
 from backend.models import Holiday, User
 from backend.schemas import HolidayOut, HolidayCreate, HolidayUpdate
 
@@ -55,7 +55,7 @@ def list_holidays(
 def create_holiday(
     data: HolidayCreate,
     db: Session = Depends(get_db),
-    _=Depends(check_permission("perm_manage_settings"))
+    _=Depends(require("rules.edit"))
 ):
     """Crea un festivo personalizado manualmente."""
     # Check if holiday exists on that date
@@ -79,7 +79,7 @@ def update_holiday(
     holiday_id: int,
     data: HolidayUpdate,
     db: Session = Depends(get_db),
-    _=Depends(check_permission("perm_manage_settings"))
+    _=Depends(require("rules.edit"))
 ):
     """Modifica o activa/desactiva un festivo."""
     h = db.query(Holiday).filter(Holiday.id == holiday_id).first()
@@ -99,7 +99,7 @@ def update_holiday(
 def delete_holiday(
     holiday_id: int,
     db: Session = Depends(get_db),
-    _=Depends(check_permission("perm_manage_settings"))
+    _=Depends(require("rules.edit"))
 ):
     """Elimina un festivo personalizado."""
     h = db.query(Holiday).filter(Holiday.id == holiday_id).first()

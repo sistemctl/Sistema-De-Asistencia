@@ -27,7 +27,7 @@ const SchedulesPage = {
 
   // ── Catálogo ───────────────────────────────────────────────────────────────
   async renderCatalog(container) {
-    const canEdit = Auth.canManageSchedules();
+    const canEdit = Auth.can('schedules.edit');
     container.innerHTML = `
       <div class="list-head">
         <p>Horarios que se pueden asignar a los empleados.</p>
@@ -59,7 +59,7 @@ const SchedulesPage = {
         tbody.innerHTML = `<tr><td colspan="8">${UI.empty('No hay horarios', 'Crea el primero para asignarlo a los empleados.')}</td></tr>`;
         return;
       }
-      const canEdit = Auth.canManageSchedules();
+      const canEdit = Auth.can('schedules.edit');
       const none = '<span class="cell-muted">—</span>';
       const kinds = { split: 'Jornada partida', continuous: 'Jornada continua', flexible: 'Flexible' };
       tbody.innerHTML = this.schedules.map(s => {
@@ -96,7 +96,7 @@ const SchedulesPage = {
 
   async renderWeeklyMatrix(container) {
     this.currentWeekStart ??= this.getMonday(new Date());
-    const canEdit = Auth.canManageSchedules();
+    const canEdit = Auth.can('schedules.edit');
     const chevron = d => UI.icon(`<polyline points="${d}"/>`);
 
     container.innerHTML = `
@@ -264,10 +264,10 @@ const SchedulesPage = {
       tbody.innerHTML = `<tr><td colspan="8">${UI.empty('Ningún empleado coincide con los filtros', '', '<button class="btn btn-secondary" onclick="SchedulesPage.clearMatrixFilters()">Quitar los filtros</button>')}</td></tr>`;
       return;
     }
-    const canEdit = Auth.canManageEmployees();
+    const canEdit = Auth.can('employees.edit');
     // El horario habitual es un dato del empleado; los turnos de cada día son del permiso de horarios
     const wrap = can => can ? ['button type="button"', 'button'] : ['div', 'div'];
-    const canPlan = Auth.canManageSchedules(), [tag, end] = wrap(canEdit), [dayTag, dayEnd] = wrap(canPlan);
+    const canPlan = Auth.can('schedules.edit'), [tag, end] = wrap(canEdit), [dayTag, dayEnd] = wrap(canPlan);
     tbody.innerHTML = found.map(e => `
       <tr>
         <td>
@@ -737,7 +737,7 @@ const SchedulesPage = {
 /* Turnos de referencia: los habituales de la clínica. Dan nombre al turno de quien no tiene horas fijas; no cambian horas ni tardanzas */
 const ReferenceShiftsPage = {
   async render(container) {
-    const canEdit = Auth.canManageSchedules();
+    const canEdit = Auth.can('schedules.edit');
     container.innerHTML = `
       <div class="list-head">
         <p>Turnos habituales de la clínica. Sirven para nombrar el turno de quien tiene horario flexible y mostrar cuánto después de la hora llegó. Es informativo: no cambia las horas trabajadas ni registra tardanzas.</p>

@@ -16,7 +16,7 @@ const AttendancePage = {
         <div class="filter-actions">
           <button class="btn btn-secondary hide-mobile" data-clear hidden onclick="AttendancePage.clearFilters()">Limpiar</button>
           <button class="btn-icon tall hide-mobile" id="btnFilter" title="Actualizar" aria-label="Actualizar">${Icons.refresh()}</button>
-          ${Auth.canManageEmployees() ? `<button class="btn btn-primary only-mobile" onclick="AttendancePage.openManualPunchModal()">Registrar marcación</button>` : ''}
+          ${Auth.can('attendance.edit') ? `<button class="btn btn-primary only-mobile" onclick="AttendancePage.openManualPunchModal()">Registrar marcación</button>` : ''}
         </div>
       </div>
 
@@ -111,16 +111,16 @@ const AttendancePage = {
   },
 
   justificationCell(r, name) {
-    const j = r.justification;
+    const j = r.justification, canEdit = Auth.can('attendance.edit');
     if (j) {
       return `<div style="display:flex;align-items:center;gap:6px">
-        <button type="button" class="badge badge-purple" title="${UI.esc(j.reason)}" onclick="AttendancePage.openJustifyModal(${r.employee_id}, '${r.date}', ${name}, '${j.justification_type}')">Justificado</button>
+        <${canEdit ? `button type="button" onclick="AttendancePage.openJustifyModal(${r.employee_id}, '${r.date}', ${name}, '${j.justification_type}')"` : 'span'} class="badge badge-purple" title="${UI.esc(j.reason)}">Justificado</${canEdit ? 'button' : 'span'}>
         ${j.document_path ? `<a href="/uploads/${UI.esc(j.document_path)}" target="_blank" class="btn-icon" title="Ver comprobante" aria-label="Ver comprobante">${UI.icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline>', 14)}</a>` : ''}
-        <button class="btn-icon" onclick="AttendancePage.removeJustification(${j.id})" title="Quitar justificación" aria-label="Quitar justificación">${UI.icon('<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>', 14)}</button>
+        ${!canEdit ? '' : `<button class="btn-icon" onclick="AttendancePage.removeJustification(${j.id})" title="Quitar justificación" aria-label="Quitar justificación">${UI.icon('<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>', 14)}</button>`}
       </div>`;
     }
     if (r.after_shift) return '<span class="cell-muted">—</span>';
-    if (!r.is_present || r.is_late || r.missing_punches) {
+    if (canEdit && (!r.is_present || r.is_late || r.missing_punches)) {
       return `<button class="btn btn-secondary btn-sm" onclick="AttendancePage.openJustifyModal(${r.employee_id}, '${r.date}', ${name}, '${!r.is_present ? 'absence' : 'lateness'}')">Justificar</button>`;
     }
     return '<span class="cell-muted">—</span>';
@@ -188,9 +188,9 @@ const AttendancePage = {
           ${row('Tarjeta', emp.card_number)}
         </dl>
         <div class="sheet-actions">
-          <button class="btn btn-primary" onclick="Modal.close(); ReportsPage.openForEmployee(${emp.id})">Ver reporte detallado</button>
-          <button class="btn btn-secondary" onclick="LeavesPage.openForEmployee(${emp.id})">Registrar novedad</button>
-          <button class="btn btn-secondary" onclick="SchedulesPage.openForEmployee(${UI.arg(emp.full_name)})">Ver horario de la semana</button>
+          ${Auth.can('reports.view') ? `<button class="btn btn-primary" onclick="Modal.close(); ReportsPage.openForEmployee(${emp.id})">Ver reporte detallado</button>` : ''}
+          ${Auth.can('leaves.edit') ? `<button class="btn btn-secondary" onclick="LeavesPage.openForEmployee(${emp.id})">Registrar novedad</button>` : ''}
+          ${Auth.can('schedules.view') ? `<button class="btn btn-secondary" onclick="SchedulesPage.openForEmployee(${UI.arg(emp.full_name)})">Ver horario de la semana</button>` : ''}
         </div>
       `, '<button class="btn btn-secondary" onclick="Modal.close()">Cerrar</button>');
     } catch(err) {

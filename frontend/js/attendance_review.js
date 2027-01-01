@@ -174,7 +174,7 @@ const ReviewPage = {
       document.getElementById('rvHead').textContent = confirmed ? 'Confirmación' : 'Motivo';
       document.getElementById('rvSummary').textContent = !data.total ? '' : confirmed ? `${n} ${data.total === 1 ? 'turno confirmado' : 'turnos confirmados'}.`
         : `${n} ${data.total === 1 ? 'jornada por revisar' : 'jornadas por revisar'} de ${data.employees.toLocaleString('es-CO')} ${data.employees === 1 ? 'empleado' : 'empleados'}.`;
-      const canEdit = Auth.canManageAttendance();
+      const canEdit = Auth.can('attendance.edit');
       body.innerHTML = data.items.map((r, i) => `
         <tr>
           <td><strong>${UI.esc(UI.name(r.employee_name))}</strong><div class="cell-note">${UI.esc(r.employee_code)}${r.department && r.department !== '-' ? ` · ${UI.esc(r.department)}` : ''}</div></td>

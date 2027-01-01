@@ -28,14 +28,9 @@ function navigate(page) {
   const [basePage, tab] = page.split('/');
   if (!PAGES[basePage]) return;
 
-  // Control de accesos en el frontend
-  const user = Auth.user();
   // Volver a entrar con la página permitida: cambiar solo el nombre dejaba cargar la pantalla
   // original y las dos se peleaban por la dirección sin parar
-  if ((basePage === 'users' && !Auth.canManageUsers()) || (basePage === 'access' && !Auth.canViewAccess()) ||
-      (basePage === 'device' && user?.role !== 'admin') || (basePage === 'system' && !Auth.canManageSettings())) {
-    return navigate('dashboard');
-  }
+  if (!Auth.canOpen(basePage)) return navigate('dashboard');
 
   const previousBasePage = currentPage.split('/')[0];
   currentPage = page;
@@ -170,23 +165,13 @@ function loadUserInfo() {
   if (!user) return;
   document.getElementById('userName').textContent  = user.full_name;
   
-  const roleLabels = { admin: 'Super Admin', hr_admin: 'Gestor RRHH', viewer: 'Auditor' };
-  document.getElementById('userRole').textContent  = roleLabels[user.role] || user.role;
+  document.getElementById('userRole').textContent  = user.role_name;
   document.getElementById('userAvatar').textContent = user.full_name.charAt(0).toUpperCase();
 
-
-  const navUsers = document.getElementById('nav-users');
-  if (navUsers) {
-    navUsers.style.display = Auth.canManageUsers() ? 'flex' : 'none';
-  }
-  const navDevice = document.getElementById('nav-device');
-  if (navDevice) {
-    navDevice.style.display = user.role === 'admin' ? 'flex' : 'none';
-  }
-  const navSystem = document.getElementById('nav-system');
-  if (navSystem) {
-    navSystem.style.display = Auth.canManageSettings() ? 'flex' : 'none';
-  }
+  // «Accesos» espera a saber si hay una terminal de solo acceso: updateDeviceBadge
+  document.querySelectorAll('.nav-item[data-page]').forEach(item => {
+    item.style.display = item.dataset.page !== 'access' && Auth.canOpen(item.dataset.page) ? 'flex' : 'none';
+  });
   // Ocultar el título de un grupo cuando el usuario no puede ver ninguna de sus opciones
   document.querySelectorAll('.nav-section').forEach(section => {
     section.hidden = [...section.querySelectorAll('.nav-item')].every(item => item.style.display === 'none');
@@ -240,7 +225,7 @@ async function updateDeviceBadge() {
   try {
     const s = await API.get('/api/device/status');
     // «Accesos» solo aparece si hay una terminal de solo acceso
-    document.getElementById('nav-access').style.display = Auth.canViewAccess() && (s.devices || []).some(d => d.purpose === 'access') ? 'flex' : 'none';
+    document.getElementById('nav-access').style.display = Auth.canOpen('access') && (s.devices || []).some(d => d.purpose === 'access') ? 'flex' : 'none';
     const badge = document.getElementById('deviceBadge');
     const text  = document.getElementById('deviceBadgeText');
     if (!badge || !text) return;
@@ -352,14 +337,15 @@ const Sidebar = {
 
 // ── Barra inferior del celular ────────────────────────────────────────────────
 const Tabbar = {
-  first: ['dashboard', 'attendance', 'employees', 'reports'],
+  first: ['dashboard', 'attendance', 'employees', 'reports', 'device'],
+  short: { device: 'Terminales', areas: 'Áreas' }, // los nombres largos no caben
 
   build() {
     this.el = document.getElementById('tabbar');
     const visible = [...document.querySelectorAll('.sidebar .nav-item')].filter(item => item.style.display !== 'none');
     const rank = item => { const i = this.first.indexOf(item.dataset.page); return i < 0 ? this.first.length : i; };
     this.el.innerHTML = visible.sort((a, b) => rank(a) - rank(b)).slice(0, 4)
-      .map(item => `<a href="#${item.dataset.page}" data-page="${item.dataset.page}">${item.innerHTML}</a>`).join('')
+      .map(item => `<a href="#${item.dataset.page}" data-page="${item.dataset.page}">${item.innerHTML.replace(item.textContent.trim(), name => this.short[item.dataset.page] || name)}</a>`).join('')
       + `<button type="button" id="tabbarMore" aria-controls="sidebar" aria-expanded="false">${UI.icon('<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>', 22)}<span>Más</span></button>`;
     document.getElementById('tabbarMore').addEventListener('click', () => Sidebar.setOpen(true));
 
@@ -419,26 +405,27 @@ function initWebSocket() {
 }
 
 // ── Init ─────────────────────────────────────────────────────────────────────
-loadUserInfo();
-initTheme();
-Sidebar.init();
-loadSystemBranding();
-updateDeviceBadge();
-startClock();
-initWebSocket();
-
-// Determinar la página inicial basada en el hash de la URL
-const initialPage = window.location.hash.slice(1) || 'dashboard';
-navigate(initialPage);
-
-// Actualizar badge cada 60 seg
-devicePollInterval = setInterval(() => {
+async function start() {
+  const known = !!Auth.user()?.permissions, fresh = Auth.refresh();
+  // Una sesión abierta antes de existir estos permisos los espera; las demás empiezan con los que ya tienen
+  if (!known) await fresh.catch(console.error);
+  loadUserInfo();
+  initTheme();
+  Sidebar.init();
+  loadSystemBranding();
   updateDeviceBadge();
-}, 60000);
+  startClock();
+  initWebSocket();
+  navigate(window.location.hash.slice(1) || 'dashboard');
+  devicePollInterval = setInterval(updateDeviceBadge, 60000);
+  askNewPassword();
+  if (known) fresh.then(changed => changed && location.reload()).catch(console.error);
+}
 
 // Comprobar si necesita cambiar la contraseña
-const currentUser = Auth.user();
-if (currentUser && currentUser.force_password_change) {
+function askNewPassword() {
+  const currentUser = Auth.user();
+  if (!currentUser?.force_password_change) return;
   setTimeout(() => {
     Modal.open('Cambio de contraseña obligatorio', `
       <p style="color:var(--text-2);font-size:.875rem;margin-bottom:14px">Por razones de seguridad, debes actualizar tu contraseña antes de continuar.</p>
@@ -492,3 +479,4 @@ if (currentUser && currentUser.force_password_change) {
   }, 500); // Dar tiempo a que renderice la app
 }
 
+start();

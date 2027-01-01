@@ -57,7 +57,7 @@
   /* 16 px: con letra más chica el iPhone acerca la pantalla al escribir */
   .field input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]), .field select, .field textarea, .form-control,
   .bulk-bar .form-control, .page-size .form-control { min-height: 44px; font-size: 1rem; }
-  .btn-sm, .page-btn, .day-pill, .segmented button, button.share-row, .check-grid label, .tabbar > *, .link-row { min-height: 44px; }
+  .btn-sm, .page-btn, .day-pill, .segmented button, button.share-row, .check-grid label, .perm-set label, .tabbar > *, .link-row { min-height: 44px; }
   .btn-icon { min-width: 44px; min-height: 44px; }
   .modal-close { width: 44px; height: 44px; margin: -6px -10px -6px 0; font-size: 1rem; }
   input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
