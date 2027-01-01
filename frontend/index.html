@@ -7,7 +7,7 @@
   <link id="favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#ffffff" />
-  <script>if (localStorage.getItem('token')) window.location.replace('/app');</script>
+  <script>if (localStorage.getItem('token')) window.location.replace('/panel');</script>
   <script src="/js/theme.js"></script>
   <link rel="stylesheet" href="/static/main.css" />
   <style>
@@ -278,7 +278,7 @@
       localStorage.setItem('token', data.access_token);
       localStorage.setItem('user', JSON.stringify(data.user));
       try { await LoginScene.recognized(); } catch (e) { /* sin animación se entra igual */ }
-      window.location.href = '/app';
+      window.location.href = '/panel';
     } catch (e) {
       err.textContent = e instanceof TypeError ? 'No hay conexión con el servidor. Revisa la red e inténtalo de nuevo.' : e.message;
       err.hidden = false;

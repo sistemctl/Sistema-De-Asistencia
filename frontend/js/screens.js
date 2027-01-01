@@ -1,4 +1,4 @@
-/* screens.js — Pantallas con pestañas. Cada pestaña tiene su dirección: #pantalla abre la primera y #pantalla/pestaña las demás */
+/* screens.js — Pantallas con pestañas. Cada pestaña tiene su dirección, escrita en route.js */
 
 /* tabs: función que devuelve [id, nombre, dibujar(contenedor)]; lo que no puede ver el usuario se deja en false */
 function tabbedPage(base, tabs, { action } = {}) {
@@ -15,7 +15,7 @@ function tabbedPage(base, tabs, { action } = {}) {
 
     async openTab(tab) {
       const list = this.list(), found = list.find(([id]) => id === tab);
-      if (tab && !found) history.replaceState(null, '', `#${base}`);
+      if (tab && !found) Route.set(base);
       const [id, , draw] = found || list[0];
       this.current = id;
       UI.markTab(id);
@@ -100,6 +100,6 @@ const SystemScreen = tabbedPage('system', () => [
     ['scheduler_settings', 'Tareas programadas', c => SystemConfigPage.open('scheduler_settings', c)],
     ['maintenance', 'Retención de datos', c => SystemConfigPage.open('maintenance', c)],
     ['legal', 'Información legal', lazy('legal', c => SystemConfigPage.renderForm(c, Legal.form))],
-    ['audit', 'Auditoría', () => AuditPage.render('tabContent')],
+    ['audit', 'Auditoría', lazy('audit', () => AuditPage.render('tabContent'))],
   ] : []),
 ]);

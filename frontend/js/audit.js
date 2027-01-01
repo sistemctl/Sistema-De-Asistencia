@@ -1,4 +1,4 @@
-/* audit.js — Historial de cambios hechos por los usuarios del sistema */
+/* audit.js — Historial de cambios hechos por los usuarios del sistema. Se descarga al abrir la pestaña */
 
 const AuditPage = {
   page: 1,

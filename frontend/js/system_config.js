@@ -215,7 +215,7 @@ const SystemConfigPage = {
       loaded() {
         const problem = SystemConfigPage.emailProblem();
         document.getElementById('schedEmailNotice').innerHTML = problem
-          ? `<div class="notice">${problem} <button type="button" class="link-btn" onclick="location.hash='system/email_settings'">Ir a Correo</button></div>` : '';
+          ? `<div class="notice">${problem} <button type="button" class="link-btn" onclick="Route.go('system/email_settings')">Ir a Correo</button></div>` : '';
       },
     },
   },
@@ -474,7 +474,7 @@ const SystemConfigPage = {
     // Al salir sin guardar se recuperan los colores guardados
     if (this.previewing) return;
     this.previewing = true;
-    window.addEventListener('hashchange', () => { this.previewing = false; window.loadSystemBranding(); }, { once: true });
+    window.addEventListener('routechange', () => { this.previewing = false; window.loadSystemBranding(); }, { once: true });
   },
 
   showLogo(path) {

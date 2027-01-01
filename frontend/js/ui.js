@@ -34,6 +34,7 @@ const UI = {
     users: ['/js/users.js', '/js/roles.js'],
     corrections: ['/js/corrections.js'],
     legal: ['/js/legal.js'],
+    audit: ['/js/audit.js'],
     plan: ['/static/schedules_plan.css', '/js/schedules_plan.js'], // pantalla que se abre poco: no pesa en la primera carga
   },
   _loading: {},
@@ -78,7 +79,7 @@ const UI = {
 
   /* Pestañas como enlaces: sirven recargar, volver atrás y abrir en otra ventana */
   tabs(base, list) {
-    return list.map(([id, name], i) => `<a class="tab-btn" data-tab="${id}" href="#${base}${i ? `/${id}` : ''}">${name}</a>`).join('');
+    return list.map(([id, name], i) => `<a class="tab-btn" data-tab="${id}" href="${Route.href(i ? `${base}/${id}` : base)}">${name}</a>`).join('');
   },
 
   markTab(id) {

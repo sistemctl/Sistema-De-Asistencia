@@ -147,7 +147,7 @@ const LeavesPage = {
   /* Desde la ficha de un empleado: ir a Novedades con el formulario ya listo */
   openForEmployee(employeeId) {
     Modal.close();
-    window.location.hash = '#leaves';
+    Route.go('leaves');
     this.openForm(null, employeeId);
   },
 

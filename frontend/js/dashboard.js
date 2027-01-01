@@ -47,7 +47,7 @@ const DashboardPage = {
                 <h3 class="panel-title">Marcaciones en tiempo real</h3>
                 <div class="panel-sub">Se actualiza con cada marcación</div>
               </div>
-              <a class="btn btn-secondary btn-sm" href="#attendance/recent">Ver todas</a>
+              <a class="btn btn-secondary btn-sm" href="${Route.href('attendance/recent')}">Ver todas</a>
             </div>
             <div class="person-list" id="liveFeedBody"><div class="skeleton sk-kpi"></div></div>
           </article>
@@ -206,7 +206,7 @@ const DashboardPage = {
     if (this.canSeePeople()) add(this.overdue, `<strong>${people(this.overdue)}</strong> sin marcación de entrada después de la hora prevista`, "DashboardPage.showPeople('absent')", 'Ver el detalle');
     if (a.offline?.length) {
       const text = `<strong>${UI.esc(a.offline.join(', '))}</strong> sin conexión`;
-      rows.push(Auth.canOpen('device') ? `<button type="button" class="attention-row" onclick="location.hash='device'"><span>${text}</span><small>Ver la terminal</small></button>`
+      rows.push(Auth.canOpen('device') ? `<button type="button" class="attention-row" onclick="Route.go('device')"><span>${text}</span><small>Ver la terminal</small></button>`
         : `<div class="attention-row"><span>${text}</span><small>Informa al administrador del sistema</small></div>`);
     }
     if (Auth.can('employees.edit') && a.missing) {
@@ -214,7 +214,7 @@ const DashboardPage = {
         add(a.missing[key], `<strong>${people(a.missing[key])}</strong> sin ${name}`, `EmployeesPage.openFiltered({ ${filter}: 'none', filterStatus: 'true' })`, 'Completar los datos en Empleados');
       }
     }
-    add(a.corrections, `<strong>${a.corrections} ${a.corrections === 1 ? 'corrección' : 'correcciones'}</strong> por aprobar`, "location.hash='attendance/corrections'", 'Aprobar o rechazar');
+    add(a.corrections, `<strong>${a.corrections} ${a.corrections === 1 ? 'corrección' : 'correcciones'}</strong> por aprobar`, "Route.go('attendance/corrections')", 'Aprobar o rechazar');
     add(a.silent, `<strong>${people(a.silent)}</strong> sin marcaciones en ${a.silent_days} días`, "DashboardPage.showPeople('silent')", Auth.can('employees.edit') ? 'Revisar y desactivar a quienes se retiraron' : 'Verificar si continúan vinculados');
     body.innerHTML = rows.length ? rows.join('') : UI.empty('Todo al día', 'No hay nada pendiente por resolver.');
   },

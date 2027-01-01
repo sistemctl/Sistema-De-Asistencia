@@ -72,12 +72,9 @@ const DevicePage = {
   async switchTab(tab) {
     if (!this.tabs().some(([id]) => id === tab)) tab = 'device_status';
     this.currentTab = tab;
-    // Sincronizar el hash con la pestaña activa
-    const targetHash = tab === 'device_status' ? '#device' : `#device/${tab}`;
-    if (window.location.hash !== targetHash) {
-      window.location.hash = targetHash.slice(1);
-      return;
-    }
+    // La dirección va con la pestaña: si cambia, se vuelve a entrar aquí con la nueva
+    const page = tab === 'device_status' ? 'device' : `device/${tab}`;
+    if (Route.get() !== page) return Route.go(page);
     this.stopPolling();
     clearTimeout(this.sendTimer);
     UI.markTab(tab);

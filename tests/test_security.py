@@ -221,9 +221,9 @@ with D.SessionLocal() as db:
     db.commit()
 
 print("── Cabeceras ──")
-page = stranger.get("/app").headers
+page = stranger.get("/panel").headers
 ok("la página no carga código de otros sitios ni se muestra dentro de otra", "default-src 'self'" in page["content-security-policy"] and "frame-ancestors 'self'" in page["content-security-policy"] and page["x-frame-options"] == "SAMEORIGIN" and page["x-content-type-options"] == "nosniff")
-ok("por internet exige conexión cifrada; en la red local no la fuerza", "strict-transport-security" not in page and "strict-transport-security" in stranger.get("/app", headers={"X-Forwarded-Proto": "https"}).headers)
+ok("por internet exige conexión cifrada; en la red local no la fuerza", "strict-transport-security" not in page and "strict-transport-security" in stranger.get("/panel", headers={"X-Forwarded-Proto": "https"}).headers)
 ok("otra página web no puede leer las respuestas", "access-control-allow-origin" not in stranger.get("/api/health", headers={"Origin": "https://otra.example"}).headers)
 
 print(f"\n{'Todo bien' if not simulator.failures else f'{simulator.failures} fallas'}")

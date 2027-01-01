@@ -110,7 +110,7 @@ const EmployeesPage = {
     this.filterIds.forEach(id => { this[id] = filters[id] || ''; });
     this.search = '';
     this.page = 1;
-    window.location.hash = 'employees';
+    Route.go('employees');
   },
 
   moreActions(button) {
@@ -715,7 +715,7 @@ const EmployeesPage = {
       if (photoError) Toast.show(`Se guardó el empleado, pero no la foto: ${UI.esc(photoError)}`, 'warning', 7000);
       if (!deviceError && !photoError) this.savedMessage(current, 'Empleado guardado');
       Modal.close();
-      if (window.location.hash.startsWith('#device')) DevicePage.refreshPeople(); else this.loadTable();
+      if (Route.get().startsWith('device')) DevicePage.refreshPeople(); else this.loadTable();
       // Recién creado y sin foto: se ofrece registrarlo en la terminal
       if (!id && !this.selectedPhotoFile && (await this.captureDevices(saved.id)).some(d => d.is_online)) this.enroll(saved.id, { isNew: true });
     } catch (e) {
@@ -1128,7 +1128,7 @@ const EmployeesPage = {
   },
 
   afterEnroll() {
-    if (window.location.hash.startsWith('#device')) DevicePage.refreshPeople();
+    if (Route.get().startsWith('device')) DevicePage.refreshPeople();
     else if (document.getElementById('btnNewEmp') || document.getElementById('btnClearFilters')) this.loadTable();
   },
 };

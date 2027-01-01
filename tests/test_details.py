@@ -1,4 +1,5 @@
 """Detalles que se ven: la página de dirección equivocada, el pie de los reportes y los nombres repetidos."""
+import re
 import subprocess
 from datetime import datetime
 
@@ -6,6 +7,7 @@ from simulator import D, M, app, finish, ok  # siempre primero: cambia la base p
 from fastapi.testclient import TestClient
 
 from backend.auth import get_password_hash
+from backend.config import FRONTEND_DIR
 from backend.services.report_generator import pdf_generator as pdf
 
 D.Base.metadata.create_all(D.engine)
@@ -28,7 +30,7 @@ ok("una dirección mal escrita muestra una página con salida", lost.status_code
 ok("también dentro de una carpeta que existe", "No encontramos esta página" in web.get("/js/nada", headers=browser).text)
 ok("el API sigue respondiendo con su propio aviso", web.get("/api/nada", headers=browser).json() == dict(detail="Not Found") and web.delete("/api/employees/departments/999").json() == dict(detail="Departamento no encontrado"))
 ok("y un archivo que falta no devuelve una página", "html" not in web.get("/js/nada.js", headers={"Accept": "*/*"}).headers["content-type"])
-ok("las páginas de siempre siguen igual", [web.get(p, headers=browser).status_code for p in ("/", "/app", "/privacidad")] == [200] * 3)
+ok("las páginas de siempre siguen igual", [web.get(p, headers=browser).status_code for p in ("/", "/panel", "/privacidad")] == [200] * 3)
 
 
 def words(content):
@@ -45,5 +47,17 @@ make = lambda kind, name: web.post(f"/api/employees/{kind}", json=dict(name=name
 ok("no se crea dos veces por mayúsculas o tildes", [make("departments", "URGENCIAS"), make("positions", "TECNICO EN SISTEMAS"), make("departments", "UCI médica")] == [400, 400, 201])
 rename = lambda id, name: web.put(f"/api/employees/departments/{id}", json=dict(name=name)).status_code  # noqa: E731
 ok("corregir la escritura del propio sí, tomar el de otro no", [rename(other.id, "FARMACIA"), rename(other.id, "Farmacia"), rename(other.id, "urgencias")] == [200, 200, 400])
+
+# ── Direcciones ──
+route = (FRONTEND_DIR / "js" / "route.js").read_text(encoding="utf-8")
+names = dict(re.findall(r"^    '?([a-z_/]+)'?: '([a-z/-]+)',$", route, re.M))
+ok("cada pantalla tiene su dirección, sin repetir", len(names) > 30 and len(set(names.values())) == len(names), names)
+ok("cada pestaña cuelga de su pantalla", all(names[page].startswith(names[page.split("/")[0]] + "/") for page in names if "/" in page))
+ok("el menú usa esas direcciones", all(f'href="/panel/{names[page]}" data-page="{page}"' in web.get("/panel").text for page in re.findall(r'data-page="(\w+)"', web.get("/panel").text)))
+ok("todas abren el sistema al recargar", all(web.get(f"/panel/{name}", headers=browser).text == web.get("/panel").text for name in names.values()))
+old = web.get("/app", headers=browser, follow_redirects=False)
+ok("los enlaces de antes llevan al panel", old.status_code == 307 and old.headers["location"] == "/panel")
+code = "\n".join(p.read_text(encoding="utf-8") for p in (FRONTEND_DIR / "js").glob("*.js") if p.name != "route.js")
+ok("ninguna pantalla vuelve a usar el #", not re.findall(r"""location\.hash|hashchange|href=\\?["']#[a-z$]""", code))
 
 finish()

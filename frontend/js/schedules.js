@@ -21,8 +21,8 @@ const SchedulesPage = {
   openForEmployee(name) {
     Modal.close();
     Object.assign(this, { matrixSearch: name, matrixFilterDept: '', matrixFilterPosition: '', matrixFilterSchedule: '' });
-    if (window.location.hash === '#schedules/matrix') SchedulesScreen.reload();
-    else window.location.hash = 'schedules/matrix';
+    if (Route.get() === 'schedules/matrix') SchedulesScreen.reload();
+    else Route.go('schedules/matrix');
   },
 
   // ── Catálogo ───────────────────────────────────────────────────────────────

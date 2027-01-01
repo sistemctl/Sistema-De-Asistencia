@@ -4,7 +4,7 @@ const CACHE_NAME = 'asistencia-pwa-dev';
 const FILES = [];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(['/', '/app', '/manifest.json', '/favicon.svg', ...FILES])));
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(['/', '/panel', '/manifest.json', '/favicon.svg', ...FILES])));
   self.skipWaiting();
 });
 
@@ -30,7 +30,9 @@ self.addEventListener('fetch', event => {
   // Archivos cuyo nombre o dirección cambia con el contenido: si ya están guardados, no hace falta pedirlos
   const fixed = url.pathname.startsWith('/assets/') || url.pathname.startsWith('/js/vendor/')
     || (url.pathname.startsWith('/static/fonts/') && url.searchParams.has('v'));
+  // Todas las pantallas son la misma página: se guarda una sola vez
+  const page = /^\/(panel|app)(\/|$)/.test(url.pathname) ? '/panel' : request;
   event.respondWith(fixed
     ? caches.match(request).then(saved => saved || fetch(request).then(response => save(request, response)))
-    : fetch(request).then(response => save(request, response)).catch(() => caches.match(request)));
+    : fetch(request).then(response => save(page, response)).catch(() => caches.match(page)));
 });

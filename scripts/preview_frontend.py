@@ -26,7 +26,7 @@ FRONTEND = ROOT / "frontend"
 # Mismas rutas que backend/main.py
 PAGES = {
     "/": "index.html",
-    "/app": "app.html",
+    "/panel": "app.html",
     "/manifest.json": "manifest.json",
     "/sw.js": "sw.js",
     "/favicon.svg": "favicon.svg",

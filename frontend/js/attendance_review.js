@@ -8,7 +8,7 @@ const ReviewPage = {
   // Abre la pestaña con un empleado y unas fechas (desde Reportes → Nómina)
   openFor(code, from, to) {
     this.pending = { code, from, to };
-    window.location.hash = 'attendance/review';
+    Route.go('attendance/review');
   },
 
   async render(content) {

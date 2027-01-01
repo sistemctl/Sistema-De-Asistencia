@@ -36,7 +36,7 @@ function navigate(page) {
   currentPage = page;
 
   // Reemplazar, no agregar: si no, «volver atrás» regresaría a la dirección anterior y quedaría dando vueltas
-  if (window.location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
+  Route.set(page);
 
   // Actualizar nav activo
   document.querySelectorAll('.nav-item').forEach(el => {
@@ -67,16 +67,16 @@ function navigate(page) {
 }
 
 // ── Sidebar nav ──────────────────────────────────────────────────────────────
-// Los enlaces (#pagina) cambian el hash; aquí solo se cierra el panel en celular
+// Los enlaces los abre route.js; aquí solo se cierra el panel en celular
 document.querySelectorAll('.nav-item[data-page]').forEach(el => {
   el.addEventListener('click', () => {
     if (document.getElementById('sidebar').classList.contains('open')) Sidebar.setOpen(false);
   });
 });
 
-// Listener global para cambios de hash
-window.addEventListener('hashchange', () => {
-  const page = window.location.hash.slice(1);
+// Cada vez que cambia la dirección
+window.addEventListener('routechange', () => {
+  const page = Route.get();
   const basePage = page.split('/')[0];
   const currentBase = currentPage.split('/')[0];
   if (page && (PAGES[basePage] || OLD_PAGES[page]) && (page !== currentPage || basePage !== currentBase)) {
@@ -349,7 +349,7 @@ const Tabbar = {
     const visible = [...document.querySelectorAll('.sidebar .nav-item')].filter(item => item.style.display !== 'none');
     const rank = item => { const i = this.first.indexOf(item.dataset.page); return i < 0 ? this.first.length : i; };
     this.el.innerHTML = visible.sort((a, b) => rank(a) - rank(b)).slice(0, 4)
-      .map(item => `<a href="#${item.dataset.page}" data-page="${item.dataset.page}">${item.innerHTML.replace(item.textContent.trim(), name => this.short[item.dataset.page] || name)}</a>`).join('')
+      .map(item => `<a href="${Route.href(item.dataset.page)}" data-page="${item.dataset.page}">${item.innerHTML.replace(item.textContent.trim(), name => this.short[item.dataset.page] || name)}</a>`).join('')
       + `<button type="button" id="tabbarMore" aria-controls="sidebar" aria-expanded="false">${UI.icon('<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>', 22)}<span>Más</span></button>`;
     document.getElementById('tabbarMore').addEventListener('click', () => Sidebar.setOpen(true));
 
@@ -389,7 +389,7 @@ function initWebSocket() {
           const emp = UI.esc(UI.name(msg.data.employee_name) || 'Empleado');
           const time = msg.data.event_time ? new Date(msg.data.event_time).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : '';
           Toast.show(`Marcación registrada: ${emp} (${time})`, 'success');
-          if (window.location.hash === '#dashboard' || !window.location.hash) {
+          if (Route.get() === 'dashboard') {
             if (typeof DashboardPage !== 'undefined' && DashboardPage.loadKPIs) {
               DashboardPage.loadKPIs();
               DashboardPage.loadRecentEvents();
@@ -420,7 +420,8 @@ async function start() {
   updateDeviceBadge();
   startClock();
   initWebSocket();
-  navigate(window.location.hash.slice(1) || 'dashboard');
+  const page = Route.get();
+  navigate(PAGES[page.split('/')[0]] || OLD_PAGES[page] ? page : 'dashboard');
   devicePollInterval = setInterval(updateDeviceBadge, 60000);
   askNewPassword();
   if (known) fresh.then(changed => changed && location.reload()).catch(console.error);

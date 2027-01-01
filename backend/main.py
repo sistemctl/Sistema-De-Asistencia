@@ -9,7 +9,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 from backend.config import API_DOCS, APP_NAME, APP_VERSION, CORS_ORIGINS, FRONTEND_DIR
 from backend.database import init_db
@@ -114,9 +114,14 @@ if FRONTEND_DIR.exists():
     def serve_login():
         return serve_page("index.html")
 
+    @app.get("/panel", include_in_schema=False)
+    @app.get("/panel/{screen:path}", include_in_schema=False)
+    def serve_app(screen: str = ""):
+        return serve_page("app.html")  # frontend/js/route.js abre la pantalla que dice la dirección
+
     @app.get("/app", include_in_schema=False)
-    def serve_app():
-        return serve_page("app.html")
+    def old_address():
+        return RedirectResponse("/panel")  # enlaces guardados de antes: el navegador conserva lo que sigue al #
 
     @app.get("/privacidad", include_in_schema=False)
     def serve_privacy():

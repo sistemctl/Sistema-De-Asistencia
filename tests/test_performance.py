@@ -41,7 +41,7 @@ def photo(name, color, size=(480, 640)):
 
 
 print("── Pantallas ──")
-for address, stem in (("/", "index"), ("/app", "app")):
+for address, stem in (("/", "index"), ("/panel", "app")):
     page = web.get(address)
     html = page.text
     files = re.findall(r'<(?:script|link)[^>]*?(?:src|href)="([^"]+)"', html)
@@ -59,10 +59,10 @@ for address, stem in (("/", "index"), ("/app", "app")):
     ok(f"{address} descarga menos de 150 KB", total < 150 * 1024, total)
 
 app_html = (frontend / "app.html").read_text()
-code = web.get(re.search(r'src="(/assets/app[^"]+js)"', web.get("/app").text)[1]).text
+code = web.get(re.search(r'src="(/assets/app[^"]+js)"', web.get("/panel").text)[1]).text
 position = [code.find((frontend / u.lstrip("/")).read_text()) for u in re.findall(r'<script src="(/js/[^"?]+)', app_html.split("</head>")[1])]
 ok("el código unido trae todos los archivos, en el mismo orden", min(position) >= 0 and position == sorted(position), position)
-styles = web.get(re.search(r'href="(/assets/app[^"]+css)"', web.get("/app").text)[1]).text
+styles = web.get(re.search(r'href="(/assets/app[^"]+css)"', web.get("/panel").text)[1]).text
 ok("los estilos unidos no piden otros estilos", "@import" not in styles)
 fonts = re.findall(r"url\('?(/static/fonts/[^')]+)", styles)
 ok("las letras existen y se guardan un año", len(fonts) == 3 and all(web.get(f).status_code == 200 and "immutable" in web.get(f).headers["cache-control"] for f in fonts), fonts)
@@ -73,7 +73,7 @@ ok("las librerías que se cargan al usarlas están en el servidor, comprimidas y
 ok("el cuadro de turnos se descarga aparte, al abrirlo", "schedules_plan" not in app_html and all(web.get(f).status_code == 200 for f in ("/js/schedules_plan.js", "/static/schedules_plan.css")))
 ok("los archivos sueltos se revisan siempre", web.get("/js/app.js").headers["cache-control"] == "no-cache")
 worker = web.get("/sw.js").text
-ok("el modo sin conexión conoce la versión y los archivos actuales", "asistencia-pwa-dev" not in worker and all(f in worker for f in re.findall(r'"(/assets/[^"]+)"', web.get("/app").text)))
+ok("el modo sin conexión conoce la versión y los archivos actuales", "asistencia-pwa-dev" not in worker and all(f in worker for f in re.findall(r'"(/assets/[^"]+)"', web.get("/panel").text)))
 ok("una pantalla con un archivo faltante no impide arrancar", assets.load_bundle(frontend / "js") is None)
 
 print("── Compresión y fotos ──")

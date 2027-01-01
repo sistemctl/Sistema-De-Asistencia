@@ -25,7 +25,7 @@ const DoorRules = {
         <p>Solo el personal autorizado se registra en <strong>${UI.esc(device.name)}</strong> y puede abrir la puerta, a cualquier hora.</p>
         <div class="list-head-actions"><button class="btn btn-primary" id="doorSave" disabled>Guardar permisos</button></div>
       </div>
-      ${without ? `<div class="notice">${without} ${without === 1 ? 'empleado activo no tiene' : 'empleados activos no tienen'} departamento y no ${without === 1 ? 'recibe' : 'reciben'} autorización por esta vía. Asígnalo en <a href="#employees">Empleados</a> o registra aquí un permiso individual.</div>` : ''}
+      ${without ? `<div class="notice">${without} ${without === 1 ? 'empleado activo no tiene' : 'empleados activos no tienen'} departamento y no ${without === 1 ? 'recibe' : 'reciben'} autorización por esta vía. Asígnalo en <a href="${Route.href('employees')}">Empleados</a> o registra aquí un permiso individual.</div>` : ''}
       <div class="grid-2 door-grid">
         <section class="card rule-group">
           <h3>Departamentos</h3>

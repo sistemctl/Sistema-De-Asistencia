@@ -7,7 +7,7 @@ const ReportsPage = {
   // Abre los registros detallados de un empleado (desde su ficha)
   openForEmployee(id) {
     this.pendingEmployeeId = id;
-    window.location.hash = 'reports/records';
+    Route.go('reports/records');
   },
 
   metric(type, label, id, sub, trend) {
@@ -65,14 +65,13 @@ const ReportsPage = {
   },
 
   async render() {
-    const hash = window.location.hash;
-    const isRecords = hash.includes('/records') || hash.includes('-records'), isPayroll = hash.includes('/payroll');
+    const isRecords = Route.get() === 'reports/records', isPayroll = Route.get() === 'reports/payroll';
 
     document.getElementById('pageContent').innerHTML = `
       <div class="tabs-container">
-        ${Auth.can('reports.view') ? `<a id="repTabBtnAnalytics" data-tab="analytics" class="tab-btn" href="#reports">Resumen</a>
-        <a id="repTabBtnRecords" data-tab="records" class="tab-btn" href="#reports/records">Registros y exportación</a>` : ''}
-        ${Auth.can('payroll.view') ? '<a id="repTabBtnPayroll" data-tab="payroll" class="tab-btn" href="#reports/payroll">Nómina</a>' : ''}
+        ${Auth.can('reports.view') ? `<a id="repTabBtnAnalytics" data-tab="analytics" class="tab-btn" href="${Route.href('reports')}">Resumen</a>
+        <a id="repTabBtnRecords" data-tab="records" class="tab-btn" href="${Route.href('reports/records')}">Registros y exportación</a>` : ''}
+        ${Auth.can('payroll.view') ? `<a id="repTabBtnPayroll" data-tab="payroll" class="tab-btn" href="${Route.href('reports/payroll')}">Nómina</a>` : ''}
       </div>
 
       <!-- ── ANALÍTICAS ── -->
