@@ -88,7 +88,7 @@ const AreasScreen = tabbedPage('areas', () => [
 
 const UsersScreen = tabbedPage('users', () => [
   ['list', 'Usuarios', lazy('users', c => UsersPage.renderList(c))],
-  ['matrix', 'Roles', lazy('users', c => UsersPage.renderRoles(c))],
+  ['matrix', 'Roles', lazy('users', c => RolesPage.render(c))],
 ]);
 
 const SystemScreen = tabbedPage('system', () => [

@@ -6,7 +6,7 @@ from datetime import datetime, date
 from typing import Annotated, List, Literal, Optional
 from pydantic import BaseModel, BeforeValidator, EmailStr, Field, StringConstraints, field_serializer, field_validator, model_validator
 
-from backend.permissions import NAMES, ROLES
+from backend.permissions import NAMES
 from backend.services.assets import photo_ref
 
 
@@ -21,7 +21,6 @@ class Token(BaseModel):
     token_type: str = "bearer"
     user: "UserOut"
 
-Role = Literal[tuple(ROLES)]
 Permissions = List[Literal[tuple(NAMES)]]
 
 
@@ -51,6 +50,7 @@ class UserOut(BaseModel):
     force_password_change: bool = False
     last_login: Optional[datetime] = None
     role_name: str
+    role_id: str
     permissions: List[str]
     areas: Optional[List[AreaOut]] = None  # sin ellas ve a todos los empleados
     employee_id: Optional[int] = None
@@ -63,16 +63,24 @@ class UserCreate(BaseModel):
     username: str
     password: str
     full_name: str
-    role: Role = "viewer"
+    role: str = "viewer"  # un rol fijo, o «custom_3» si es propio
     force_password_change: bool = False
     permissions: Optional[Permissions] = None  # sin ellos, los de su rol
     areas: Optional[List[int]] = None
     employee_id: Optional[int] = None
 
+class RoleInput(BaseModel):
+    name: str = Field(max_length=40)
+    hint: str = Field("", max_length=200)
+    by_area: bool = False
+    permissions: Permissions
+    adjusted: List[int] = []  # cuentas con permisos ajustados que también deben quedar como el rol
+
+
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     password: Optional[str] = None
-    role: Optional[Role] = None
+    role: Optional[str] = None
     is_active: Optional[bool] = None
     force_password_change: Optional[bool] = None
     permissions: Optional[Permissions] = None

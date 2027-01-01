@@ -21,6 +21,18 @@ user_areas = Table(
 )
 
 
+class CustomRole(Base):
+    """Roles que crea un administrador, además de los de backend/permissions.py. Las reglas están en backend/services/roles.py."""
+    __tablename__ = "custom_roles"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(40), unique=True, nullable=False)
+    hint = Column(String(200), nullable=False, default="")
+    by_area = Column(Boolean, nullable=False, default=False)  # si sus cuentas solo ven a los empleados de sus áreas
+    permissions_text = Column("permissions", Text, nullable=False, default="")
+    created_at = Column(DateTime, default=datetime.now)
+
+
 class User(Base):
     """Usuarios del sistema web (administradores / visualizadores)."""
     __tablename__ = "users"
@@ -29,7 +41,9 @@ class User(Base):
     username = Column(String(50), unique=True, nullable=False, index=True)
     hashed_password = Column(String(255), nullable=False)
     full_name = Column(String(150), nullable=False)
-    role = Column(String(20), default="viewer")          # los de ROLES, en backend/permissions.py
+    role = Column(String(20), default="viewer")          # los de ROLES, en backend/permissions.py. Decide los límites, también en un rol propio
+    custom_role_id = Column(Integer, ForeignKey("custom_roles.id"), nullable=True)
+    custom_role = relationship("CustomRole")
     is_active = Column(Boolean, default=True)
     force_password_change = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.now)
@@ -53,7 +67,12 @@ class User(Base):
 
     @property
     def role_name(self) -> str:
-        return role_name(self.role)
+        return self.custom_role.name if self.custom_role else role_name(self.role)
+
+    @property
+    def role_id(self) -> str:
+        """El rol como lo nombran las pantallas: «viewer», o «custom_3» si es propio."""
+        return f"custom_{self.custom_role.id}" if self.custom_role else self.role
 
     @permissions.setter
     def permissions(self, keys):

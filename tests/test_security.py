@@ -125,7 +125,7 @@ ok("ni cambia a otra cuenta", [account(keeper, n, password="Otra1234*").status_c
 ok("pero sí su propio nombre", account(keeper, "usuarios", full_name="Otro nombre").status_code == 200)
 ok("un administrador no puede quitarse el rol ni suspenderse ni eliminarse: siempre queda uno", [account(boss, "jefe", role="viewer").status_code, account(boss, "jefe", is_active=False).status_code,
     boss.delete(f"/api/auth/users/{users['jefe']}").status_code] == [400] * 3 and boss.get("/api/auth/users").status_code == 200)
-ok("un rol que no existe se rechaza", account(boss, "nada", role="dueño").status_code == 422)
+ok("un rol que no existe se rechaza", account(boss, "nada", role="dueño").status_code == 404)
 made = boss.post("/api/auth/users", json=dict(username="nueva", password="Otra1234*", full_name="Cuenta Nueva", role="viewer", permissions=["leaves.view"])).json()
 users["nueva"] = made["id"]
 account(boss, "nueva", role="hr_admin", permissions=["attendance.edit"], is_active=False, password="Distinta1*")

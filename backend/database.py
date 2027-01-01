@@ -66,6 +66,8 @@ def _prepare_tables():
     run_permissions_migration(engine)
     from migrations.migration_user_employee import run_migration as run_user_employee_migration
     run_user_employee_migration(engine)
+    from migrations.migration_custom_roles import run_migration as run_custom_roles_migration
+    run_custom_roles_migration(engine)
     from migrations.migration_attendance_index import run_migration as run_index_migration
     try:
         run_index_migration(engine)

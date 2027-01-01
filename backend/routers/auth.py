@@ -3,14 +3,16 @@ import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.auth import authenticate_user, session_token, get_current_user, get_password_hash, require_admin
 from backend.config import ACCESS_TOKEN_EXPIRE_HOURS
 from backend.database import get_db
-from backend.models import Department, Employee, User
-from backend.permissions import GROUPS, ROLES, by_area, names
-from backend.schemas import LoginRequest, Token, UserCreate, UserOut, UserUpdate
+from backend.models import CustomRole, Department, Employee, User
+from backend.permissions import GROUPS, by_area, names
+from backend.schemas import LoginRequest, RoleInput, Token, UserCreate, UserOut, UserUpdate
+from backend.services import roles
 
 from backend.services.audit import log_action
 from backend.services.web_security import COOKIE, client_address, login_guard, set_files_cookie
@@ -67,13 +69,12 @@ def _check_password(password: str):
 
 def _set_access(db: Session, user: User, role: str, permissions, areas):
     """Deja la cuenta con ese rol, esos permisos y esas áreas. Con None se conservan, o se toman los del rol si cambió."""
-    if permissions is None and role != user.role:
-        permissions = ROLES[role]["permissions"]
-    user.role = role
+    definition, base, custom = roles.find(db, role)
+    if permissions is None and role != user.role_id:
+        permissions = definition["permissions"]
+    user.role, user.custom_role, role = base, custom, base
     if permissions is not None:
-        extra = set(permissions) - set(ROLES[role].get("allowed", permissions))
-        if extra:
-            raise HTTPException(status_code=400, detail=f"{ROLES[role]['name']} no puede tener: {names(extra)}. Son permisos sobre toda la clínica.")
+        roles.check_allowed(definition["name"], permissions, by_area(base))
         user.permissions = permissions
     if not by_area(role):
         user.departments = []
@@ -102,10 +103,73 @@ def _area_names(user: User) -> str:
 
 
 @router.get("/roles")
-def list_roles(_: User = Depends(require_admin)):
+def list_roles(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """Los roles y los permisos, como los muestra la pantalla de Usuarios."""
-    return {"roles": [dict(role, id=id) for id, role in ROLES.items()],
+    return {"roles": roles.catalog(db),
             "groups": [dict(name=group, permissions=[dict(id=id, name=name, needs=needs) for id, (name, needs) in items.items()]) for group, items in GROUPS.items()]}
+
+
+def _save_role(db: Session):
+    try:
+        db.commit()
+    except IntegrityError:  # otro administrador hizo algo con el mismo rol en ese instante
+        db.rollback()
+        raise HTTPException(status_code=409, detail="El rol cambió mientras lo guardabas, o una cuenta lo está usando. Recarga la página.")
+
+
+@router.post("/roles", status_code=201)
+def create_role(data: RoleInput, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+    row = CustomRole()
+    roles.fill(db, row, data)
+    db.add(row)
+    _save_role(db)
+    scope = "solo ve a los empleados de sus áreas" if row.by_area else "ve a todos los empleados"
+    log_action(db, current_user.id, "CREATE", "Role", str(row.id), f"Rol creado: {row.name}, {scope}, con {names(row.permissions_text.split(','))}")
+    return {"id": f"custom_{row.id}"}
+
+
+@router.post("/roles/{role_id}/preview")
+def preview_role(role_id: str, data: RoleInput, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Qué les pasaría a las cuentas que usan el rol. No cambia nada."""
+    row = roles.row_of(db, role_id)
+    found = [dict(id=e["user"].id, full_name=e["user"].full_name, username=e["user"].username, is_active=e["user"].is_active, adjusted=e["adjusted"], gains=names(e["gains"]), loses=names(e["loses"]))
+             for e in roles.effect(db, row, data.permissions)]
+    roles.fill(db, row, data)  # los mismos avisos que al guardar
+    db.rollback()
+    return {"accounts": found}
+
+
+@router.put("/roles/{role_id}")
+def update_role(role_id: str, data: RoleInput, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+    """Cambia el rol y sus cuentas. Las que tienen permisos ajustados solo cambian si vienen en «adjusted»."""
+    row, admin_id = roles.row_of(db, role_id, lock=True), current_user.id
+    found, old_name = roles.effect(db, row, data.permissions), row.name
+    changes, logs = roles.fill(db, row, data), []
+    for e in found:
+        user = e["user"]
+        if (e["adjusted"] and user.id not in data.adjusted) or not (e["gains"] or e["loses"]):
+            continue
+        user.permissions = data.permissions
+        parts = [text for text in (e["gains"] and f"se le dio: {names(e['gains'])}", e["loses"] and f"se le quitó: {names(e['loses'])}") if text]
+        logs.append((str(user.id), f"Cuenta de {user.full_name} ({user.username}), por un cambio en el rol «{row.name}»: {'; '.join(parts)}"))
+    _save_role(db)
+    if changes:
+        log_action(db, admin_id, "UPDATE", "Role", str(row.id), f"Rol «{old_name}»: {'; '.join(changes)}. Cuentas actualizadas: {len(logs)}")
+    for id, text in logs:
+        log_action(db, admin_id, "UPDATE", "User", id, text)
+    return {"updated": len(logs)}
+
+
+@router.delete("/roles/{role_id}", status_code=204)
+def delete_role(role_id: str, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+    row = roles.row_of(db, role_id, lock=True)
+    used = db.query(User).filter(User.custom_role_id == row.id).count()
+    if used:
+        raise HTTPException(status_code=409, detail=f"{used} {'cuenta usa' if used == 1 else 'cuentas usan'} este rol. Pásalas a otro rol antes de eliminarlo.")
+    id, text = str(row.id), f"Rol eliminado: {row.name}"
+    db.delete(row)
+    _save_role(db)
+    log_action(db, current_user.id, "DELETE", "Role", id, text)
 
 
 @router.post("/users", response_model=UserOut, status_code=201)
@@ -152,7 +216,7 @@ def update_user(user_id: int, data: UserUpdate, request: Request, response: Resp
         changes.append(f"ficha de empleado: {_employee_name(user)} (antes, {linked})")
     before, role, areas = set(user.permissions), user.role_name, _area_names(user)
     if any(value is not None for value in (data.role, data.permissions, data.areas)):
-        _set_access(db, user, data.role or user.role, data.permissions, data.areas)
+        _set_access(db, user, data.role or user.role_id, data.permissions, data.areas)
     if user.role_name != role:
         changes.append(f"rol de «{role}» a «{user.role_name}»")
     if _area_names(user) != areas:
