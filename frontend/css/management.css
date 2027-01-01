@@ -375,4 +375,17 @@ button.cal-chip:hover { background: var(--surface-3); }
 .lunch-view { display: flex; margin: 14px 0 10px; }
 .mark-missing { color: var(--warning); font-size: .8125rem; font-weight: 600; }
 .review-actions { white-space: nowrap; }
+.mark-note { max-width: 290px; white-space: normal; }
+.mark-input { width: 70px; min-height: 32px; padding: 3px 6px; border: 1px solid var(--warning); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text-1); font: inherit; font-size: .875rem; }
+@media (min-width: 801px) { .mark-input::-webkit-calendar-picker-indicator { display: none; } }
+.review-actions [aria-pressed="true"]::before { content: "✓ "; }
+.review-actions [aria-pressed="true"] { border-color: var(--accent); background: rgba(var(--accent-rgb), .1); }
+.save-bar { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-1); box-shadow: 0 6px 20px rgba(0, 0, 0, .12); font-size: .875rem; }
+.save-bar[hidden] { display: none; }
+.save-bar span { flex: 1; }
+@media (max-width: 800px) {
+  .save-bar { flex-wrap: wrap; bottom: 72px; }
+  .save-bar span { flex-basis: 100%; }
+  .mark-input { width: 112px; min-height: 44px; font-size: 1rem; }
+}
 @media (max-width: 800px) { .line-list .review-actions { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 10px; text-align: left; } .line-list .review-actions:empty { display: none; } }

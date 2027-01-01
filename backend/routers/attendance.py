@@ -1,6 +1,6 @@
 """Router de asistencia: listado, filtros, estadísticas."""
 import io
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, time, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, HTTPException, status, Form, File, UploadFile
@@ -23,7 +23,7 @@ from backend.services.report_generator.lunch_excel import lunch_excel
 from backend.services.shifts import MAX_SHIFT
 from backend.schemas import AttendanceOut, AttendanceJustificationCreate, AttendanceJustificationOut
 
-from pydantic import BaseModel, NaiveDatetime
+from pydantic import BaseModel, Field, NaiveDatetime
 
 class ManualPunchCreate(BaseModel):
     employee_id: int
@@ -43,12 +43,8 @@ WITH_EMPLOYEE = selectinload(AttendanceRecord.employee).selectinload(Employee.de
 router = APIRouter(prefix="/api/attendance", tags=["attendance"])
 
 
-@router.post("/manual", status_code=201)
-def create_manual_punch(
-    data: ManualPunchCreate,
-    db: Session = Depends(get_db),
-    current_user=Depends(require_manage_attendance)
-):
+def _register_mark(db: Session, data: ManualPunchCreate, user_id: int) -> tuple:
+    """Agrega la marcación sin confirmar el guardado. Devuelve la marcación y lo que va a la auditoría."""
     # Check employee
     emp = db.query(Employee).filter(Employee.id == data.employee_id).first()
     if not emp:
@@ -62,8 +58,8 @@ def create_manual_punch(
         there = db.query(AttendanceRecord).filter(AttendanceRecord.employee_id == emp.id, AttendanceRecord.event_time >= data.event_time.replace(second=0, microsecond=0),
                                                   AttendanceRecord.event_time < data.event_time.replace(second=0, microsecond=0) + timedelta(minutes=1)).first()
         if there:  # ya había marcado a esa hora: se une esa marcación en vez de repetirla
-            confirm_shift(pair.model_copy(update={"start_time" if entry else "end_time": there.event_time}), db, current_user)
-            return _serialize(there)
+            pair = pair.model_copy(update={"start_time" if entry else "end_time": there.event_time})
+            return there, _confirm_pair(db, pair, user_id)[1]
 
     # Check if punch on exactly that time exists
     exists = db.query(AttendanceRecord).filter(
@@ -126,12 +122,17 @@ def create_manual_punch(
     )
     db.add(record)
     if pair:
-        db.add(ShiftConfirmation(**pair.model_dump(), user_id=current_user.id))
+        db.add(ShiftConfirmation(**pair.model_dump(), user_id=user_id))
+    db.flush()
+    return record, ("CREATE", "AttendanceRecord", str(record.id), f"Marcación manual registrada ({data.event_type}) para {emp.full_name} a las {data.event_time}")
+
+
+@router.post("/manual", status_code=201)
+def create_manual_punch(data: ManualPunchCreate, db: Session = Depends(get_db), current_user=Depends(require_manage_attendance)):
+    record, entry = _register_mark(db, data, current_user.id)
     db.commit()
     db.refresh(record)
-
-    log_action(db, current_user.id, "CREATE", "AttendanceRecord", str(record.id), f"Marcación manual registrada ({data.event_type}) para {emp.full_name} a las {data.event_time}")
-
+    log_action(db, current_user.id, *entry)
     return _serialize(record)
 
 
@@ -223,18 +224,78 @@ def list_confirmed(period: tuple = Depends(_period), search: str = Query(""), de
     } for c in rows[(page - 1) * page_size:page * page_size]])
 
 
-@router.post("/shifts/confirm", status_code=201)
-def confirm_shift(data: ShiftPair, db: Session = Depends(get_db), current_user=Depends(require_manage_attendance)):
-    """Dos marcaciones que ya existen son la entrada y la salida del mismo turno."""
+def _confirm_pair(db: Session, data: ShiftPair, user_id: int) -> tuple:
+    """Agrega la confirmación sin guardar todavía. Devuelve la confirmación y lo que va a la auditoría."""
     emp = db.get(Employee, data.employee_id)
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
     _check_pair(db, data, [data.start_time, data.end_time])
-    row = ShiftConfirmation(**data.model_dump(), user_id=current_user.id)
+    row = ShiftConfirmation(**data.model_dump(), user_id=user_id)
     db.add(row)
+    db.flush()
+    return row, ("CREATE", "ShiftConfirmation", str(row.id), f"Turno confirmado de {emp.full_name}: {data.start_time:%d/%m/%Y %H:%M} a {data.end_time:%d/%m/%Y %H:%M}")
+
+
+@router.post("/shifts/confirm", status_code=201)
+def confirm_shift(data: ShiftPair, db: Session = Depends(get_db), current_user=Depends(require_manage_attendance)):
+    """Dos marcaciones que ya existen son la entrada y la salida del mismo turno."""
+    row, entry = _confirm_pair(db, data, current_user.id)
+    id = row.id
     db.commit()
-    log_action(db, current_user.id, "CREATE", "ShiftConfirmation", str(row.id), f"Turno confirmado de {emp.full_name}: {data.start_time:%d/%m/%Y %H:%M} a {data.end_time:%d/%m/%Y %H:%M}")
-    return {"id": row.id}
+    log_action(db, current_user.id, *entry)
+    return {"id": id}
+
+
+class ReviewFix(BaseModel):
+    """Una jornada por revisar, como se vio en la lista, y su corrección: las horas que faltan o la confirmación del turno."""
+    employee_id: int
+    day: date
+    start: Optional[NaiveDatetime] = None
+    end: Optional[NaiveDatetime] = None
+    times: dict[str, time] = {}
+    confirm: bool = False
+
+
+class ReviewFixes(BaseModel):
+    items: list[ReviewFix] = Field(min_length=1, max_length=300)
+
+
+@router.post("/review/batch")
+def fix_several(data: ReviewFixes, db: Session = Depends(get_db), current_user=Depends(require_manage_attendance)):
+    """Corrige varias jornadas. Cada una se guarda completa o no se guarda, y una con problema no detiene a las demás."""
+    from backend.utils import get_local_now
+
+    now, user_id, days = get_local_now().replace(tzinfo=None), current_user.id, [i.day for i in data.items]
+    if max(days) - min(days) > timedelta(days=92):
+        raise HTTPException(status_code=400, detail="Las jornadas son de más de tres meses. Guárdalas por partes.")
+    found, saved, errors = payroll.pending(db, {i.employee_id for i in data.items}, min(days), max(days), now), 0, []
+    for n, item in enumerate(data.items):
+        try:
+            row = found.pop((item.employee_id, item.day, item.start, item.end), None)
+            if not row:
+                raise ValueError("Esa jornada ya no está por revisar o cambió. Actualiza la lista.")
+            if item.confirm:
+                if not (row["flexible"] and row["reason"] == "unclear"):
+                    raise ValueError("A esa jornada le falta una marcación: no basta con confirmarla.")
+                entries = [_confirm_pair(db, ShiftPair(employee_id=item.employee_id, start_time=item.start, end_time=item.end), user_id)[1]]
+            else:
+                marks = payroll.place_times(row, item.times)
+                if any(when > now for _, when in marks):
+                    raise ValueError("Esa hora todavía no ha pasado.")
+                other = (row["start"] or row["end"]) if row["flexible"] else None
+                entries = [_register_mark(db, ManualPunchCreate(employee_id=item.employee_id, event_time=when, event_type=kind, pair_with=other), user_id)[1] for kind, when in marks]
+                problem = "" if row["flexible"] else payroll.ignored_times(db, row, item.times, now)
+                if problem:
+                    raise ValueError(problem)
+            db.commit()
+        except (ValueError, HTTPException) as e:
+            db.rollback()
+            errors.append({"index": n, "problem": e.detail if isinstance(e, HTTPException) else str(e)})
+            continue
+        saved += 1
+        for entry in entries:
+            log_action(db, user_id, *entry)
+    return {"saved": saved, "errors": errors}
 
 
 @router.delete("/shifts/confirm/{id}", status_code=204)

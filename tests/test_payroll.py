@@ -152,6 +152,46 @@ db.commit()
 ok("una marcación casi igual que llega después no lo daña", row(odd)["total"] == 900 and row(odd)["review"] == 0, row(odd))
 ok("se puede anular", web.delete(f"/api/attendance/shifts/confirm/{done.json()['id']}").status_code == 204 and row(odd)["review"] == 1 and row(odd)["total"] == 0)
 
+print("── Corregir varias a la vez ──")
+night, morning = person("22 18:52", name="LOTE"), person("23 07:10", name="LOTE")
+split, fixed = person("21 07:30", "21 18:00", schedule=2, name="LOTE"), person("22 18:01", schedule=3, name="LOTE")
+doubt, wrong, gone = person("21 16:15", "22 07:15", name="LOTE"), person("21 07:25", schedule=2, name="LOTE"), person("24 18:50", name="LOTE")
+seen = {i["employee_id"]: i for i in find(search="lote").json()["items"]}
+ok("las siete están por revisar, y dicen qué les falta", len(seen) == 7 and [m["slot"] for m in seen[split]["missing"]] == ["lunch_out", "lunch_in"] and seen[morning]["missing"][0]["slot"] == "start", seen)
+case = lambda who, confirm=False, **times: dict(employee_id=who, day=seen[who]["date"], start=seen[who]["start"], end=seen[who]["end"], times=times, confirm=confirm)  # noqa: E731
+batch = lambda *items: web.post("/api/attendance/review/batch", json=dict(items=list(items)))  # noqa: E731
+user[0] = 2
+ok("quien solo consulta no corrige", batch(case(night, end="07:05")).status_code == 403)
+user[0] = 1
+mark("2026-09-25T07:00:00", pair="2026-09-24T18:50:00", who=gone)
+manual = lambda: db.query(M.AttendanceRecord).filter_by(auth_method="manual").count()  # noqa: E731
+count, logs = manual(), db.query(M.AuditLog).count()
+r = batch(case(night, end="07:05"), case(morning, start="18:55"), case(split, lunch_out="12:02", lunch_in="13:58"), case(fixed, end="06:03"), case(doubt, confirm=True),
+          case(wrong, lunch_out="12:00", lunch_in="11:00", end="18:00"), case(gone, end="07:10")).json()
+ok("guarda las buenas y dice cuáles no", r["saved"] == 5 and [(e["index"], e["problem"].split(".")[0]) for e in r["errors"]] == [(5, "Las horas no están en orden"), (6, "Esa jornada ya no está por revisar o cambió")], r)
+ok("la salida cae al día siguiente", row(night)["total"] == 733 and row(night)["review"] == 0, row(night))
+ok("la entrada cae la noche anterior", row(morning)["total"] == 735 and db.query(M.AttendanceRecord).filter_by(employee_id=morning, event_time=datetime(2026, 9, 22, 18, 55)).count() == 1, row(morning))
+ok("horario partido: las dos del almuerzo", row(split)["total"] == 272 + 242 and row(split)["review"] == 0, row(split))
+ok("horario fijo de noche: la salida es de la mañana siguiente", row(fixed)["total"] == 722, row(fixed))
+ok("el turno confirmado suma", row(doubt)["total"] == 900, row(doubt))
+ok("de una jornada con problema no se guarda ninguna hora", manual() == count + 5 and row(wrong)["review"] == 1)
+ok("cada marcación queda en la auditoría", db.query(M.AuditLog).count() == logs + 6)
+ok("repetirlas no las duplica", batch(case(night, end="07:05"), case(split, lunch_out="12:02")).json()["saved"] == 0 and manual() == count + 5)
+ok("no acepta una hora de algo que no falta, ni confirmar si falta una marcación", [e["problem"].split(":")[0].split(".")[0] for e in batch(case(wrong, start="07:00")).json()["errors"] + batch(case(wrong, confirm=True)).json()["errors"]]
+   == ["Esa marcación ya no falta", "A esa jornada le falta una marcación"])
+count = manual()
+early = batch(case(wrong, lunch_out="12:00", lunch_in="12:40", end="18:00")).json()
+ok("una hora que ese horario no toma en cuenta se avisa y no se guarda", early["errors"][0]["problem"] == "Con el horario de ese día, las 12:40 no cuentan como el regreso de almuerzo. No se guardó." and manual() == count, early)
+far = person("27 18:50", name="LEJOS")
+seen[far] = find(search="lejos").json()["items"][0]
+ok("más de 16 horas de turno, no", "más de 16 horas" in batch(case(far, end="12:00")).json()["errors"][0]["problem"] and row(far)["review"] == 1)
+payroll.get_local_now = lambda: at("21 17:30") + timedelta(hours=6)
+import backend.utils as U  # noqa: E402
+U_get, U.get_local_now = U.get_local_now, lambda: at("21 23:30")
+ok("una hora que no ha pasado, no", batch(case(wrong, end="23:50")).json()["errors"][0]["problem"] == "Esa hora todavía no ha pasado.")
+payroll.get_local_now, U.get_local_now = get, U_get
+ok("vacío o con una hora mal escrita, no", batch().status_code == 422 and batch(case(wrong, end="25:00")).status_code == 422)
+
 print("── Excel, parámetros y migración ──")
 db.get(M.Employee, odd).first_name = "=1+1"
 db.commit()

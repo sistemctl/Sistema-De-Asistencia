@@ -19,6 +19,7 @@ MARKS = {  # marcaciones de una jornada con horas fijas: clave, tipo y nombre
     "split": (("entry_1", "entry", "la entrada"), ("exit_1", "exit", "la salida a almuerzo"), ("entry_2", "entry", "el regreso de almuerzo"), ("exit_2", "exit", "la salida")),
     "other": (("entry_1", "entry", "la entrada"), ("exit_1", "exit", "la salida")),
 }
+SLOTS = {"split": dict(entry_1="start", exit_1="lunch_out", entry_2="lunch_in", exit_2="end"), "other": dict(entry_1="start", exit_1="end")}
 LATE_EXIT = timedelta(hours=4)  # hasta cuándo puede llegar la salida de una jornada con horas fijas
 
 
@@ -57,7 +58,7 @@ def journeys(s: dict, now: datetime) -> list:
             review = t["state"] == "review"
             found.append(dict(start=start, end=end, lunch_out=None, lunch_in=None, minutes=t["minutes"], state=t["state"], name=t["name"], confirmed=t["confirmed"], flexible=True,
                               parts=[(start, end)] if t["state"] == "ok" else [], reason=(gone or "unclear") if review else None,
-                              missing=[{"type": gone, "label": "la salida" if gone == "exit" else "la entrada"}] if review and gone else []))
+                              missing=[{"type": gone, "slot": "end" if gone == "exit" else "start", "label": "la salida" if gone == "exit" else "la entrada"}] if review and gone else []))
         return found
     marks = {key: moment(value) for key, value in s["punches"].items()}
     if not any(marks.values()):
@@ -68,7 +69,7 @@ def journeys(s: dict, now: datetime) -> list:
     if not split and marks["entry_1"] and marks["exit_1"] and marks["exit_1"] - marks["entry_1"] < pairing.SAME_MARK:
         # Una sola marcación, o la misma repetida: con horas fijas, después de la mitad de la jornada es la salida
         marks["entry_1" if marks["exit_1"] == marks["entry_1"] else "exit_1"] = None
-    missing = [{"type": kind, "label": label} for key, kind, label in wanted if not marks[key]]
+    missing = [{"type": kind, "slot": SLOTS["split" if split else "other"][key], "label": label} for key, kind, label in wanted if not marks[key]]
     day, leaves = date.fromisoformat(s["date"]), parse_time(s["work_end"] or "")
     limit = datetime.combine(day + timedelta(days=1), time.min)
     if leaves:
@@ -123,6 +124,50 @@ def _to_review(db: Session, first: date, last: date, reason: str, now: datetime,
                 s = calculate(emp, day)
                 rows += [dict(j, summary=s) for j in journeys(s, now) if j["state"] == "review" and (not reason or j["reason"] == reason)]
     return sorted(rows, key=lambda r: (-date.fromisoformat(r["summary"]["date"]).toordinal(), r["summary"]["employee_name"], r["start"] or r["end"]))
+
+
+def pending(db: Session, employee_ids: set, first: date, last: date, now: datetime) -> dict:
+    """Jornadas por revisar de esas personas, por empleado, fecha, entrada y salida: para corregir varias sin calcular cada una."""
+    people = db.query(Employee).options(*WITH_DETAILS).filter(Employee.id.in_(employee_ids)).all()
+    calculate = _day_calculator(db, people, first, last, now)
+    return {(emp.id, day, j["start"], j["end"]): dict(j, summary=s) for emp in people for day in _dates(first, last) if worked_on(emp, day)
+            for s in [calculate(emp, day)] for j in journeys(s, now) if j["state"] == "review"}
+
+
+def place_times(row: dict, times: dict) -> list:
+    """Día y tipo de cada hora escrita para una jornada por revisar: [(tipo, momento)]. Solo para las marcaciones que le faltan."""
+    missing = {m["slot"]: m["type"] for m in row["missing"]}
+    if not times or set(times) - set(missing):
+        raise ValueError("Esa marcación ya no falta. Actualiza la lista.")
+    s, marks = row["summary"], {slot: row[slot] for slot in ("start", "lunch_out", "lunch_in", "end")}
+    day = date.fromisoformat(s["date"])
+    for slot, at in times.items():
+        when = datetime.combine(day, at)
+        if row["flexible"]:  # un turno dura menos de un día: la hora solo puede caer antes o después de la que ya está
+            known = row["start"] or row["end"]
+            when = datetime.combine(known.date(), at)
+            if slot == "end" and when <= known:
+                when += timedelta(days=1)
+            elif slot == "start" and when >= known:
+                when -= timedelta(days=1)
+        elif s["work_start"] and s["work_end"] <= s["work_start"] and when < datetime.combine(day, parse_time(s["work_start"])) - LATE_EXIT:
+            when += timedelta(days=1)  # turno fijo de noche: esa hora es de la mañana siguiente
+        marks[slot] = when
+    order = [m for m in marks.values() if m]
+    if any(b <= a for a, b in zip(order, order[1:])):
+        raise ValueError("Las horas no están en orden. Revisa si falta otra marcación o si la hora es de la tarde.")
+    return [(missing[slot], marks[slot]) for slot in times]
+
+
+def ignored_times(db: Session, row: dict, times: dict, now: datetime) -> str:
+    """Con horas fijas, una marcación muy lejos de su hora se toma como otra o no cuenta. Dice cuál, o "" si todas sirvieron.
+    Se llama con las marcaciones ya agregadas y sin confirmar el guardado."""
+    day = date.fromisoformat(row["summary"]["date"])
+    emp = db.query(Employee).options(*WITH_DETAILS).filter(Employee.id == row["summary"]["employee_id"]).one()
+    found = journeys(_day_calculator(db, [emp], day, day, now)(emp, day), now)
+    labels = {m["slot"]: m["label"] for m in row["missing"]}
+    return next((f"Con el horario de ese día, las {at:%H:%M} no cuentan como {labels[slot]}. No se guardó."
+                 for slot, at in times.items() if not found or not found[0][slot] or found[0][slot].time().replace(second=0) != at.replace(second=0)), "")
 
 
 def usual_times(db: Session, rows: list) -> None:

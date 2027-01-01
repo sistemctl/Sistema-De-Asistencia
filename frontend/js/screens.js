@@ -45,10 +45,21 @@ function placeMainActions() {
   }
 }
 
+/* Pestaña cuyo código se descarga la primera vez que se abre: no pesa en la primera carga */
+const lazy = (name, draw) => async content => {
+  try { await UI.need(name); } catch (e) {
+    content.innerHTML = UI.empty('No se pudo abrir esta pestaña', UI.esc(e.message), '<button class="btn btn-secondary" onclick="location.reload()">Intentar de nuevo</button>');
+    return;
+  }
+  if (!content.isConnected) return; // ya se abrió otra
+  await draw(content);
+  placeMainActions();
+};
+
 const AttendanceScreen = tabbedPage('attendance', () => [
   ['records', 'Control diario', c => AttendancePage.renderRecords(c)],
   ['review', 'Jornadas por revisar', c => ReviewPage.render(c)],
-  ['lunch', 'Control del almuerzo', c => LunchPage.render(c)],
+  ['lunch', 'Control del almuerzo', lazy('lunch', c => LunchPage.render(c))],
   ['recent', 'Últimas marcaciones', c => AttendancePage.renderRecent(c)],
   ['rejected', 'Marcaciones observadas', c => RejectedPage.render(c)],
 ], {
@@ -58,10 +69,7 @@ const AttendanceScreen = tabbedPage('attendance', () => [
 const SchedulesScreen = tabbedPage('schedules', () => [
   ['catalog', 'Horarios', c => SchedulesPage.renderCatalog(c)],
   ['reference', 'Turnos de referencia', c => ReferenceShiftsPage.render(c)],
-  ['plan', 'Cuadro mensual', async c => {
-    try { await UI.need('plan'); } catch (e) { c.innerHTML = UI.empty('No se pudo abrir el cuadro', UI.esc(e.message), '<button class="btn btn-secondary" onclick="SchedulesScreen.reload()">Intentar de nuevo</button>'); return; }
-    if (c.isConnected) { await ShiftPlanPage.render(c); placeMainActions(); }
-  }],
+  ['plan', 'Cuadro mensual', lazy('plan', c => ShiftPlanPage.render(c))],
   ['matrix', 'Programación semanal', c => SchedulesPage.renderWeeklyMatrix(c)],
   ['calendar', 'Calendario', c => SchedulesPage.renderCalendar(c)],
   ['holidays', 'Festivos', () => HolidaysPage.render()],

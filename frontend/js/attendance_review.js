@@ -2,6 +2,7 @@
 
 const ReviewPage = {
   page: 1, items: [],
+  fixes: {}, // correcciones escritas y sin guardar, por jornada; se conservan al cambiar de página, de filtros o de pestaña
   reasons: { exit: 'Falta la salida', entry: 'Falta la entrada', lunch: 'Falta el almuerzo', unclear: 'Turno por confirmar' },
 
   // Abre la pestaña con un empleado y unas fechas (desde Reportes → Nómina)
@@ -31,7 +32,21 @@ const ReviewPage = {
         </table></div>
         <div class="pagination" id="rvPag"></div>
       </div>
-      <p class="cell-muted door-foot" id="rvFoot">Las horas de estas jornadas no se suman hasta corregirlas. La hora habitual es una ayuda para preguntar al empleado: registra solo la hora real.</p>`;
+      <div class="save-bar" id="rvBar" hidden>
+        <span id="rvCount" aria-live="polite"></span>
+        <button class="btn btn-secondary" onclick="ReviewPage.discard()">Descartar</button>
+        <button class="btn btn-primary" id="rvSaveAll" onclick="ReviewPage.saveAll()">Guardar correcciones</button>
+      </div>
+      <p class="cell-muted door-foot" id="rvFoot">Las horas de estas jornadas no se suman hasta corregirlas. Escribe la hora que falta en cada fila y guarda todas juntas; quedan como marcaciones manuales y en la auditoría, con tu usuario. La hora habitual es una ayuda para preguntar al empleado: registra solo la hora real.</p>`;
+    const table = document.getElementById('rvTable');
+    table.oninput = e => this.typed(e.target);
+    // Enter pasa a la siguiente hora por llenar, como en Excel
+    table.onkeydown = e => {
+      if (e.key !== 'Enter' || !e.target.matches('.mark-input')) return;
+      e.preventDefault();
+      const all = [...table.querySelectorAll('.mark-input')];
+      (all[all.indexOf(e.target) + 1] || document.getElementById('rvSaveAll')).focus();
+    };
     let timer;
     const reload = () => this.go(1);
     document.getElementById('rvSearch').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(reload, 300); });
@@ -57,12 +72,83 @@ const ReviewPage = {
   go(page) { ReviewPage.page = page; return ReviewPage.load(); },
 
   clock: iso => iso.slice(11, 16),
+  key: r => [r.employee_id, r.date, r.start, r.end].join('|'),
 
   /* «18:52 → 07:10 (día siguiente)»; lo que falta se ve como un espacio en blanco */
-  marks(r) {
-    const one = iso => iso ? `<span class="cell-time">${this.clock(iso)}</span>` : '<span class="mark-missing">sin marcación</span>';
-    const all = r.flexible === false && (r.lunch_out || r.lunch_in || r.missing?.length > 1) ? [r.start, r.lunch_out, r.lunch_in, r.end] : [r.start, r.end];
-    return all.map(one).join('<span class="cell-muted" aria-label="a"> → </span>') + (r.start && r.end && r.end.slice(0, 10) > r.start.slice(0, 10) ? '<div class="cell-note">Salida al día siguiente</div>' : '');
+  marks(r, i, canEdit) {
+    const times = this.fixes[this.key(r)]?.times || {}, missing = Object.fromEntries((r.missing || []).map(m => [m.slot, m.label]));
+    const one = slot => r[slot] ? `<span class="cell-time">${this.clock(r[slot])}</span>`
+      : canEdit && missing[slot] ? `<input type="time" class="mark-input" data-row="${i}" data-slot="${slot}" value="${times[slot] || ''}" aria-label="Hora de ${missing[slot]} de ${UI.esc(UI.name(r.employee_name))}, ${UI.shortDate(r.date)}">`
+      : '<span class="mark-missing">sin marcación</span>';
+    const all = r.flexible === false && (r.lunch_out || r.lunch_in || r.missing?.length > 1) ? ['start', 'lunch_out', 'lunch_in', 'end'] : ['start', 'end'];
+    return all.map(one).join('<span class="cell-muted" aria-label="a"> → </span>') + (r.start && r.end && r.end.slice(0, 10) > r.start.slice(0, 10) ? '<div class="cell-note">Salida al día siguiente</div>' : '')
+      + (canEdit ? `<div class="cell-note mark-note" id="rvNote${i}">${this.note(r)}</div>` : '');
+  },
+
+  /* Debajo de la hora escrita: cuánto duraría el turno, para notar un error antes de guardar, o por qué no se pudo guardar */
+  note(r) {
+    const fix = this.fixes[this.key(r)];
+    if (!fix) return '';
+    if (fix.problem) return `<span class="mark-missing">${UI.esc(fix.problem)}</span>`;
+    if (fix.confirm) return `Se sumarán ${UI.time(this.length(r))}`;
+    const at = fix.times.start || fix.times.end;
+    if (!r.flexible || !at) return '';
+    const minutes = iso => Number(iso.slice(0, 2)) * 60 + Number(iso.slice(3, 5)), known = minutes(this.clock(r.start || r.end));
+    const length = ((r.start ? minutes(at) - known : known - minutes(at)) + 1439) % 1440 + 1, other = r.start ? minutes(at) <= known : minutes(at) >= known;
+    return `${other ? (r.start ? 'Día siguiente, ' : 'Día anterior, ') : ''}<span class="${length > 960 || length < 60 ? 'mark-missing' : ''}">${UI.time(length)} de turno</span>`;
+  },
+
+  fixOf(r) { return this.fixes[this.key(r)] ??= { employee_id: r.employee_id, day: r.date, start: r.start, end: r.end, times: {}, confirm: false }; },
+
+  typed(input) {
+    if (!input.matches('.mark-input')) return;
+    const r = this.items[input.dataset.row], fix = this.fixOf(r);
+    if (input.value) fix.times[input.dataset.slot] = input.value;
+    else delete fix.times[input.dataset.slot];
+    delete fix.problem;
+    if (!Object.keys(fix.times).length) delete this.fixes[this.key(r)];
+    document.getElementById(`rvNote${input.dataset.row}`).innerHTML = this.note(r);
+    this.paintBar();
+  },
+
+  confirm(i, button) {
+    const r = this.items[i], key = this.key(r);
+    if (this.fixes[key]?.confirm) delete this.fixes[key];
+    else this.fixOf(r).confirm = true;
+    button.setAttribute('aria-pressed', key in this.fixes);
+    document.getElementById(`rvNote${i}`).innerHTML = this.note(r);
+    this.paintBar();
+  },
+
+  paintBar() {
+    const n = Object.keys(this.fixes).length, bar = document.getElementById('rvBar');
+    if (!bar) return;
+    bar.hidden = !n;
+    document.getElementById('rvCount').textContent = `${n} ${n === 1 ? 'jornada corregida' : 'jornadas corregidas'} sin guardar`;
+  },
+
+  discard() {
+    Modal.confirm('¿Descartar las correcciones?', 'Las horas escritas que no has guardado se pierden.', () => { this.fixes = {}; this.load(); }, 'warning', 'Descartar');
+  },
+
+  async saveAll() {
+    const button = document.getElementById('rvSaveAll'), keys = Object.keys(this.fixes).slice(0, 300), sent = keys.map(k => JSON.stringify(this.fixes[k]));
+    button.classList.add('btn-loading');
+    try {
+      const r = await API.post('/api/attendance/review/batch', { items: keys.map(k => this.fixes[k]) });
+      if (r) {
+        const problems = Object.fromEntries(r.errors.map(e => [keys[e.index], e.problem]));
+        keys.forEach((k, n) => {
+          if (problems[k] && this.fixes[k]) this.fixes[k].problem = problems[k];
+          else if (JSON.stringify(this.fixes[k]) === sent[n]) delete this.fixes[k];
+        });
+        const done = `${r.saved} ${r.saved === 1 ? 'jornada guardada' : 'jornadas guardadas'}`;
+        if (r.errors.length) Toast.show(`${done}. ${r.errors.length} no se ${r.errors.length === 1 ? 'pudo' : 'pudieron'} guardar: ${UI.esc(r.errors[0].problem)}`, 'warning', 8000);
+        else Toast.show(done, 'success');
+        await this.load();
+      }
+    } catch (e) { Toast.show(UI.esc(e.message), 'error', 7000); }
+    button.classList.remove('btn-loading');
   },
 
   hint(r) {
@@ -93,13 +179,14 @@ const ReviewPage = {
         <tr>
           <td><strong>${UI.esc(UI.name(r.employee_name))}</strong><div class="cell-note">${UI.esc(r.employee_code)}${r.department && r.department !== '-' ? ` · ${UI.esc(r.department)}` : ''}</div></td>
           <td class="cell-date">${UI.shortDate(r.date)}</td>
-          <td>${this.marks(r)}</td>
+          <td>${this.marks(r, i, canEdit && !confirmed)}</td>
           <td>${confirmed ? `${UI.esc(r.user || 'Usuario eliminado')}<div class="cell-note">${UI.dateTime(r.created_at)}</div>`
             : `${UI.esc(r.text)}<div class="cell-note">${UI.esc(this.hint(r))}${r.justified ? ' · Día justificado' : ''}</div>`}</td>
           <td class="cell-actions review-actions">${!canEdit ? '' : confirmed ? `<button class="btn btn-secondary btn-sm" onclick="ReviewPage.undo(${i})">Anular</button>`
-            : `${r.reason === 'unclear' && r.flexible ? `<button class="btn btn-secondary btn-sm" onclick="ReviewPage.confirm(${i})">Confirmar turno</button>` : ''}
-               <button class="btn btn-secondary btn-sm" onclick="ReviewPage.fix(${i})">Registrar marcación</button>`}</td>
+            : `${r.reason === 'unclear' && r.flexible ? `<button class="btn btn-secondary btn-sm" aria-pressed="${!!this.fixes[this.key(r)]?.confirm}" onclick="ReviewPage.confirm(${i}, this)">Confirmar turno</button>` : ''}
+               <button class="btn btn-secondary btn-sm" onclick="ReviewPage.fix(${i})">${r.missing.length ? 'Otra fecha u hora' : 'Registrar marcación'}</button>`}</td>
         </tr>`).join('') || `<tr><td colspan="5">${confirmed ? UI.empty('Sin turnos confirmados', 'Prueba con otras fechas.') : UI.empty('Sin jornadas por revisar', 'Prueba con otras fechas o borra los filtros.')}</td></tr>`;
+      this.paintBar();
       document.getElementById('rvPag').innerHTML = data.pages > 1 ? UI.pagination(data, 'ReviewPage.go') : '';
     } catch (e) {
       Toast.show(UI.esc(e.message), 'error');
@@ -107,12 +194,6 @@ const ReviewPage = {
   },
 
   length: r => Math.floor((new Date(r.end) - new Date(r.start)) / 60000),
-
-  confirm(i) {
-    const r = this.items[i];
-    Modal.confirm('¿Confirmar el turno?', `<strong>${UI.esc(UI.name(r.employee_name))}</strong> entró el ${UI.dateTime(r.start)} y salió el ${UI.dateTime(r.end)}. Se sumarán ${UI.time(this.length(r))}.`, () =>
-      this.send(() => API.post('/api/attendance/shifts/confirm', { employee_id: r.employee_id, start_time: r.start, end_time: r.end }), 'Turno confirmado'), 'warning', 'Confirmar turno');
-  },
 
   undo(i) {
     const r = this.items[i];
@@ -159,3 +240,5 @@ const ReviewPage = {
     };
   },
 };
+
+window.addEventListener('beforeunload', e => { if (Object.keys(ReviewPage.fixes).length) e.preventDefault(); });

@@ -28,7 +28,7 @@ const ShiftPlanPage = {
         ${this.canEdit ? '<span><i class="plan-key unsaved"></i> Sin guardar</span>' : ''}
         <span class="hint">Con horario flexible, las horas salen de las marcaciones aunque el empleado cambie de turno.</span>
       </div>
-      <div class="plan-save" id="planSave" hidden>
+      <div class="save-bar" id="planSave" hidden>
         <span id="planPending" aria-live="polite"></span>
         <button class="btn btn-secondary" onclick="ShiftPlanPage.discard()">Descartar</button>
         <button class="btn btn-primary" id="planSaveButton" onclick="ShiftPlanPage.save()">Guardar cuadro</button>
