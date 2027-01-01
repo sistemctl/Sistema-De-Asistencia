@@ -129,7 +129,7 @@ const AttendancePage = {
   goPage(p) { this.page = p; this.loadTable(); },
 
   // Vuelve a cargar la pestaña abierta
-  refresh() { return window.location.hash === '#attendance/rejected' ? RejectedPage.load() : this.currentTab === 'recent' ? this.loadRecent() : this.loadTable(); },
+  refresh() { return AttendanceScreen.current === 'review' ? ReviewPage.load() : window.location.hash === '#attendance/rejected' ? RejectedPage.load() : this.currentTab === 'recent' ? this.loadRecent() : this.loadTable(); },
 
   async loadRecent() {
     try {

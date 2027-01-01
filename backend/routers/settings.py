@@ -3,13 +3,15 @@ import shutil
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.database import get_db
 from backend.auth import get_current_user, check_permission
 from backend.models import SystemConfig, User
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+CLOCK = r"^([01]\d|2[0-3]):[0-5]\d$"  # HH:MM
 
 
 class SettingsUpdateSchema(BaseModel):
@@ -103,6 +105,9 @@ class SettingsPatchSchema(BaseModel):
     flexible_shift_enable: Optional[bool] = None
     flexible_shift_start: Optional[str] = None
     flexible_shift_end: Optional[str] = None
+    night_start: Optional[str] = Field(None, pattern=CLOCK)
+    night_end: Optional[str] = Field(None, pattern=CLOCK)
+    weekly_hours: Optional[int] = Field(None, ge=1, le=84)
     smtp_host: Optional[str] = None
     smtp_port: Optional[int] = None
     smtp_username: Optional[str] = None
@@ -204,6 +209,9 @@ def get_settings(db: Session = Depends(get_db), _=Depends(get_current_user)):
             "flexible_shift_enable": True,
             "flexible_shift_start": "09:00:00",
             "flexible_shift_end": "18:00:00",
+            "night_start": "19:00",
+            "night_end": "06:00",
+            "weekly_hours": 42,
             "smtp_host": "smtp.gmail.com",
             "smtp_port": 587,
             "smtp_username": "",
@@ -265,6 +273,9 @@ def get_settings(db: Session = Depends(get_db), _=Depends(get_current_user)):
         "flexible_shift_enable": config.flexible_shift_enable,
         "flexible_shift_start": config.flexible_shift_start,
         "flexible_shift_end": config.flexible_shift_end,
+        "night_start": config.night_start,
+        "night_end": config.night_end,
+        "weekly_hours": config.weekly_hours,
         "smtp_host": config.smtp_host,
         "smtp_port": config.smtp_port,
         "smtp_username": config.smtp_username,
@@ -400,6 +411,11 @@ def patch_settings(
         db.refresh(config)
 
     update_dict = data.model_dump(exclude_unset=True)
+    for field in ("night_start", "night_end", "weekly_hours"):
+        if update_dict.get(field, "") is None:
+            del update_dict[field]
+    if update_dict.get("night_start", config.night_start) == update_dict.get("night_end", config.night_end):
+        raise HTTPException(status_code=400, detail="La noche no puede empezar y terminar a la misma hora.")
     for field, value in update_dict.items():
         if field == "smtp_password":
             if value and value != '••••••••' and value.strip() != '':

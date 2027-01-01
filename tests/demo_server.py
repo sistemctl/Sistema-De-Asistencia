@@ -106,7 +106,7 @@ for i, emp in enumerate(people):
         if day.weekday() == 6 or random.random() < .08 or (not emp.is_active and back < 12):
             continue
         if i in (12, 18):  # sin horas fijas y de noche: el turno pasa de medianoche, y a veces olvida una marcación
-            times = [["18:50", "31:10"], ["06:50", "13:10"], ["18:50"], ["06:50", "13:10", "18:52", "31:12"], []][back % 5]
+            times = [["18:50", "31:10"], ["06:50", "13:10"], ["18:50"], ["06:50", "13:10", "18:52", "31:12"], ["16:15", "31:15"] if back % 2 else []][back % 5]  # y una pareja poco clara
         else:
             times = {"split": ["07:28", "12:03", "13:57", "18:04"], "flexible": ["08:10", "16:40"]}.get(emp.schedule.shift_type, ["17:52", "30:07"] if emp.schedule.name == "Noche" else ["05:56", "18:03"])
         for n, hm in enumerate(times):

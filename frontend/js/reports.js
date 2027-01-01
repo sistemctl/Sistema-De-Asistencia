@@ -2,7 +2,7 @@
 
 const ReportsPage = {
   currentTab: 'general',
-  loadedTabs: { analytics: false, records: false },
+  loadedTabs: {},
 
   // Abre los registros detallados de un empleado (desde su ficha)
   openForEmployee(id) {
@@ -66,16 +66,17 @@ const ReportsPage = {
 
   async render() {
     const hash = window.location.hash;
-    const isRecords = hash.includes('/records') || hash.includes('-records');
+    const isRecords = hash.includes('/records') || hash.includes('-records'), isPayroll = hash.includes('/payroll') && Auth.canExportReports();
 
     document.getElementById('pageContent').innerHTML = `
       <div class="tabs-container">
-        <a id="repTabBtnAnalytics" data-tab="analytics" class="tab-btn ${isRecords ? '' : 'active'}" href="#reports">Resumen</a>
-        <a id="repTabBtnRecords" data-tab="records" class="tab-btn ${isRecords ? 'active' : ''}" href="#reports/records">Registros y exportación</a>
+        <a id="repTabBtnAnalytics" data-tab="analytics" class="tab-btn" href="#reports">Resumen</a>
+        <a id="repTabBtnRecords" data-tab="records" class="tab-btn" href="#reports/records">Registros y exportación</a>
+        ${Auth.canExportReports() ? '<a id="repTabBtnPayroll" data-tab="payroll" class="tab-btn" href="#reports/payroll">Nómina</a>' : ''}
       </div>
 
       <!-- ── ANALÍTICAS ── -->
-      <div id="repTabContentAnalytics" style="${isRecords ? 'display: none;' : ''}">
+      <div id="repTabContentAnalytics" style="display: none">
         ${this.filtersHtml('an')}
         <div id="repAnalyticsDashboard">
           <div class="stat-grid report-section">
@@ -118,7 +119,8 @@ const ReportsPage = {
       </div>
 
       <!-- ── REGISTROS DETALLADOS ── -->
-      <div id="repTabContentRecords" style="${isRecords ? '' : 'display: none;'}">
+      <div id="repTabContentPayroll" style="display: none"></div>
+      <div id="repTabContentRecords" style="display: none">
         <select id="recGranularity" style="display: none;"><option value="daily" selected></option></select>
         ${this.filtersHtml('rec', `
           <div style="position: relative" id="repExportDropdownContainer">
@@ -259,10 +261,10 @@ const ReportsPage = {
     }
 
     // Resetear banderas de pestañas cargadas
-    this.loadedTabs = { analytics: false, records: false };
+    this.loadedTabs = {};
 
     // Cargar y mostrar la pestaña inicial
-    this.switchReportTab(isRecords ? 'records' : 'analytics');
+    this.openTab(isPayroll ? 'payroll' : isRecords ? 'records' : 'analytics');
   },
 
   async loadDropdownOptions() {
@@ -454,38 +456,19 @@ const ReportsPage = {
     ReportsExport.closeExportMenu();
   },
 
-  openTab(tab) { this.switchReportTab(tab === 'records' ? 'records' : 'analytics'); },
+  openTab(tab) { this.switchReportTab(tab === 'records' || (tab === 'payroll' && Auth.canExportReports()) ? tab : 'analytics'); },
 
   switchReportTab(tabName) {
-    const btnAnalytics = document.getElementById('repTabBtnAnalytics');
-    const btnRecords = document.getElementById('repTabBtnRecords');
-    const contentAnalytics = document.getElementById('repTabContentAnalytics');
-    const contentRecords = document.getElementById('repTabContentRecords');
-    
-    const isAnalyticsActive = btnAnalytics?.classList.contains('active');
-    const isRecordsActive = btnRecords?.classList.contains('active');
-    
-    if (tabName === 'analytics') {
-      if (isAnalyticsActive && this.loadedTabs.analytics) return;
-      btnAnalytics?.classList.add('active');
-      btnRecords?.classList.remove('active');
-      if (contentAnalytics) contentAnalytics.style.display = 'block';
-      if (contentRecords) contentRecords.style.display = 'none';
-      if (!this.loadedTabs.analytics) {
-        this.loadedTabs.analytics = true;
-        this.onFilterChange('an');
-      }
-    } else {
-      if (isRecordsActive && this.loadedTabs.records) return;
-      btnAnalytics?.classList.remove('active');
-      btnRecords?.classList.add('active');
-      if (contentAnalytics) contentAnalytics.style.display = 'none';
-      if (contentRecords) contentRecords.style.display = 'block';
-      if (!this.loadedTabs.records) {
-        this.loadedTabs.records = true;
-        ReportsTable.loadReportTable(1);
-      }
+    for (const name of ['analytics', 'records', 'payroll']) {
+      const id = name[0].toUpperCase() + name.slice(1), content = document.getElementById(`repTabContent${id}`);
+      document.getElementById(`repTabBtn${id}`)?.classList.toggle('active', name === tabName);
+      if (content) content.style.display = name === tabName ? 'block' : 'none';
     }
+    if (this.loadedTabs[tabName]) return;
+    this.loadedTabs[tabName] = true;
+    if (tabName === 'payroll') ReportsPayroll.render(document.getElementById('repTabContentPayroll'));
+    else if (tabName === 'records') ReportsTable.loadReportTable(1);
+    else this.onFilterChange('an');
   },
 
   async loadAnalytics() {

@@ -203,6 +203,9 @@ const UI = {
 
   hours: v => isNaN(parseFloat(v)) ? UI.esc(v ?? '—') : `<span class="nowrap">${parseFloat(v).toLocaleString('es')} h</span>`,
 
+  /* Minutos como «176 h 05» */
+  time: minutes => `<span class="nowrap">${Math.floor(minutes / 60).toLocaleString('es-CO')} h${minutes % 60 ? ` ${String(minutes % 60).padStart(2, '0')}` : ''}</span>`,
+
   percent(v) {
     const n = parseFloat(v);
     return isNaN(n) ? UI.esc(v ?? '—') : `${n.toLocaleString('es', { maximumFractionDigits: 1 })} %`;
@@ -428,6 +431,7 @@ const UI = {
       if (!shift[key]) return `<div><span class="cell-muted">—</span>${shift.state === 'open' ? '' : `<div class="cell-note warning">Sin ${key === 'start' ? 'entrada' : 'salida'}</div>`}</div>`;
       const notes = [
         key === 'end' && shift.start && shift.end.slice(0, 10) > shift.start.slice(0, 10) && 'Día siguiente',
+        key === 'end' && shift.confirmed && 'Turno confirmado',
         key === 'start' && shift.minutes_after_start && `${shift.minutes_after_start} min después de la hora`,
         UI.method(methods[`${key === 'start' ? 'entry' : 'exit'}_${n + 1}`]),
       ].filter(t => t && t !== '—');

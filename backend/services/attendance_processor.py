@@ -6,7 +6,7 @@ from typing import List, Dict, Optional
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 from backend.models import (
-    AttendanceJustification, AttendanceRecord, Employee, EmployeeDailySchedule, EmployeeLeave, Holiday, ReferenceShift, SystemConfig,
+    AttendanceJustification, AttendanceRecord, Employee, EmployeeDailySchedule, EmployeeLeave, Holiday, ReferenceShift, ShiftConfirmation, SystemConfig,
 )
 from backend.services import shifts as pairing
 from backend.services.assets import photo_ref
@@ -90,7 +90,7 @@ def _flexible_day(summary: Dict, shifts: list, references: list, config) -> None
         summary["turns"].append({
             "start": shift.start and shift.start.event_time.isoformat(),
             "end": shift.end and shift.end.event_time.isoformat(),
-            "minutes": shift.minutes, "state": shift.state, "name": name, "minutes_after_start": after,
+            "minutes": shift.minutes, "state": shift.state, "name": name, "minutes_after_start": after, "confirmed": shift.confirmed,
         })
     for n, shift in enumerate(shifts[:2], 1):
         for key, mark in ((f"entry_{n}", shift.start), (f"exit_{n}", shift.end)):
@@ -591,6 +591,9 @@ def _day_calculator(db: Session, employees: List[Employee], date_from: date, dat
 
     # Sin horas fijas hay que ver enteras las marcaciones seguidas, o un día daría distinto según las fechas del reporte
     shifts, waiting, margin = defaultdict(list), flexible, timedelta(days=3)
+    confirmed = defaultdict(list)
+    for c in db.query(ShiftConfirmation).filter(ShiftConfirmation.employee_id.in_(flexible)) if flexible else []:
+        confirmed[c.employee_id].append(c)
     while waiting:
         low, high, marks = first - margin, last + margin, {id: [] for id in waiting}
         seen = high if high < now else now + pairing.MAX_SHIFT * 2  # después de ahora no hay nada más que leer
@@ -601,7 +604,7 @@ def _day_calculator(db: Session, employees: List[Employee], date_from: date, dat
             if margin.days > 90 or pairing.complete([r.event_time for r in found], first, last, low, seen):
                 for r in found:
                     punches[(id, r.event_time.date())].append(r)
-                for shift in pairing.pair_marks(found, now):
+                for shift in pairing.pair_marks(found, now, confirmed[id]):
                     days = {mark.event_time.date() for mark in ((shift.start or shift.end), shift.end) if mark}
                     for day in days:
                         shifts[(id, day)].append(shift)

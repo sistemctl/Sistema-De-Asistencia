@@ -14,18 +14,27 @@ require_view_attendance = check_permission_or("perm_manage_attendance", "perm_ex
 require_manage_attendance = check_permission("perm_manage_attendance")
 
 from backend.database import get_db
-from backend.services import devices
+from backend.services import devices, payroll
+from backend.services.audit import log_action
 from backend.utils import ACCESS_GRANTED, METHODS, rejected_reading
-from backend.models import AttendanceRecord, Employee, AttendanceJustification
+from backend.models import AttendanceRecord, Employee, AttendanceJustification, ShiftConfirmation
 from backend.services.assets import photo_ref
+from backend.services.shifts import MAX_SHIFT
 from backend.schemas import AttendanceOut, AttendanceJustificationCreate, AttendanceJustificationOut
 
-from pydantic import BaseModel
+from pydantic import BaseModel, NaiveDatetime
 
 class ManualPunchCreate(BaseModel):
     employee_id: int
-    event_time: datetime
+    event_time: NaiveDatetime  # hora local
     event_type: str  # 'entry' or 'exit'
+    pair_with: Optional[NaiveDatetime] = None  # la otra marcación de ese turno, si se registra desde «Jornadas por revisar»
+
+
+class ShiftPair(BaseModel):
+    employee_id: int
+    start_time: NaiveDatetime
+    end_time: NaiveDatetime
 
 # La persona y su área se traen en una consulta para toda la lista, no en una por fila
 WITH_EMPLOYEE = selectinload(AttendanceRecord.employee).selectinload(Employee.department)
@@ -43,6 +52,17 @@ def create_manual_punch(
     emp = db.query(Employee).filter(Employee.id == data.employee_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
+
+    pair = None
+    if data.pair_with:
+        entry = data.event_type == "entry"
+        pair = ShiftPair(employee_id=emp.id, start_time=data.event_time if entry else data.pair_with, end_time=data.pair_with if entry else data.event_time)
+        _check_pair(db, pair, [data.pair_with])
+        there = db.query(AttendanceRecord).filter(AttendanceRecord.employee_id == emp.id, AttendanceRecord.event_time >= data.event_time.replace(second=0, microsecond=0),
+                                                  AttendanceRecord.event_time < data.event_time.replace(second=0, microsecond=0) + timedelta(minutes=1)).first()
+        if there:  # ya había marcado a esa hora: se une esa marcación en vez de repetirla
+            confirm_shift(pair.model_copy(update={"start_time" if entry else "end_time": there.event_time}), db, current_user)
+            return _serialize(there)
 
     # Check if punch on exactly that time exists
     exists = db.query(AttendanceRecord).filter(
@@ -104,13 +124,99 @@ def create_manual_punch(
         raw_data='{"source": "manual_admin"}'
     )
     db.add(record)
+    if pair:
+        db.add(ShiftConfirmation(**pair.model_dump(), user_id=current_user.id))
     db.commit()
     db.refresh(record)
 
-    from backend.services.audit import log_action
     log_action(db, current_user.id, "CREATE", "AttendanceRecord", str(record.id), f"Marcación manual registrada ({data.event_type}) para {emp.full_name} a las {data.event_time}")
 
     return _serialize(record)
+
+
+# ── Jornadas por revisar ───────────────────────────────────────────────────────
+
+def _check_pair(db: Session, pair: ShiftPair, marks: list):
+    """marks: las que ya deben existir. La otra puede ser la que se está registrando."""
+    length = pair.end_time - pair.start_time
+    if length <= timedelta(0):
+        raise HTTPException(status_code=400, detail="La salida debe ser después de la entrada.")
+    if length > MAX_SHIFT:
+        raise HTTPException(status_code=400, detail="Entre la entrada y la salida hay más de 16 horas. Revisa la fecha.")
+    found = {t for (t,) in db.query(AttendanceRecord.event_time).filter(AttendanceRecord.employee_id == pair.employee_id, AttendanceRecord.event_time.in_(marks))}
+    if len(found) < len(set(marks)):
+        raise HTTPException(status_code=404, detail="Esas marcaciones ya no están. Actualiza la lista.")
+    if db.query(ShiftConfirmation).filter(ShiftConfirmation.employee_id == pair.employee_id, ShiftConfirmation.start_time <= pair.end_time, ShiftConfirmation.end_time >= pair.start_time).first():
+        raise HTTPException(status_code=409, detail="Ese turno se cruza con otro que ya está confirmado.")
+
+
+def _period(date_from: Optional[date] = Query(None), date_to: Optional[date] = Query(None)) -> tuple:
+    from backend.utils import get_local_now
+
+    last = date_to or get_local_now().date()
+    first = date_from or last.replace(day=1)
+    if first > last or (last - first).days > 92:
+        raise HTTPException(status_code=400, detail="Elige un período de tres meses o menos.")
+    return first, last
+
+
+@router.get("/review")
+def list_to_review(
+    period: tuple = Depends(_period),
+    search: str = Query(""),
+    department_id: Optional[int] = Query(None),
+    reason: str = Query("", pattern="^(exit|entry|lunch|unclear|)$"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    _=Depends(require_view_attendance),
+):
+    """Jornadas sin horas completas: les falta una marcación o no es seguro que las dos sean del mismo turno."""
+    rows = payroll.to_review(db, *period, reason=reason, search=search, department_id=department_id)
+    shown = rows[(page - 1) * page_size:page * page_size]
+    payroll.usual_times(db, shown)
+    return dict(total=len(rows), employees=len({r["summary"]["employee_id"] for r in rows}), page=page, pages=max(1, -(-len(rows) // page_size)), items=[{
+        **{key: r["summary"][key] for key in ("employee_id", "employee_name", "employee_code", "department", "photo_path", "date", "schedule_name", "work_start", "work_end")},
+        **{key: r[key] and r[key].isoformat() for key in ("start", "lunch_out", "lunch_in", "end")},
+        "flexible": r["flexible"], "reason": r["reason"], "text": payroll.reason_text(r), "missing": r["missing"], "usual": r.get("usual"), "justified": bool(r["summary"]["justification"]),
+    } for r in shown])
+
+
+@router.get("/shifts/confirmed")
+def list_confirmed(period: tuple = Depends(_period), search: str = Query(""), department_id: Optional[int] = Query(None), page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200),
+                   db: Session = Depends(get_db), _=Depends(require_view_attendance)):
+    rows = payroll.confirmed_shifts(db, *period, search=search, department_id=department_id)
+    return dict(total=len(rows), page=page, pages=max(1, -(-len(rows) // page_size)), items=[{
+        "id": c.id, "employee_id": c.employee_id, "employee_name": c.employee.full_name, "employee_code": c.employee.employee_code, "department": c.employee.department.name if c.employee.department else "-",
+        "photo_path": photo_ref(c.employee.photo_path), "date": c.start_time.date().isoformat(), "start": c.start_time.isoformat(), "end": c.end_time.isoformat(),
+        "user": c.user.full_name if c.user else None, "created_at": c.created_at.isoformat(),
+    } for c in rows[(page - 1) * page_size:page * page_size]])
+
+
+@router.post("/shifts/confirm", status_code=201)
+def confirm_shift(data: ShiftPair, db: Session = Depends(get_db), current_user=Depends(require_manage_attendance)):
+    """Dos marcaciones que ya existen son la entrada y la salida del mismo turno."""
+    emp = db.get(Employee, data.employee_id)
+    if not emp:
+        raise HTTPException(status_code=404, detail="Empleado no encontrado")
+    _check_pair(db, data, [data.start_time, data.end_time])
+    row = ShiftConfirmation(**data.model_dump(), user_id=current_user.id)
+    db.add(row)
+    db.commit()
+    log_action(db, current_user.id, "CREATE", "ShiftConfirmation", str(row.id), f"Turno confirmado de {emp.full_name}: {data.start_time:%d/%m/%Y %H:%M} a {data.end_time:%d/%m/%Y %H:%M}")
+    return {"id": row.id}
+
+
+@router.delete("/shifts/confirm/{id}", status_code=204)
+def undo_confirmation(id: int, db: Session = Depends(get_db), current_user=Depends(require_manage_attendance)):
+    """Vuelve a calcularse como antes. Las marcaciones no se tocan."""
+    row = db.get(ShiftConfirmation, id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Esa confirmación ya no está.")
+    text = f"Confirmación anulada de {row.employee.full_name}: {row.start_time:%d/%m/%Y %H:%M} a {row.end_time:%d/%m/%Y %H:%M}"
+    db.delete(row)
+    db.commit()
+    log_action(db, current_user.id, "DELETE", "ShiftConfirmation", str(id), text)
 
 
 @router.get("", response_model=dict)

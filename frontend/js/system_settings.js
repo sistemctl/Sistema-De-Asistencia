@@ -16,6 +16,9 @@ const SystemSettingsPage = {
     sysExitTolerance: ['exit_tolerance_minutes', 10],
     sysFlexibleShiftEnable: ['flexible_shift_enable', true],
     sysFlexibleShiftEnd: ['flexible_shift_end', '18:00:00'],
+    sysNightStart: ['night_start', '19:00'],
+    sysNightEnd: ['night_end', '06:00'],
+    sysWeeklyHours: ['weekly_hours', 42],
     // Se guardan, pero el cálculo de asistencia todavía no los usa
     sysMarkAbsentIfLateEnable: ['mark_absent_if_late_enable', false],
     sysMarkAbsentIfLateLimit: ['mark_absent_if_late_limit_minutes', 60],
@@ -55,6 +58,11 @@ const SystemSettingsPage = {
         ${group('Horario flexible', '', [
           row('Reconocer por el nombre', 'Un horario con «flex» en su nombre se trata como flexible: la primera marcación es la entrada y la última, la salida.', '', 'sysFlexibleShiftEnable'),
           row('Hora máxima de entrada', 'Solo para marcaciones manuales en esos horarios: después de esta hora se registran con tardanza.', time('sysFlexibleShiftEnd', 'Hora máxima de entrada')),
+        ])}
+        ${group('Resumen para nómina', 'Reparten las horas en Reportes → Nómina. No cambian las horas trabajadas. Confírmalos con quien liquida la nómina.', [
+          row('Inicio de la noche', '', time('sysNightStart', 'Inicio de la noche')),
+          row('Fin de la noche', '', time('sysNightEnd', 'Fin de la noche')),
+          row('Máximo de horas por semana', 'El resumen muestra como información las horas que lo superan, de lunes a domingo.', UI.unitInput('sysWeeklyHours', 'Máximo de horas por semana', 'h', 'min="1" max="84"')),
         ])}
         ${group('Días laborables', 'Se usan en el reporte PDF de los empleados que no tienen horario asignado. En los demás se usan los días de su horario.', [
           `<div class="check-grid">${days.map((d, i) => `<label><input type="checkbox" class="sys-workday-check" value="${i + 1}"> ${d}</label>`).join('')}</div>`,

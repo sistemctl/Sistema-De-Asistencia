@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, selectinload
 import io
@@ -17,6 +17,8 @@ from backend.services.report_generator import (
     generate_attendance_excel,
     generate_attendance_pdf,
 )
+from backend.services import payroll
+from backend.services.report_generator.payroll_excel import payroll_excel
 from backend.services.attendance_processor import absence_rate, day_counts, is_absent, late_text, process_attendance_report, punctuality, worked_since
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -339,6 +341,31 @@ def export_consolidated(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+def _payroll(
+    date_from: date = Query(...),
+    date_to: date = Query(...),
+    search: str = Query(""),
+    department_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    _=Depends(check_permission("perm_export_reports")),
+) -> tuple:
+    if date_from > date_to or (date_to - date_from).days > 92:
+        raise HTTPException(status_code=400, detail="Elige un período de tres meses o menos.")
+    return payroll.summary(db, date_from, date_to, search=search, department_id=department_id), date_from, date_to
+
+
+@router.get("/payroll")
+def payroll_summary(data: tuple = Depends(_payroll)):
+    """Horas de cada empleado en el período, para nómina."""
+    return {"rules": data[0]["rules"], "items": [dict(r, state=payroll.state_text(r)) for r in data[0]["rows"]]}
+
+
+@router.get("/payroll/excel")
+def payroll_summary_excel(data: tuple = Depends(_payroll)):
+    return StreamingResponse(io.BytesIO(payroll_excel(*data)), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f"attachment; filename=nomina_{data[1]}_a_{data[2]}.xlsx"})
 
 
 @router.get("/analytics")

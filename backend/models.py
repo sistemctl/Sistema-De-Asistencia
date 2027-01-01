@@ -103,6 +103,21 @@ class ReferenceShift(Base):
         return (end - start) % 1440 or 1440
 
 
+class ShiftConfirmation(Base):
+    """Dos marcaciones que alguien confirmó como la entrada y la salida del mismo turno. Solo para quien no tiene horas fijas."""
+    __tablename__ = "shift_confirmations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    start_time = Column(DateTime, nullable=False)  # hora exacta de cada marcación
+    end_time = Column(DateTime, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    employee = relationship("Employee")
+    user = relationship("User")
+
+
 class Employee(Base):
     """Empleados registrados en el sistema."""
     __tablename__ = "employees"
@@ -363,6 +378,11 @@ class SystemConfig(Base):
     flexible_shift_enable = Column(Boolean, default=True)
     flexible_shift_start = Column(String(10), default="09:00:00")
     flexible_shift_end = Column(String(10), default="18:00:00")
+
+    # Resumen para nómina: las horas de noche y el máximo semanal. Los confirma quien liquida
+    night_start = Column(String(5), default="19:00", server_default="19:00", nullable=False)
+    night_end = Column(String(5), default="06:00", server_default="06:00", nullable=False)
+    weekly_hours = Column(Integer, default=42, server_default="42", nullable=False)
     
     # Configuración de Correo SMTP y Alertas
     smtp_host = Column(String(100), default="smtp.gmail.com", nullable=True)

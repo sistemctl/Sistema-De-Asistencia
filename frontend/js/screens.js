@@ -47,6 +47,7 @@ function placeMainActions() {
 
 const AttendanceScreen = tabbedPage('attendance', () => [
   ['records', 'Control diario', c => AttendancePage.renderRecords(c)],
+  ['review', 'Jornadas por revisar', c => ReviewPage.render(c)],
   ['recent', 'Últimas marcaciones', c => AttendancePage.renderRecent(c)],
   ['rejected', 'Marcaciones observadas', c => RejectedPage.render(c)],
 ], {
