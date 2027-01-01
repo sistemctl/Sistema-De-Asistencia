@@ -213,7 +213,8 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         "mark_late_entries": False,
         "missing_entry_1": False,
         "late_entry_1_minutes": 0,
-        "late_entry_2_minutes": 0
+        "late_entry_2_minutes": 0,
+        "lunch": None                 # jornada partida: horario del almuerzo y tolerancia del regreso (ver services/lunch.py)
     }
 
     if flexible:
@@ -340,6 +341,9 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
 
         if not (s_start and s_lunch_start and s_lunch_end and s_end):
             return _apply_justification(summary, justification)
+
+        tolerance = (schedule.late_tolerance_minutes or 0) if getattr(schedule, "mark_late_entries", False) else 0
+        summary["lunch"] = {"start": schedule.lunch_start_time, "end": schedule.lunch_end_time, "tolerance": tolerance}
 
         t_start = datetime.combine(target_date, s_start)
         t_lunch_s = datetime.combine(target_date, s_lunch_start)

@@ -372,6 +372,7 @@ button.cal-chip:hover { background: var(--surface-3); }
 #fReaders + .field-error { margin-bottom: 12px; }
 
 /* ── Jornadas por revisar ─────────────────────────────────────── */
+.lunch-view { display: flex; margin: 14px 0 10px; }
 .mark-missing { color: var(--warning); font-size: .8125rem; font-weight: 600; }
 .review-actions { white-space: nowrap; }
 @media (max-width: 800px) { .line-list .review-actions { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 10px; text-align: left; } .line-list .review-actions:empty { display: none; } }

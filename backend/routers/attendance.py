@@ -14,11 +14,12 @@ require_view_attendance = check_permission_or("perm_manage_attendance", "perm_ex
 require_manage_attendance = check_permission("perm_manage_attendance")
 
 from backend.database import get_db
-from backend.services import devices, payroll
+from backend.services import devices, lunch, payroll
 from backend.services.audit import log_action
 from backend.utils import ACCESS_GRANTED, METHODS, rejected_reading
 from backend.models import AttendanceRecord, Employee, AttendanceJustification, ShiftConfirmation
 from backend.services.assets import photo_ref
+from backend.services.report_generator.lunch_excel import lunch_excel
 from backend.services.shifts import MAX_SHIFT
 from backend.schemas import AttendanceOut, AttendanceJustificationCreate, AttendanceJustificationOut
 
@@ -180,6 +181,35 @@ def list_to_review(
         **{key: r[key] and r[key].isoformat() for key in ("start", "lunch_out", "lunch_in", "end")},
         "flexible": r["flexible"], "reason": r["reason"], "text": payroll.reason_text(r), "missing": r["missing"], "usual": r.get("usual"), "justified": bool(r["summary"]["justification"]),
     } for r in shown])
+
+
+# ── Control del almuerzo ───────────────────────────────────────────────────────
+
+def _lunch(period: tuple = Depends(_period), search: str = Query(""), department_id: Optional[int] = Query(None), db: Session = Depends(get_db), _=Depends(require_view_attendance)) -> tuple:
+    return lunch.days(db, *period, search=search, department_id=department_id), *period
+
+
+@router.get("/lunch")
+def lunch_control(data: tuple = Depends(_lunch), by: str = Query("day", pattern="^(day|employee)$"), state: str = Query("", pattern="^(attention|late|missing|unclear|waiting|ontime|)$"),
+                  page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200)):
+    """A qué hora regresó cada empleado del almuerzo, por día o sumado por empleado."""
+    days = data[0]
+    wanted = lunch.ATTENTION if state == "attention" else (state,) if state else None
+    if by == "employee":
+        rows = [p for p in lunch.by_employee(days) if not wanted or any(p[k] for k in wanted)]
+    else:
+        rows = [r for r in days if not wanted or r["state"] in wanted]
+    shown = rows[(page - 1) * page_size:page * page_size]
+    return dict(total=len(rows), page=page, pages=max(1, -(-len(rows) // page_size)), totals={k: sum(r["state"] == k for r in days) for k in lunch.STATES}, items=shown if by == "employee" else [{
+        **{key: r["summary"][key] for key in ("employee_id", "employee_name", "employee_code", "department", "photo_path", "date", "schedule_name")},
+        "out": r["out"] and r["out"].isoformat(), "back": r["back"] and r["back"].isoformat(), "due": r["due"], "late": r["late"], "state": r["state"], "label": lunch.STATES[r["state"]], "note": r["note"],
+    } for r in shown])
+
+
+@router.get("/lunch/excel")
+def lunch_control_excel(data: tuple = Depends(_lunch)):
+    return StreamingResponse(io.BytesIO(lunch_excel(*data)), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f'attachment; filename="almuerzo_{data[1]}_a_{data[2]}.xlsx"'})
 
 
 @router.get("/shifts/confirmed")

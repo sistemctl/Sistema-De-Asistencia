@@ -111,6 +111,8 @@ for i, emp in enumerate(people):
             times = [["18:50", "31:10"], ["06:50", "13:10"], ["18:50"], ["06:50", "13:10", "18:52", "31:12"], ["16:15", "31:15"] if back % 2 else []][back % 5]  # y una pareja poco clara
         else:
             times = {"split": ["07:28", "12:03", "13:57", "18:04"], "flexible": ["08:10", "16:40"]}.get(emp.schedule.shift_type, ["17:52", "30:07"] if emp.schedule.name == "Noche" else ["05:56", "18:03"])
+            if emp.schedule.shift_type == "split" and (i + back) % 4 == 0:  # para «Control del almuerzo»
+                times = [["07:28", "12:03", "14:25", "18:04"], ["07:28", "12:03", "18:04"], ["07:28", "18:04"], ["07:28", "13:08", "18:04"]][(i + back) // 4 % 4 if i % 3 else 0]
         for n, hm in enumerate(times):
             hour, minute = map(int, hm.split(":"))
             when = datetime.combine(day, datetime.min.time()) + timedelta(hours=hour, minutes=minute + random.randint(-4, 9))

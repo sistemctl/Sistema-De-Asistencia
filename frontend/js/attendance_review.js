@@ -66,6 +66,7 @@ const ReviewPage = {
   },
 
   hint(r) {
+    if (r.hint) return r.hint;
     const u = r.usual;
     if (u) return `Hora habitual: ${u.time}${u.next_day ? ' del día siguiente' : u.previous_day ? ' del día anterior' : ''}`;
     return r.work_start ? `Horario: ${r.work_start} a ${r.work_end}` : '';
@@ -119,12 +120,12 @@ const ReviewPage = {
       this.send(() => API.delete(`/api/attendance/shifts/confirm/${r.id}`), 'Confirmación anulada'), 'warning', 'Anular');
   },
 
-  async send(request, done) {
+  async send(request, done, reload = () => this.load()) {
     try {
       await request();
       Modal.close();
       Toast.show(done, 'success');
-      await this.load();
+      await reload();
     } catch (e) {
       Toast.show(UI.esc(e.message), 'error');
     }
@@ -137,8 +138,8 @@ const ReviewPage = {
     return r.start && r.end ? [exit(r.start), entry(r.end)] : r.start ? [exit(r.start), entry(r.start)] : [entry(r.end), exit(r.end)];
   },
 
-  fix(i) {
-    const r = this.items[i], choices = this.choices(r), hint = this.hint(r), day = new Date(r.date + 'T00:00:00');
+  fix(i, r = this.items[i], reload) {
+    const choices = this.choices(r), hint = this.hint(r), day = new Date(r.date + 'T00:00:00');
     if (r.usual) day.setDate(day.getDate() + r.usual.next_day - r.usual.previous_day);
     Modal.open('Registrar marcación', `
       <p style="margin-bottom:16px"><strong>${UI.esc(UI.name(r.employee_name))}</strong><br><span class="cell-muted">${UI.shortDate(r.date)} · ${UI.esc(r.text)}</span></p>
@@ -153,7 +154,7 @@ const ReviewPage = {
       const button = e.currentTarget, choice = choices[document.getElementById('rvKind').value], date = document.getElementById('rvDay').value, time = document.getElementById('rvTime').value;
       if (!date || !time) return Toast.show('Indica la fecha y la hora', 'warning');
       button.classList.add('btn-loading');
-      await this.send(() => API.post('/api/attendance/manual', { employee_id: r.employee_id, event_time: `${date}T${time}:00`, event_type: choice.type, pair_with: choice.pair || null }), 'Marcación registrada');
+      await this.send(() => API.post('/api/attendance/manual', { employee_id: r.employee_id, event_time: `${date}T${time}:00`, event_type: choice.type, pair_with: choice.pair || null }), 'Marcación registrada', reload);
       button.classList.remove('btn-loading');
     };
   },
