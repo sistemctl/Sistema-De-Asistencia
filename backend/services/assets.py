@@ -178,13 +178,24 @@ def forget_thumb(photo: Path):
     (photo.parent.parent / "thumbs" / photo.name).unlink(missing_ok=True)
 
 
-def _may_open(folder: str, connection: HTTPConnection) -> bool:
+def _may_open(folder: str, name: str, connection: HTTPConnection) -> bool:
     user = user_from_cookie(connection)
     if not user:
         return False
     if folder.split(os.sep)[0] == "justifications":  # incapacidades y permisos: solo quien maneja la asistencia
-        return "attendance.view" in user.permissions
-    return "employees.view" in user.permissions
+        return "attendance.view" in user.permissions and (user.scope is None or _in_their_areas("justifications", name, user.scope))
+    return "employees.view" in user.permissions and (user.scope is None or folder in ("faces", "thumbs") and _in_their_areas("faces", name, user.scope))
+
+
+def _in_their_areas(folder: str, name: str, areas: frozenset) -> bool:
+    """Si esa foto o ese soporte es de un empleado de esas áreas."""
+    from backend import database
+    from backend.models import AttendanceJustification, Employee
+    from backend.services import area_scope
+    column = AttendanceJustification.document_path if folder == "justifications" else Employee.photo_path
+    with database.SessionLocal() as db:
+        db.info[area_scope.KEY] = areas
+        return db.query(column).filter(column == f"{folder}/{name}").first() is not None
 
 
 class Uploads(StaticFiles):
@@ -195,7 +206,7 @@ class Uploads(StaticFiles):
     async def get_response(self, path, scope):
         versioned = b"v=" in scope["query_string"]
         folder, name = os.path.split(path)
-        if folder != "logo" and not await run_in_threadpool(_may_open, folder, HTTPConnection(scope)):
+        if folder != "logo" and not await run_in_threadpool(_may_open, folder, name, HTTPConnection(scope)):
             return Response(status_code=401, headers={"Cache-Control": "no-store"})
         root = Path(self.directory)
         original, small, size = {"thumbs": (os.path.join("faces", name), path, THUMB_SIZE),

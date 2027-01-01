@@ -84,6 +84,9 @@ const Auth = {
   /* Permisos de backend/permissions.py. El servidor vuelve a comprobarlos en cada pedido */
   can: permission => !!Auth.user()?.permissions?.includes(permission),
 
+  /* Nombres de las áreas de la cuenta, o null si ve a todos los empleados */
+  areas: () => Auth.user()?.areas?.map(a => a.name) ?? null,
+
   // Con cualquiera de estos permisos se abre la pantalla. Las que no están aquí las ve todo el mundo
   pages: {
     attendance: ['attendance.view'], leaves: ['leaves.view'], access: ['doors.view'], reports: ['reports.view', 'payroll.view'],
@@ -93,7 +96,7 @@ const Auth = {
 
   /* Trae los permisos actuales de la cuenta: pudieron cambiar con la sesión abierta. Responde si cambiaron */
   async refresh() {
-    const key = u => JSON.stringify([u?.role, u?.role_name, u?.permissions]), before = key(Auth.user());
+    const key = u => JSON.stringify([u?.role, u?.role_name, u?.permissions, u?.areas ?? null]), before = key(Auth.user());
     const user = await API.get('/api/auth/me');
     if (!user) return false;
     localStorage.setItem('user', JSON.stringify(user));

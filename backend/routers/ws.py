@@ -13,30 +13,37 @@ router = APIRouter(tags=["websockets"])
 
 class ConnectionManager:
     def __init__(self):
-        self.active_connections: list[WebSocket] = []
+        self.active_connections: dict[WebSocket, object] = {}  # conexión -> sus áreas, o None si ve a todos
 
-    async def connect(self, websocket: WebSocket):
-        self.active_connections.append(websocket)
-        logger.info(f"WebSocket connected. Total: {len(self.active_connections)}")
+    def connect(self, websocket: WebSocket, areas=None):
+        self.active_connections[websocket] = areas
 
     def disconnect(self, websocket: WebSocket):
-        if websocket in self.active_connections:
-            self.active_connections.remove(websocket)
-            logger.info(f"WebSocket disconnected. Total: {len(self.active_connections)}")
+        self.active_connections.pop(websocket, None)
 
     async def broadcast(self, message: dict):
-        # Convert dictionary to JSON string
-        json_message = json.dumps(message)
-        for connection in list(self.active_connections):
+        text = json.dumps(message)
+        for connection, areas in list(self.active_connections.items()):
+            if areas is not None and "full_name" in message and message.get("department_id") not in areas:
+                continue  # la marcación es de un empleado de otra área
             try:
-                await connection.send_text(json_message)
-            except Exception as e:
+                await connection.send_text(text)
+            except Exception as e:  # la desconexión se atiende en su propia ruta
                 logger.error(f"Error sending message to websocket: {e}")
-                # We do not remove here because disconnect might be handling it
+
 
 manager = ConnectionManager()
 main_loop = None
 RECHECK_SECONDS = 300
+
+
+def _listen(websocket: WebSocket, user):
+    """Recibe las marcaciones que su cuenta puede ver ahora: los permisos y las áreas pueden cambiar con la pantalla abierta."""
+    if can(user, "attendance.view"):
+        manager.connect(websocket, user.scope)
+    else:
+        manager.disconnect(websocket)
+
 
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
@@ -46,8 +53,7 @@ async def websocket_endpoint(websocket: WebSocket):
         await websocket.close(code=1008)
         return
     await websocket.accept()
-    if can(user, "attendance.view"):
-        await manager.connect(websocket)
+    _listen(websocket, user)
     try:
         while True:
             try:
@@ -59,6 +65,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     manager.disconnect(websocket)
                     await websocket.close(code=1008)
                     return
+                _listen(websocket, user)
     except WebSocketDisconnect:
         manager.disconnect(websocket)
     except Exception as e:

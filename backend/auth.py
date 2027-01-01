@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from backend.config import SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_HOURS
 from backend.database import get_db
 from backend.models import User
-from backend.permissions import NAMES
+from backend.permissions import NAMES, by_area
+from backend.services import area_scope
 
 # ── Configuración ─────────────────────────────────────────────────────────────
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -80,6 +81,7 @@ def user_from_token(db: Session, token: str, scope: str = "app") -> User:
         raise HTTPException(status_code=401, detail="Usuario no encontrado o inactivo")
     if payload.get("pwd") != _password_mark(user):
         raise HTTPException(status_code=401, detail="La contraseña cambió. Vuelve a iniciar sesión.")
+    user.scope = area_scope.limit(db, user)  # desde aquí, esta sesión de la base solo ve a los empleados de sus áreas
     return user
 
 
@@ -105,16 +107,19 @@ def can(user: User, permission: str) -> bool:
     return permission in user.permissions
 
 
-def require(permission: str):
-    """Exige un permiso de backend/permissions.py. «.permission» le dice a las pruebas qué pide cada ruta."""
+def require(permission: str, everyone: bool = False):
+    """Exige un permiso de backend/permissions.py. «.permission» le dice a las pruebas qué pide cada ruta.
+    everyone: para lo que es de toda la clínica. No lo puede usar una cuenta limitada por áreas."""
     if permission not in NAMES:
         raise ValueError(f"No existe el permiso {permission}")
 
     def dep(current_user: User = Depends(get_current_user)) -> User:
         if not can(current_user, permission):
             raise HTTPException(status_code=403, detail=f"Tu cuenta no tiene el permiso «{NAMES[permission]}»")
+        if everyone and by_area(current_user.role):
+            raise HTTPException(status_code=403, detail="Esto es de toda la clínica: solo lo cambia una cuenta que no esté limitada por áreas")
         return current_user
-    dep.permission = permission
+    dep.permission, dep.everyone = permission, everyone
     return dep
 
 

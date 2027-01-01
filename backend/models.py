@@ -5,12 +5,20 @@ Tablas: users, departments, employees, attendance_records, device_config, sync_l
 from datetime import datetime
 from sqlalchemy import (
     Boolean, Column, Date, DateTime, Float, ForeignKey, Index,
-    Integer, String, Text, UniqueConstraint, false
+    Integer, String, Text, Table, UniqueConstraint, false
 )
 from sqlalchemy.orm import relationship
 
 from backend.database import Base
-from backend.permissions import NAMES, complete, role_name
+from backend.permissions import BY_AREA, NAMES, by_area, complete, role_name
+
+
+# Áreas de cada Jefe de área. Al eliminar el departamento o la cuenta se borra su fila
+user_areas = Table(
+    "user_areas", Base.metadata,
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("department_id", ForeignKey("departments.id", ondelete="CASCADE"), primary_key=True),
+)
 
 
 class User(Base):
@@ -29,9 +37,17 @@ class User(Base):
 
     permissions_text = Column("permissions", Text, default="")  # los de backend/permissions.py, separados por comas
 
+    departments = relationship("Department", secondary=user_areas, order_by="Department.name")
+
+    @property
+    def areas(self):
+        """Los departamentos que puede ver, o None si los ve todos."""
+        return list(self.departments) if by_area(self.role) else None
+
     @property
     def permissions(self) -> list:
-        return complete(NAMES if self.role == "admin" else (self.permissions_text or "").split(","))
+        found = complete(NAMES if self.role == "admin" else (self.permissions_text or "").split(","))
+        return [p for p in found if p in BY_AREA] if by_area(self.role) else found
 
     @property
     def role_name(self) -> str:

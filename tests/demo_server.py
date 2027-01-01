@@ -2,7 +2,7 @@
 
 No toca la base, las fotos ni los equipos reales. Al cerrarla se borra todo.
 Uso: venv/bin/python tests/demo_server.py [--host 127.0.0.1] [--port 8003]
-Usuarios: admin, gestor y auditor. Contraseña de los tres: demo
+Usuarios: admin, gestor, auditor, soporte y jefe (de Urgencias). Contraseña de todos: demo
 Equipos: GET /demo ; apagar o encender uno: POST /demo/{id}/off o /demo/{id}/on ; que alguien marque: POST /demo/{id}/mark
 """
 import argparse
@@ -57,6 +57,8 @@ db.add(M.SystemConfig(company_name="Clínica de demostración", entry_tolerance_
 password = get_password_hash("demo")
 for username, name, role in (("admin", "Usuario Demostración", "admin"), ("gestor", "Gestor de Prueba", "hr_admin"), ("auditor", "Auditor de Prueba", "viewer"), ("soporte", "Soporte de Prueba", "support")):
     db.add(M.User(username=username, full_name=name, role=role, hashed_password=password, is_active=True, permissions=ROLES[role]["permissions"]))
+chief = M.User(username="jefe", full_name="Jefe de Prueba", role="area_head", hashed_password=password, is_active=True, permissions=ROLES["area_head"]["permissions"])
+db.add(chief)
 week, every = "1,2,3,4,5", "1,2,3,4,5,6,7"
 schedules = [
     M.Schedule(name="Administrativo", shift_type="split", work_start_time="07:30", lunch_start_time="12:00", lunch_end_time="14:00", work_end_time="18:00",
@@ -67,6 +69,7 @@ schedules = [
 departments = [M.Department(name=n) for n in ("UCI", "Urgencias", "Administración", "Farmacia")]
 positions = [M.Position(name=n) for n in ("Enfermería", "Medicina", "Auxiliar", "Coordinación")]
 db.add_all(schedules + departments + positions)
+chief.departments = [departments[1]]
 db.flush()
 db.add_all([M.ReferenceShift(name=n, start_time=a, end_time=b, is_active=a == "19:00") for n, a, b in (("Día", "07:00", "19:00"), ("Noche", "19:00", "07:00"), ("Mañana", "07:00", "13:00"))])
 db.add(M.DeviceAccessDepartment(device_id=uci_door.id, department_id=departments[0].id))
@@ -194,7 +197,7 @@ def sync_forever():
 added = [r for r in app.router.routes if getattr(r, "path", "").startswith("/demo")]
 app.router.routes[:] = added + [r for r in app.router.routes if r not in added]
 threading.Thread(target=sync_forever, daemon=True).start()
-print(f"Demostración en http://{args.host}:{args.port}  (admin, gestor o auditor; contraseña demo)", flush=True)
+print(f"Demostración en http://{args.host}:{args.port}  (admin, gestor, auditor, soporte o jefe; contraseña demo)", flush=True)
 # lifespan apagado: sin él no se siembra la configuración real ni se inician las tareas programadas
 uvicorn.run(app, host=args.host, port=args.port, lifespan="off", log_level="warning")
 folder.cleanup()

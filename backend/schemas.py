@@ -25,6 +25,14 @@ Role = Literal[tuple(ROLES)]
 Permissions = List[Literal[tuple(NAMES)]]
 
 
+class AreaOut(BaseModel):
+    id: int
+    name: str
+
+    class Config:
+        from_attributes = True
+
+
 class UserOut(BaseModel):
     id: int
     username: str
@@ -35,6 +43,7 @@ class UserOut(BaseModel):
     last_login: Optional[datetime] = None
     role_name: str
     permissions: List[str]
+    areas: Optional[List[AreaOut]] = None  # sin ellas ve a todos los empleados
 
     class Config:
         from_attributes = True
@@ -46,6 +55,7 @@ class UserCreate(BaseModel):
     role: Role = "viewer"
     force_password_change: bool = False
     permissions: Optional[Permissions] = None  # sin ellos, los de su rol
+    areas: Optional[List[int]] = None
 
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
@@ -54,6 +64,7 @@ class UserUpdate(BaseModel):
     is_active: Optional[bool] = None
     force_password_change: Optional[bool] = None
     permissions: Optional[Permissions] = None
+    areas: Optional[List[int]] = None
 
 
 

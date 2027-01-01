@@ -37,7 +37,7 @@ const ShiftPlanPage = {
     try {
       const departments = await API.get('/api/employees/departments', true) || [];
       this.department ??= String(departments[0]?.id ?? '');
-      select.innerHTML = `${UI.options(departments, this.department)}<option value="0">Sin departamento</option><option value="">Todos los departamentos</option>`;
+      select.innerHTML = `${UI.options(departments, this.department)}${Auth.areas() ? '<option value="">Todas mis áreas</option>' : '<option value="0">Sin departamento</option><option value="">Todos los departamentos</option>'}`;
       select.value = this.department;
     } catch (e) { console.warn(e); }
     select.onchange = () => { this.department = select.value; this.load(); };

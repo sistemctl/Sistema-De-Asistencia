@@ -111,7 +111,7 @@ def _dates(first: date, last: date) -> list:
 def to_review(db: Session, first: date, last: date, reason: str = "", **who) -> list:
     """Jornadas por revisar del período, de la más reciente a la más antigua."""
     now = get_local_now().replace(tzinfo=None)
-    return report_cache.remember(("review", now.replace(second=0, microsecond=0), first, last, reason, *sorted(who.items())), lambda: _to_review(db, first, last, reason, now, **who))
+    return report_cache.remember(db, ("review", now.replace(second=0, microsecond=0), first, last, reason, *sorted(who.items())), lambda: _to_review(db, first, last, reason, now, **who))
 
 
 def _to_review(db: Session, first: date, last: date, reason: str, now: datetime, **who) -> list:
@@ -205,7 +205,7 @@ def confirmed_shifts(db: Session, first: date, last: date, **who) -> list:
 def summary(db: Session, first: date, last: date, **who) -> dict:
     """Una fila por empleado con sus horas del período, y cada jornada para poder comprobarlas."""
     now = get_local_now().replace(tzinfo=None)
-    return report_cache.remember(("payroll", now.replace(second=0, microsecond=0), first, last, *sorted(who.items())), lambda: _summary(db, first, last, now, **who), weight=lambda s: len(s["rows"]) + len(s["detail"]))
+    return report_cache.remember(db, ("payroll", now.replace(second=0, microsecond=0), first, last, *sorted(who.items())), lambda: _summary(db, first, last, now, **who), weight=lambda s: len(s["rows"]) + len(s["detail"]))
 
 
 def _summary(db: Session, first: date, last: date, now: datetime, **who) -> dict:

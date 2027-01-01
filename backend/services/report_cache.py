@@ -11,11 +11,13 @@ from collections import OrderedDict
 
 from sqlalchemy import event
 
+from backend.services import area_scope
+
 SECONDS = 30
 MAX_ROWS = 80_000  # en total: unos siete meses de todo el personal, cerca de 130 MB
 # Se escriben todo el tiempo y no cambian ningún cálculo
 UNRELATED = {"sync_logs", "device_config", "audit_logs", "access_records", "users", "employee_device_sync", "device_pending_deletions",
-             "device_finger_deletions", "device_access_people", "device_access_departments"}
+             "device_finger_deletions", "device_access_people", "device_access_departments", "user_areas"}
 _TABLE = re.compile(r'\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:public\.)?"?(\w+)', re.I)
 
 _lock = threading.Lock()
@@ -81,9 +83,11 @@ def _next_cleaning() -> threading.Timer:
     return timer
 
 
-def remember(key, calculate, weight=len):
-    """El resultado de ese cálculo, guardado o recién hecho. weight dice cuántas filas ocupa."""
+def remember(db, key, calculate, weight=len):
+    """El resultado de ese cálculo, guardado o recién hecho. weight dice cuántas filas ocupa.
+    Quien está limitado por áreas solo comparte resultados con quien tiene las mismas."""
     global _cleaner
+    key = (area_scope.of(db), *key)
     if getattr(_writing, "active", False):
         return calculate()  # incluye cambios sin confirmar: solo valen para quien los hizo
     with _lock:

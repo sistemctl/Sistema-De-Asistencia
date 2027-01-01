@@ -141,7 +141,7 @@ def get_attendance_report_async(
     schedule_id: Optional[int] = Query(None),
     columns: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    _=Depends(can_view),
+    user=Depends(can_view),
 ):
     from backend.utils import get_local_now
     from datetime import timedelta
@@ -182,7 +182,8 @@ def get_attendance_report_async(
         "content": None,
         "filename": f"reporte_asistencia_{granularity}_{date.today().isoformat()}.pdf",
         "error": None,
-        "created_at": now_time
+        "created_at": now_time,
+        "user_id": user.id
     }
 
     cols_list = columns.split(",") if columns else None
@@ -212,8 +213,8 @@ def get_attendance_report_async(
 
 
 @router.get("/report/status/{task_id}")
-def get_report_status(task_id: str, _=Depends(can_view)):
-    if task_id not in report_tasks:
+def get_report_status(task_id: str, user=Depends(can_view)):
+    if report_tasks.get(task_id, {}).get("user_id") != user.id:  # cada reporte es de quien lo pidió
         return {"status": "not_found", "error": "Tarea no encontrada"}
     
     task = report_tasks[task_id]
@@ -225,8 +226,8 @@ def get_report_status(task_id: str, _=Depends(can_view)):
 
 
 @router.get("/report/download/{task_id}")
-def download_report(task_id: str, _=Depends(can_view)):
-    if task_id not in report_tasks:
+def download_report(task_id: str, user=Depends(can_view)):
+    if report_tasks.get(task_id, {}).get("user_id") != user.id:  # cada reporte es de quien lo pidió
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Archivo no encontrado")
         
@@ -387,7 +388,7 @@ def get_analytics(
     if not date_to:
         date_to = get_local_now().date()
     asked = (date_from, date_to, search or "", department_id, position_id, schedule_id)
-    return report_cache.remember(("analytics", this_minute(), *asked), lambda: _analytics(db, *asked))
+    return report_cache.remember(db, ("analytics", this_minute(), *asked), lambda: _analytics(db, *asked))
 
 
 def _analytics(db: Session, date_from: date, date_to: date, search: str, department_id: Optional[int], position_id: Optional[int], schedule_id: Optional[int]) -> dict:

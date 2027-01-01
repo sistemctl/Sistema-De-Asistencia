@@ -11,6 +11,10 @@ const UsersPage = {
     if (!this.roles.length) Object.assign(this, await API.get('/api/auth/roles'));
   },
 
+  async loadDepartments() {
+    this.departments = await API.get('/api/employees/departments', true) || [];
+  },
+
   /* Si sus permisos no son los que trae su rol */
   adjusted(u) { return u.role !== 'admin' && String(u.permissions) !== String(this.role(u.role)?.permissions); },
 
@@ -43,7 +47,7 @@ const UsersPage = {
   async renderRoles(content) {
     content.innerHTML = '<div class="skeleton sk-kpi"></div>';
     try { await this.loadRoles(); } catch (e) { content.innerHTML = UI.empty('No se pudieron cargar los roles', UI.esc(e.message)); return; }
-    const roles = this.roles.filter(r => !r.unavailable), later = this.roles.filter(r => r.unavailable);
+    const { roles } = this;
     content.innerHTML = `
       <div class="list-head"><p>Lo que trae marcado cada rol. Después se puede ajustar en cada cuenta, salvo en la del administrador, que siempre tiene todo.</p></div>
       <div class="table-card perm-matrix"><div class="table-wrap">
@@ -60,17 +64,17 @@ const UsersPage = {
           </tbody>
         </table>
       </div></div>
-      ${later.map(r => `<p class="field-hint perm-later"><strong>${UI.esc(r.name)}:</strong> ${UI.esc(r.unavailable)}</p>`).join('')}`;
+      <p class="field-hint perm-note">Jefe de área solo ve a los empleados de las áreas que se le asignen. Por eso no puede corregir la asistencia, crear empleados ni usar las terminales.</p>`;
   },
 
   async loadTable() {
     try {
-      [this.users] = await Promise.all([API.get('/api/auth/users').then(list => list || []), this.loadRoles()]);
+      [this.users] = await Promise.all([API.get('/api/auth/users').then(list => list || []), this.loadRoles(), this.loadDepartments()]);
       const tbody = document.getElementById('usersTable');
       if (!tbody) return;
       const ownId = Auth.user()?.id;
       tbody.innerHTML = this.users.map(u => {
-        const role = `<span class="badge badge-${u.role === 'admin' ? 'blue' : 'gray'}">${UI.esc(u.role_name)}</span>${this.adjusted(u) ? '<div class="cell-note">Permisos ajustados</div>' : ''}`;
+        const role = `<span class="badge badge-${u.role === 'admin' ? 'blue' : 'gray'}">${UI.esc(u.role_name)}</span>${u.areas ? `<div class="cell-note${u.areas.length ? '' : ' warning'}">${UI.esc(u.areas.map(a => a.name).join(', ')) || 'Sin áreas: no ve a nadie'}</div>` : ''}${this.adjusted(u) ? '<div class="cell-note">Permisos ajustados</div>' : ''}`;
         const state = u.is_active ? '<span class="badge badge-green">Activo</span>' : '<span class="badge badge-gray">Suspendido</span>';
         return `
           <tr class="${u.is_active ? '' : 'row-off'}">
@@ -132,8 +136,12 @@ const UsersPage = {
         <h4>Rol y permisos</h4>
         ${own ? '<p class="field-hint own-hint">No puedes cambiar tu propio rol ni suspender tu cuenta, para que no pierdas el acceso.</p>' : ''}
         <div class="field"><label for="uRole">Rol</label>
-          <select id="uRole" ${own ? 'disabled' : ''}>${this.roles.map(r => `<option value="${r.id}" ${r.id === role ? 'selected' : ''} ${r.unavailable ? 'disabled' : ''}>${UI.esc(r.name)}${r.unavailable ? ' (aún no disponible)' : ''}</option>`).join('')}</select>
+          <select id="uRole" ${own ? 'disabled' : ''}>${this.roles.map(r => `<option value="${r.id}" ${r.id === role ? 'selected' : ''}>${UI.esc(r.name)}</option>`).join('')}</select>
           <div class="field-hint" id="uRoleHint"></div></div>
+        <fieldset class="perm-set" id="uAreas"><legend>Áreas que puede ver</legend>
+          <div class="area-list">${this.departments.map(d => `<label><input type="checkbox" value="${d.id}" ${u?.areas?.some(a => a.id === d.id) ? 'checked' : ''}> ${UI.esc(d.name)}</label>`).join('')}</div>
+          <div class="field-hint">Un empleado sin departamento no le aparece a ningún jefe de área.</div>
+        </fieldset>
         <div id="uPerms">${this.groups.map(g => `
           <fieldset class="perm-set"><legend>${UI.esc(g.name)}</legend>
             ${g.permissions.map(p => `<label><input type="checkbox" value="${p.id}" ${granted.includes(p.id) ? 'checked' : ''}> ${UI.esc(p.name)}</label>`).join('')}
@@ -170,20 +178,24 @@ const UsersPage = {
 
   showRole(role, own) {
     document.getElementById('uRoleHint').textContent = this.role(role)?.hint || '';
-    // Al administrador el servidor le permite todo: desmarcar permisos no tendría efecto
-    document.querySelectorAll('#uPerms input').forEach(c => { c.disabled = own || role === 'admin'; });
+    // Al administrador el servidor le permite todo: desmarcar permisos no tendría efecto. Y hay roles que no admiten algunos
+    const { allowed } = this.role(role) || {};
+    document.querySelectorAll('#uPerms input').forEach(c => { c.disabled = own || role === 'admin' || !!allowed && !allowed.includes(c.value); });
+    document.getElementById('uAreas').hidden = !allowed;
   },
 
   async saveUser(id) {
     const value = i => document.getElementById(i).value;
     const data = { full_name: value('uFullName').trim(), role: value('uRole') };
     data.permissions = [...document.querySelectorAll('#uPerms input:checked')].map(c => c.value);
+    if (this.role(data.role).allowed) data.areas = [...document.querySelectorAll('#uAreas input:checked')].map(c => Number(c.value));
     if (!data.full_name) return Toast.show('Escribe el nombre completo', 'warning');
+    if (data.areas && !data.areas.length) return Toast.show('Elige al menos un área para esta cuenta', 'warning');
 
     const original = this.users.find(x => x.id === id);
     if (original) {
       data.is_active = document.getElementById('uIsActive').checked;
-      Object.keys(data).forEach(k => { if (String(data[k]) === String(original[k])) delete data[k]; });
+      Object.keys(data).forEach(k => { if (String(data[k]) === String(k === 'areas' ? original.areas?.map(a => a.id) : original[k])) delete data[k]; });
       if (!Object.keys(data).length) return Modal.close();
     } else {
       data.username = value('uUsername').trim();

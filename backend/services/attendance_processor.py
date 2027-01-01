@@ -706,7 +706,7 @@ def process_days_bulk(db: Session, days: List[date]) -> Dict[date, List[Dict]]:
     if not days:
         return {}
     found = {day: [] for day in days}
-    for s in report_cache.remember(("days", this_minute(), *days), lambda: _days_bulk(db, days)):
+    for s in report_cache.remember(db, ("days", this_minute(), *days), lambda: _days_bulk(db, days)):
         found[date.fromisoformat(s["date"])].append(s)
     return found
 
@@ -800,7 +800,7 @@ def process_attendance_report(
     with daily, weekly, or monthly granularity.
     """
     asked = (date_from, date_to, employee_id, search or "", department_id, position_id, schedule_id)
-    daily_summaries = list(report_cache.remember(("report", this_minute(), *asked), lambda: _every_day(db, *asked)))
+    daily_summaries = list(report_cache.remember(db, ("report", this_minute(), *asked), lambda: _every_day(db, *asked)))
 
     if granularity == "daily":
         daily_summaries.sort(key=lambda s: (s["date"], s["employee_name"]), reverse=True)

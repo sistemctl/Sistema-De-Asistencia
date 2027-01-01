@@ -917,7 +917,8 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
             "is_late": is_late,
             "rejected": rejected_reading(json.dumps(event)),
             "device_name": device_names.get(cfg.id) if cfg else None,
-            "department": employee.department.name if employee.department else "N/A"
+            "department": employee.department.name if employee.department else "N/A",
+            "department_id": employee.department_id
         })
         
         # Disparar alerta si es tardanza del día actual

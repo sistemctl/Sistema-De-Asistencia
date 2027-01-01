@@ -5,7 +5,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from backend.auth import require
-require_manage_schedules = require("schedules.edit")
+require_manage_schedules = require("schedules.edit", everyone=True)  # los usan todas las áreas
 require_view_schedules = require("employees.view")  # son el catálogo, no los turnos de nadie
 
 from backend.database import get_db

@@ -25,6 +25,11 @@ def asked(dependant):
         yield from asked(d)
 
 
+def for_everyone(dependant):
+    return any(getattr(d.call, "everyone", False) or for_everyone(d) for d in dependant.dependencies)
+
+
+shared = {f"{m} {path}" for path, r in api_routes() if for_everyone(r.dependant) for m in r.methods}  # cambian algo de toda la clínica
 needs = {f"{m} {path}": set(asked(r.dependant)) for path, r in api_routes() if path.startswith("/api") and path not in PUBLIC for m in r.methods}
 ok("se revisan todas las rutas", len(needs) > 120, len(needs))
 free = {route for route, found in needs.items() if not found}
@@ -45,6 +50,7 @@ ok("el administrador puede todo", has["admin"] == set(NAMES))
 ok("Consulta no cambia nada ni ve la nómina", all(p.endswith(".view") for p in has["viewer"]) and "payroll.view" not in has["viewer"])
 ok("Soporte configura y enrola, sin ver asistencia, turnos ni nómina", has["support"] == {"employees.view", "employees.enroll", "devices.sync", "devices.edit"}, has["support"])
 ok("el jefe de área programa turnos, sin nómina ni correcciones", "schedules.edit" in has["area_head"] and not has["area_head"] & {"payroll.view", "attendance.edit", "employees.edit", "leaves.edit"})
+ok("y no se le puede dar nada que afecte a toda la clínica", not set(ROLES["area_head"]["allowed"]) & {"employees.edit", "employees.enroll", "attendance.edit", "leaves.edit", "rules.edit", "devices.sync", "devices.edit", "doors.open"})
 ok("abrir puertas a distancia solo lo trae el administrador", [r for r in has if "doors.open" in has[r]] == ["admin"])
 ok("los permisos que no existen se ignoran", complete(["nada", "payroll.view", ""]) == ["employees.view", "attendance.view", "payroll.view"])
 
@@ -65,7 +71,7 @@ def refused(user):
 
 
 for role in ("hr_admin", "viewer", "support", "area_head"):
-    expected = {r for r, f in needs.items() if f and not f <= has[role]}
+    expected = {r for r, f in needs.items() if f and not f <= has[role] or role == "area_head" and r in shared}
     got = refused(M.User(id=50, username=role, full_name=role, force_password_change=False, role=role, is_active=True, permissions=list(has[role])))
     ok(f"{ROLES[role]['name']}: {len(needs) - len(expected)} rutas permitidas, {len(expected)} negadas", got == expected, got ^ expected)
 ok("sin permisos solo queda lo que ve todo el mundo", refused(M.User(id=51, username="x", full_name="x", force_password_change=False, role="viewer", is_active=True)) == set(needs) - ANYONE)
@@ -103,9 +109,8 @@ ok("un permiso trae los que necesita", new("nomina", role="viewer", permissions=
 r = web.put(f"/api/auth/users/{made['id']}", json=dict(role="support")).json()
 ok("al cambiar de rol toma los del nuevo", r["permissions"] == ROLES["support"]["permissions"], r)
 ok("un permiso que no existe se rechaza", web.put(f"/api/auth/users/{made['id']}", json=dict(permissions=["todo"])).status_code == 422)
-r = [new("area", role="area_head"), web.put(f"/api/auth/users/{made['id']}", json=dict(role="area_head"))]
-ok("todavía no se puede usar Jefe de área: vería a todos", [x.status_code for x in r] == [400, 400] and "aún no está disponible" in r[0].json()["detail"])
-ok("y el intento no cambió nada", web.get("/api/auth/users").json()[-2]["role"] == "support", web.get("/api/auth/users").json())
+ok("Jefe de área necesita al menos un área", [x.status_code for x in (new("area", role="area_head"), web.put(f"/api/auth/users/{made['id']}", json=dict(role="area_head")))] == [400, 400])
+ok("y el intento no cambió nada", {u["username"]: u["role"] for u in web.get("/api/auth/users").json()}["consulta"] == "support")
 
 print("── Cuentas de la versión anterior ──")
 old = real_engine("sqlite://")

@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 from backend.auth import authenticate_user, session_token, get_current_user, get_password_hash, require_admin
 from backend.config import ACCESS_TOKEN_EXPIRE_HOURS
 from backend.database import get_db
-from backend.models import User
-from backend.permissions import GROUPS, ROLES, names
+from backend.models import Department, User
+from backend.permissions import GROUPS, ROLES, by_area, names
 from backend.schemas import LoginRequest, Token, UserCreate, UserOut, UserUpdate
 
 from backend.services.audit import log_action
@@ -65,9 +65,28 @@ def _check_password(password: str):
         raise HTTPException(status_code=400, detail="La contraseña debe tener al menos 8 caracteres, con mayúsculas, minúsculas, números y símbolos")
 
 
-def _check_role(role: str):
-    if ROLES[role].get("unavailable"):
-        raise HTTPException(status_code=400, detail=f"El rol {ROLES[role]['name']} aún no está disponible. {ROLES[role]['unavailable']}")
+def _set_access(db: Session, user: User, role: str, permissions, areas):
+    """Deja la cuenta con ese rol, esos permisos y esas áreas. Con None se conservan, o se toman los del rol si cambió."""
+    if permissions is None and role != user.role:
+        permissions = ROLES[role]["permissions"]
+    user.role = role
+    if permissions is not None:
+        extra = set(permissions) - set(ROLES[role].get("allowed", permissions))
+        if extra:
+            raise HTTPException(status_code=400, detail=f"{ROLES[role]['name']} no puede tener: {names(extra)}. Son permisos sobre toda la clínica.")
+        user.permissions = permissions
+    if not by_area(role):
+        user.departments = []
+    elif areas is not None:
+        user.departments = db.query(Department).filter(Department.id.in_(areas)).order_by(Department.name).all()
+        if len(user.departments) < len(set(areas)):
+            raise HTTPException(status_code=400, detail="Una de las áreas ya no existe. Recarga la página.")
+    if by_area(role) and not user.departments and (areas is not None or permissions is not None):
+        raise HTTPException(status_code=400, detail="Elige al menos un área para esta cuenta")
+
+
+def _area_names(user: User) -> str:
+    return ", ".join(d.name for d in user.departments) or "ninguna"
 
 
 @router.get("/roles")
@@ -80,16 +99,16 @@ def list_roles(_: User = Depends(require_admin)):
 @router.post("/users", response_model=UserOut, status_code=201)
 def create_user(data: UserCreate, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
     _check_password(data.password)
-    _check_role(data.role)
     if db.query(User).filter(User.username == data.username).first():
         raise HTTPException(status_code=400, detail="El usuario ya existe")
-    user = User(username=data.username, hashed_password=get_password_hash(data.password), full_name=data.full_name, role=data.role,
-                force_password_change=data.force_password_change, permissions=ROLES[data.role]["permissions"] if data.permissions is None else data.permissions)
+    user = User(username=data.username, hashed_password=get_password_hash(data.password), full_name=data.full_name,
+                force_password_change=data.force_password_change)
+    _set_access(db, user, data.role, data.permissions, data.areas or [])
     db.add(user)
     db.commit()
     db.refresh(user)
     granted = "todos los permisos" if user.role == "admin" else names(user.permissions) or "ningún permiso"
-    log_action(db, current_user.id, "CREATE", "User", str(user.id), f"Cuenta creada: {user.full_name} ({user.username}), {user.role_name}, con {granted}")
+    log_action(db, current_user.id, "CREATE", "User", str(user.id), f"Cuenta creada: {user.full_name} ({user.username}), {user.role_name}, con {granted}{f'. Áreas: {_area_names(user)}' if by_area(user.role) else ''}")
     return user
 
 
@@ -97,7 +116,7 @@ def create_user(data: UserCreate, db: Session = Depends(get_db), current_user: U
 def update_user(user_id: int, data: UserUpdate, request: Request, response: Response, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Un administrador cambia cualquier cuenta. Los demás, solo su nombre y su contraseña."""
     own, is_admin = user_id == current_user.id, current_user.role == "admin"
-    if not is_admin and (not own or any(value is not None for value in (data.role, data.is_active, data.permissions))):
+    if not is_admin and (not own or any(value is not None for value in (data.role, data.is_active, data.permissions, data.areas))):
         raise HTTPException(status_code=403, detail="Solo un administrador puede hacer esto")
     user = db.get(User, user_id)
     if not user:
@@ -112,15 +131,13 @@ def update_user(user_id: int, data: UserUpdate, request: Request, response: Resp
     if data.full_name is not None and data.full_name != user.full_name:
         changes.append(f"nombre de «{user.full_name}» a «{data.full_name}»")
         user.full_name = data.full_name
-    before, granted = set(user.permissions), data.permissions
-    if data.role is not None and data.role != user.role:
-        _check_role(data.role)
-        changes.append(f"rol de «{user.role_name}» a «{ROLES[data.role]['name']}»")
-        user.role = data.role
-        if granted is None:
-            granted = ROLES[data.role]["permissions"]
-    if granted is not None:
-        user.permissions = granted
+    before, role, areas = set(user.permissions), user.role_name, _area_names(user)
+    if any(value is not None for value in (data.role, data.permissions, data.areas)):
+        _set_access(db, user, data.role or user.role, data.permissions, data.areas)
+    if user.role_name != role:
+        changes.append(f"rol de «{role}» a «{user.role_name}»")
+    if _area_names(user) != areas:
+        changes.append(f"áreas: {_area_names(user)} (antes, {areas})")
     after = set(user.permissions)
     if after - before:
         changes.append(f"se le dio: {names(after - before)}")
