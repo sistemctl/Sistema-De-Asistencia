@@ -170,9 +170,8 @@ function loadUserInfo() {
   document.getElementById('userRole').textContent  = Auth.areas() ? `${user.role_name}: ${Auth.areas().length > 2 ? `${Auth.areas().length} áreas` : Auth.areas().join(', ') || 'sin áreas asignadas'}` : user.role_name;
   document.getElementById('userAvatar').textContent = user.full_name.charAt(0).toUpperCase();
 
-  // «Accesos» espera a saber si hay una terminal de solo acceso: updateDeviceBadge
   document.querySelectorAll('.nav-item[data-page]').forEach(item => {
-    item.style.display = item.dataset.page !== 'access' && Auth.canOpen(item.dataset.page) ? 'flex' : 'none';
+    item.style.display = Auth.canOpen(item.dataset.page) ? 'flex' : 'none';
   });
   // Ocultar el título de un grupo cuando el usuario no puede ver ninguna de sus opciones
   document.querySelectorAll('.nav-section').forEach(section => {
@@ -228,8 +227,6 @@ window.applyThemeColors = applyThemeColors;
 async function updateDeviceBadge() {
   try {
     const s = await API.get('/api/device/status');
-    // «Accesos» solo aparece si hay una terminal de solo acceso
-    document.getElementById('nav-access').style.display = Auth.canOpen('access') && (s.devices || []).some(d => d.purpose === 'access') ? 'flex' : 'none';
     const badge = document.getElementById('deviceBadge');
     const text  = document.getElementById('deviceBadgeText');
     if (!badge || !text) return;

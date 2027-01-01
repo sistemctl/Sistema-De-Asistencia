@@ -288,6 +288,10 @@ button.cal-chip:hover { background: var(--surface-3); }
 .door-matrix td { padding-block: 2px; }
 .door-matrix tfoot :is(th, td) { height: 44px; border-top: 1px solid var(--border-strong, var(--border)); }
 .door-matrix td label { display: inline-grid; place-items: center; min-width: 44px; min-height: 36px; cursor: pointer; }
+.door-guide { max-width: 620px; }
+.door-guide > p { margin-top: 6px; font-size: .875rem; color: var(--text-2); }
+.door-guide ol { display: grid; gap: 12px; margin: 18px 0 20px; padding-left: 20px; font-size: .875rem; }
+.door-guide li span { display: block; margin-top: 2px; color: var(--text-2); }
 .door-buttons { display: flex; gap: 8px; margin-top: 10px; }
 .door-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .door-chips .badge { padding-right: 4px; white-space: normal; }

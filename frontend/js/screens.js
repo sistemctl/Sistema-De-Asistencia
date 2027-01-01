@@ -76,6 +76,33 @@ const AccessScreen = tabbedPage('access', () => [
   Auth.can('devices.edit') && ['matrix', 'Permisos por puerta', lazy('doors', c => DoorMatrix.render(c))],
 ]);
 
+/* Sin puertas todavía: una guía en lugar de tablas vacías */
+Object.assign(AccessScreen, {
+  tabs: { render: AccessScreen.render, openTab: AccessScreen.openTab },
+
+  async render(tab) {
+    const content = document.getElementById('pageContent');
+    content.innerHTML = '<div class="skeleton sk-kpi"></div>';
+    const waiting = content.firstElementChild, status = await API.get('/api/device/status').catch(() => null);
+    if (!waiting.isConnected) return; // ya se abrió otra pantalla
+    if (!status || status.devices.some(d => d.purpose === 'access')) return this.tabs.render.call(this, tab);
+    const can = Auth.can('devices.edit'), step = (title, text) => `<li><strong>${title}</strong><span>${text}</span></li>`;
+    content.innerHTML = `
+      <section class="card door-guide">
+        <h3>Aún no hay puertas</h3>
+        <p>Aquí se decide quién entra por cada puerta y se ve quién la abrió. Las terminales de asistencia siguen igual.</p>
+        <ol>
+          ${step('Agregar la terminal', 'Con su dirección IP y su contraseña. Queda en pausa: no cambia nada todavía.')}
+          ${step('Elegir quién entra', 'Por departamento, por cargo o con un permiso individual.')}
+          ${step('Probar y activar', 'Primero con un empleado. Después se sincronizan los demás.')}
+        </ol>
+        ${can ? `<button class="btn btn-primary" onclick="Route.go('device'); DevicePage.openAdd('access')">${Icons.plus()} Agregar puerta</button>` : '<p class="cell-muted">Las puertas las agrega quien administra las terminales.</p>'}
+      </section>`;
+  },
+
+  openTab(tab) { return document.getElementById('tabHost') ? this.tabs.openTab.call(this, tab) : this.render(tab); },
+});
+
 const SchedulesScreen = tabbedPage('schedules', () => [
   ...(Auth.can('schedules.view') ? [
     ['catalog', 'Horarios', c => SchedulesPage.renderCatalog(c)],

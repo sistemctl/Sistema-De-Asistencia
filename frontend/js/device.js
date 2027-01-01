@@ -352,13 +352,13 @@ const DevicePage = {
   },
 
   // ── Agregar y poner en marcha otro equipo ──────────────────────────────────
-  openAdd() {
+  openAdd(purpose = 'attendance') {
     Modal.open('Agregar terminal biométrica', `
       <form id="addDeviceForm">
         <p class="form-intro">Primero se prueba la conexión y se verifica la terminal. No se realiza ningún cambio en ella y se agrega en pausa.</p>
         <div class="choices" role="radiogroup" aria-label="Uso de la terminal">
-          <label class="choice"><input type="radio" name="newPurpose" value="attendance" checked><span>Asistencia<small>Registra entradas y salidas de todo el personal.</small></span></label>
-          <label class="choice"><input type="radio" name="newPurpose" value="access"><span>Solo acceso<small>Controla una puerta, como la de UCI. Solo registra al personal autorizado y no se incluye en la asistencia.</small></span></label>
+          <label class="choice"><input type="radio" name="newPurpose" value="attendance" ${purpose === 'attendance' ? 'checked' : ''}><span>Asistencia<small>Registra entradas y salidas de todo el personal.</small></span></label>
+          <label class="choice"><input type="radio" name="newPurpose" value="access" ${purpose === 'access' ? 'checked' : ''}><span>Solo acceso<small>Controla una puerta, como la de UCI. Solo registra al personal autorizado y no se incluye en la asistencia.</small></span></label>
         </div>
         <div class="field"><label for="newName">Nombre</label><input id="newName" required maxlength="80" autocomplete="off" placeholder="Por ejemplo, Entrada de urgencias"></div>
         <div class="form-row">
