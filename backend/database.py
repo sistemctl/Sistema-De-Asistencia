@@ -2,6 +2,9 @@
 Configuración de SQLAlchemy con PostgreSQL: engine, sesión y Base declarativa.
 """
 import logging
+import os
+import secrets
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -76,28 +79,39 @@ def _apply_database_migrations():
         db.close()
 
 
+def _initial_password(path) -> str:
+    """Contraseña al azar que cumple las reglas de las pantallas, guardada en un archivo que solo puede leer su dueño."""
+    password = secrets.token_urlsafe(12) + "aA1*"
+    path.unlink(missing_ok=True)  # si ya existía, sus permisos podrían ser otros
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+        file.write(password + "\n")
+    return password
+
+
 def _seed_initial_data():
     """Crea el usuario admin, la config del dispositivo y del sistema si no existen."""
     from backend.models import User, DeviceConfig, Department, SystemConfig
     from backend.auth import get_password_hash
     from backend.config import (
-        DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD,
+        DEFAULT_ADMIN_USERNAME, INITIAL_PASSWORD_FILE,
         DEVICE_IP, DEVICE_PORT, DEVICE_USERNAME, DEVICE_PASSWORD,
         SYNC_INTERVAL_MINUTES,
     )
 
     db = SessionLocal()
     try:
-        # Usuario admin
-        if not db.query(User).filter(User.username == DEFAULT_ADMIN_USERNAME).first():
+        # Usuario admin, solo en una base sin usuarios: si alguien lo elimina o le cambia el nombre, no vuelve a aparecer
+        if not db.query(User).first():
+            password = _initial_password(INITIAL_PASSWORD_FILE)
             db.add(User(
                 username=DEFAULT_ADMIN_USERNAME,
-                hashed_password=get_password_hash(DEFAULT_ADMIN_PASSWORD),
+                hashed_password=get_password_hash(password),
                 full_name="Administrador",
                 role="admin",
                 is_active=True,
+                force_password_change=True,
             ))
-            logger.info(f"Admin creado: {DEFAULT_ADMIN_USERNAME} / {DEFAULT_ADMIN_PASSWORD}")
+            logger.info(f"Usuario {DEFAULT_ADMIN_USERNAME} creado. Su contraseña inicial está en {INITIAL_PASSWORD_FILE}")
 
         # Configuración del dispositivo
         device_cfg = db.query(DeviceConfig).order_by(DeviceConfig.id).first()
@@ -112,7 +126,7 @@ def _seed_initial_data():
             ))
             logger.info(f"Config dispositivo creada: {DEVICE_IP}:{DEVICE_PORT}")
         else:
-            if device_cfg.password == "admin123" and DEVICE_PASSWORD != "admin123":
+            if not device_cfg.password and DEVICE_PASSWORD:
                 device_cfg.password = DEVICE_PASSWORD
                 logger.info("Config dispositivo actualizada desde .env con nueva contraseña")
 

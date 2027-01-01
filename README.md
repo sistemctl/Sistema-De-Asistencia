@@ -76,7 +76,7 @@ Este es un sistema completo para el control y registro de asistencia usando el t
 
 4. **Acceso:**
    - Navega a `http://localhost:8000`.
-   - Usuario/contraseña por defecto: `admin` / `admin123`.
+   - Usuario: `admin`. La contraseña inicial queda en `clave_inicial.txt`, en la carpeta del proyecto. El sistema pide cambiarla al entrar; después, elimina ese archivo.
 
 ---
 

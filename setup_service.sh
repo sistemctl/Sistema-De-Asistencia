@@ -48,7 +48,11 @@ echo "[4/6] Uvicorn verificado en ${VENV_DIR}/bin/uvicorn"
 echo ""
 echo "[5/6] Asignando permisos al usuario ${USER_NAME}..."
 chown -R "${USER_NAME}:${USER_NAME}" "${PROJECT_DIR}"
-chmod -R 755 "${PROJECT_DIR}"
+# Contraseñas, copias, fotos y soportes médicos: solo para el dueño
+chmod 600 "${PROJECT_DIR}/.env"
+mkdir -p "${PROJECT_DIR}/backups" "${PROJECT_DIR}/uploads"
+chown "${USER_NAME}:${USER_NAME}" "${PROJECT_DIR}/backups" "${PROJECT_DIR}/uploads"
+chmod 700 "${PROJECT_DIR}/backups" "${PROJECT_DIR}/uploads"
 echo "OK"
 
 # 6. Crear el archivo de servicio systemd

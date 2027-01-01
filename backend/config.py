@@ -44,14 +44,15 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_HOURS = 8  # Jornada laboral
 
 # ── Credenciales admin por defecto (primer arranque) ─────────────────────────
+# La contraseña se genera al azar y queda en este archivo, legible solo para su dueño. Hay que cambiarla al entrar.
 DEFAULT_ADMIN_USERNAME = "admin"
-DEFAULT_ADMIN_PASSWORD = "admin123"
+INITIAL_PASSWORD_FILE = BASE_DIR / "clave_inicial.txt"
 
 # ── Dispositivo Hikvision ─────────────────────────────────────────────────────
 DEVICE_IP       = os.getenv("DEVICE_IP", "192.168.4.137")
 DEVICE_PORT     = int(os.getenv("DEVICE_PORT", "80"))
 DEVICE_USERNAME = os.getenv("DEVICE_USERNAME", "admin")
-DEVICE_PASSWORD = os.getenv("DEVICE_PASSWORD", "admin123")
+DEVICE_PASSWORD = os.getenv("DEVICE_PASSWORD", "")
 DEVICE_TIMEOUT  = 10  # segundos
 
 # ── Scheduler ─────────────────────────────────────────────────────────────────

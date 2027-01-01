@@ -144,7 +144,7 @@ El proyecto incluye un gestor administrativo centralizado (`manage.py`). Ejecút
 ## 🔑 Credenciales de Acceso
 - **URL**: `http://localhost:8000/`
 - **Usuario de administración**: `admin`
-- **Contraseña**: `admin123`
+- **Contraseña**: la que definió el administrador. En una instalación nueva, la inicial queda en `clave_inicial.txt`.
 
 ---
 

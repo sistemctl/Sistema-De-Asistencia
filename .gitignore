@@ -2,6 +2,7 @@
 venv/
 env/
 .env
+clave_inicial.txt
 
 # Caché de Python
 __pycache__/

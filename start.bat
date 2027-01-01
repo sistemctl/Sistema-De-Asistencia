@@ -54,7 +54,7 @@ echo [4/4] Iniciando servidor FastAPI...
 echo.
 echo  URL del sistema:    http://localhost:8000
 echo  Documentacion API:  http://localhost:8000/docs
-echo  Usuario admin:      admin / admin123
+echo  Usuario admin:      admin (clave inicial en clave_inicial.txt)
 echo.
 echo  NOTA: Si el dispositivo no esta en red, el sistema
 echo        funcionara en modo simulado automaticamente.

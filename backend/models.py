@@ -192,7 +192,7 @@ class DeviceConfig(Base):
     ip_address = Column(String(50), default="192.168.4.137")
     port = Column(Integer, default=80)
     username = Column(String(100), default="admin")
-    password = Column(String(255), default="admin123")
+    password = Column(String(255), default="")
     sync_interval_minutes = Column(Integer, default=5)
     automatic_sync_enabled = Column(Boolean, default=True)
     copy_fingerprints = Column(Boolean, default=False, server_default=false(), nullable=False)  # La revisión diaria le copia las huellas de los demás

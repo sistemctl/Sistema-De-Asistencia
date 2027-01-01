@@ -167,6 +167,25 @@ start = time.perf_counter(); enter("jefe", "mala"); known = time.perf_counter() 
 start = time.perf_counter(); enter("noexiste", "mala"); unknown = time.perf_counter() - start
 ok("la demora no revela qué usuarios existen", unknown > known / 2, (known, unknown))
 
+print("── Instalación nueva ──")
+config.INITIAL_PASSWORD_FILE = Path(folder.name) / "clave_inicial.txt"
+D._seed_initial_data()
+with D.SessionLocal() as db:
+    ok("con usuarios ya creados no aparece la cuenta inicial", not db.query(M.User).filter_by(username="admin").first() and not config.INITIAL_PASSWORD_FILE.exists())
+    kept = [{c.name: getattr(u, c.name) for c in M.User.__table__.columns} for u in db.query(M.User)]
+    db.query(M.User).delete()
+    db.commit()
+D._seed_initial_data()
+first = config.INITIAL_PASSWORD_FILE.read_text().strip()
+ok("la contraseña inicial solo la lee el dueño del servidor", config.INITIAL_PASSWORD_FILE.stat().st_mode & 0o777 == 0o600)
+entered = enter("admin", first).answer
+ok("sirve para entrar y obliga a cambiarla", entered.status_code == 200 and entered.json()["user"]["force_password_change"] is True, entered.text)
+ok("la contraseña que estaba publicada no entra", enter("admin", "admin123").answer.status_code == 401)
+with D.SessionLocal() as db:
+    db.query(M.User).delete()
+    db.add_all([M.User(**row) for row in kept])
+    db.commit()
+
 print("── Cabeceras ──")
 page = stranger.get("/app").headers
 ok("la página no carga código de otros sitios ni se muestra dentro de otra", "default-src 'self'" in page["content-security-policy"] and "frame-ancestors 'self'" in page["content-security-policy"] and page["x-frame-options"] == "SAMEORIGIN" and page["x-content-type-options"] == "nosniff")
