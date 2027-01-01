@@ -331,18 +331,20 @@ class HikvisionClient:
             return None
         return err_data.get("subStatusCode") or err_data.get("ResponseStatus", {}).get("subStatusCode")
 
-    def upload_face_photo(self, user_id: str, photo_bytes: bytes) -> dict:
+    def upload_face_photo(self, user_id: str, photo_bytes: bytes, fallback: bytes = None) -> dict:
         """Sube una foto facial en formato JPEG al dispositivo usando multipart/form-data.
 
         El endpoint FaceDataRecord NO reemplaza un rostro existente: si el usuario ya
         tiene foto, responde 'deviceUserAlreadyExistFace'. En ese caso borramos el
-        rostro previo y reintentamos, logrando así una actualización de foto."""
+        rostro previo y reintentamos, logrando así una actualización de foto.
+
+        `fallback` es la foto anterior que guarda el servidor: algunos equipos no entregan el rostro que tienen."""
         r = self._post_face(user_id, photo_bytes)
 
         # Si el rostro ya existe, borrarlo y reintentar una vez (comportamiento de "actualizar foto").
         if not r.ok and self._face_sub_code(r) == "deviceUserAlreadyExistFace":
             logger.info(f"El usuario {user_id} ya tenía rostro; se elimina y se vuelve a subir la nueva foto.")
-            previous = self._stored_face(user_id)
+            previous = self._stored_face(user_id) or fallback
             self.delete_face_photo(user_id)
             r = self._post_face(user_id, photo_bytes)
             if not r.ok and previous and not self._post_face(user_id, previous).ok:
@@ -407,10 +409,11 @@ class HikvisionClient:
         import re
         import time
         end = time.monotonic() + self.FACE_SECONDS
-        body = ('<?xml version="1.0" encoding="UTF-8"?><CaptureFaceDataCond version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">'
-                "<captureInfrared>false</captureInfrared><dataType>url</dataType></CaptureFaceDataCond>")
+        kind = "url"
 
         def start_capture():
+            body = ('<?xml version="1.0" encoding="UTF-8"?><CaptureFaceDataCond version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">'
+                    f"<captureInfrared>false</captureInfrared><dataType>{kind}</dataType></CaptureFaceDataCond>")
             self.session.close()  # conexión nueva: el equipo cierra la anterior al agotarse la espera
             return self.session.post(f"{self.base_url}/AccessControl/CaptureFaceData", data=body, headers={"Content-Type": "application/xml"}, timeout=40)
 
@@ -424,6 +427,11 @@ class HikvisionClient:
                 photo = self._picture(found["faceDataUrl"].replace("&amp;", "&"))
                 if photo:
                     return photo
+                if kind == "url" and time.monotonic() + 5 < end:  # no entrega la dirección: se pide la foto en la misma respuesta
+                    logger.warning("Captura de rostro: la dirección de la foto no respondió; se pide dentro de la respuesta")
+                    kind = "binary"
+                    r = start_capture()
+                    continue
                 raise Exception("El equipo tomó la foto, pero no la entregó. Inténtalo de nuevo.")
             # Al agotarse la espera, algunos equipos tardan unos segundos en soltar la cámara
             if found.get("subStatusCode") in ("captureTimeout", "deviceBusy") and time.monotonic() + 5 < end:

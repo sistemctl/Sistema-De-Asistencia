@@ -568,7 +568,7 @@ async def upload_photo(
     db.commit()
 
     # Enviar la foto a los biométricos activos; si alguno la rechaza, avisar
-    results = devices.push_to_active(db, [emp], photo=True)
+    results = devices.push_to_active(db, [emp], photo=True, previous=before)
     problems = [f"{r['device']}: {r['photo_error'] or r['error']}" for r in results if r["photo_error"] or (r["online"] and r["error"])]
     sent = [r for r in results if r["online"]]
     if before and sent and all(r["photo_error"] for r in sent):

@@ -147,8 +147,10 @@ def photo_file(emp: Employee):
     return path if path and path.exists() else None
 
 
-def push_employee(db: Session, client, cfg: DeviceConfig, emp: Employee, photo=False) -> str | None:
-    """Registra o actualiza al empleado en un equipo. Devuelve el error de la foto, si lo hubo."""
+def push_employee(db: Session, client, cfg: DeviceConfig, emp: Employee, photo=False, previous: bytes = None) -> str | None:
+    """Registra o actualiza al empleado en un equipo. Devuelve el error de la foto, si lo hubo.
+
+    `previous` es la foto que tenía: vuelve al equipo si este no acepta la nueva."""
     if not is_allowed(db, cfg, emp):
         raise DeviceError(f"{emp.full_name} no {'tiene permiso para' if is_access(cfg) else 'marca en'} {device_name(cfg)}" if emp.is_active else f"{emp.full_name} está inactivo")
     code = device_code(emp)
@@ -158,7 +160,7 @@ def push_employee(db: Session, client, cfg: DeviceConfig, emp: Employee, photo=F
     path = photo_file(emp) if photo else None
     if path:
         try:
-            client.upload_face_photo(code, path.read_bytes())
+            client.upload_face_photo(code, path.read_bytes(), previous)
         except Exception as e:
             photo_error = str(e)
             logger.error(f"Foto de {emp.employee_code} rechazada por {device_name(cfg)}: {e}")
@@ -173,12 +175,12 @@ def push_employee(db: Session, client, cfg: DeviceConfig, emp: Employee, photo=F
     return photo_error
 
 
-def push_to_active(db: Session, employees: list[Employee], photo=False, pause: float = 0) -> list[dict]:
+def push_to_active(db: Session, employees: list[Employee], photo=False, pause: float = 0, previous: bytes = None) -> list[dict]:
     """Envía a todos los equipos activos. Lo que no llega queda pendiente y se reintenta solo."""
     results = []
     for cfg in active_devices(db):
         if is_access(cfg):
-            results += _apply_to_device(db, cfg, employees, photo)
+            results += _apply_to_device(db, cfg, employees, photo, previous)
             continue
         allowed = allowed_ids(db, cfg)
         with connect(cfg) as client:
@@ -197,7 +199,7 @@ def push_to_active(db: Session, employees: list[Employee], photo=False, pause: f
                         # La primera vez que llega a un equipo va también su foto. Al reactivarlo también: pudo cambiar
                         row = _row(db, emp.id, cfg.id)
                         first = row is None or row.blocked
-                        result["photo_error"] = push_employee(db, client, cfg, emp, photo or first)
+                        result["photo_error"] = push_employee(db, client, cfg, emp, photo or first, previous)
                         result["ok"] = True
                     else:
                         result["error"] = "Sin conexión"
@@ -222,7 +224,7 @@ def push_to_active(db: Session, employees: list[Employee], photo=False, pause: f
     return results
 
 
-def _apply_to_device(db: Session, cfg: DeviceConfig, employees: list[Employee], photo: bool) -> list[dict]:
+def _apply_to_device(db: Session, cfg: DeviceConfig, employees: list[Employee], photo: bool, previous: bytes = None) -> list[dict]:
     """Aplica los permisos en un equipo: actualiza a quienes ya están, agrega a los nuevos y le impide el paso a quien lo perdió."""
     allowed = allowed_ids(db, cfg)
     known = {r.employee_id: r.blocked for r in db.query(EmployeeDeviceSync).filter_by(device_id=cfg.id)}
@@ -246,7 +248,7 @@ def _apply_to_device(db: Session, cfg: DeviceConfig, employees: list[Employee], 
                 try:
                     if not online:
                         raise DeviceError("Sin conexión")
-                    result["photo_error"] = push_employee(db, client, cfg, emp, photo or known[emp.id])
+                    result["photo_error"] = push_employee(db, client, cfg, emp, photo or known[emp.id], previous)
                     result["ok"] = True
                 except Exception as e:
                     db.rollback()

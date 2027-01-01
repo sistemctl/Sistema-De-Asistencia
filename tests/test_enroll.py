@@ -105,6 +105,19 @@ ok("si uno la acepta se usa la nueva y avisa del otro", r.status_code == 400 and
 ok("el que no la aceptó sigue con la anterior", one.pictures["3001"] == in_device["3001"] and two.pictures["3001"] != in_device["3001"])
 one.reject_photo = False
 
+# ── Un equipo que no entrega sus imágenes (Cede Lima) ─────────────────────────
+before = file.read_bytes()
+two.hides_faces = True
+one.reject_photo = two.reject_photo = True
+one.accepts, two.accepts = one.pictures["3001"], before
+r = api.post(f"{EMP}/1/photo", files=dict(file=("otra.jpg", picture("green"), "image/jpeg")))
+ok("si no entrega el rostro que tenía, recupera la foto anterior del servidor", r.status_code == 400 and file.read_bytes() == before and two.pictures.get("3001") == before, (r.text, two.faces))
+one.reject_photo = two.reject_photo = False
+two.camera, two.progress = picture("red"), 0
+r = api.post(f"{EMP}/device-capture/face", json=dict(device_id=2))
+ok("si no entrega la dirección de la foto, llega dentro de la respuesta", r.status_code == 200 and r.content == two.camera, r.text[:200])
+two.hides_faces = False
+
 # ── Tarjeta ───────────────────────────────────────────────────────────────────
 one.card = "123456"
 r = api.post(f"{EMP}/device-capture/card?employee_id=1", json=dict(device_id=1))

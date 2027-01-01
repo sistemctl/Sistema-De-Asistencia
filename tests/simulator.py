@@ -63,7 +63,9 @@ class Fake:
         self.reject_photo = self.ignore_block = False
         # Canal de avisos: los pendientes se entregan al conectarse, como el equipo real
         # Captura: lo que hay frente al equipo. None: no se acercó nadie. `progress`: veces que dice que todavía no termina
-        self.camera, self.card, self.progress, self.pictures, self.late = None, None, 0, {}, 0  # late: veces que se agota la espera antes de que llegue
+        self.camera, self.card, self.progress, self.pictures, self.late = None, None, 0, {}, 0
+        self.hides_faces = False  # como Cede Lima: no entrega ni los rostros guardados ni la dirección de la captura
+        # late: veces que se agota la espera antes de que llegue
         self.stream, self.pending, self.streams, self.stream_logins, self.heartbeat = True, [], 0, 0, 0.3
         fake = self
 
@@ -76,7 +78,7 @@ class Fake:
                     self.close_connection = True
                     return self.connection.close()
                 if self.path.startswith("/LOCALS/pic/"):
-                    found = fake.camera if "captura" in self.path else fake.pictures.get(self.path.rsplit("/", 1)[1].split(".")[0])
+                    found = None if fake.hides_faces else fake.camera if "captura" in self.path else fake.pictures.get(self.path.rsplit("/", 1)[1].split(".")[0])
                     self.send_response(200 if found else 404)
                     self.send_header("Content-Length", str(len(found or b"")))
                     self.end_headers()
@@ -89,11 +91,11 @@ class Fake:
                     status, body = 400, (f"<R><subStatusCode>{body[1]}</subStatusCode></R>" if "CaptureFace" in self.path else dict(subStatusCode=body[1], statusString="x"))
                 if body is None:
                     status, body = 400, json.dumps(dict(subStatusCode="faceQualityBad", statusString="x"))
-                body = body if isinstance(body, str) else json.dumps(body)
+                body = body if isinstance(body, bytes) else (body if isinstance(body, str) else json.dumps(body)).encode()
                 self.send_response(status)
-                self.send_header("Content-Length", str(len(body.encode())))
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body.encode())
+                self.wfile.write(body)
 
             def notify(self):
                 fake.stream_logins += 1
@@ -180,7 +182,7 @@ class Fake:
         if "UserInfo/Search" in path:
             start = data["UserInfoSearchCond"]["searchResultPosition"]
             wanted = [str(e["employeeNo"]) for e in data["UserInfoSearchCond"].get("EmployeeNoList", [])]
-            rows = [dict(employeeNo=c, name=u["name"], userType="normal", Valid=u.get("valid") or dict(enable=False, endTime="2030-12-31T23:59:59"), numOfFace=int(c in self.faces), **(dict(faceURL=f"http://10.0.0.1/LOCALS/pic/{c}.jpg@WEB1") if c in self.pictures else {}), numOfFP=len(self.fps.get(c, {})), numOfCard=int(bool(u.get("card"))),
+            rows = [dict(employeeNo=c, name=u["name"], userType="normal", Valid=u.get("valid") or dict(enable=False, endTime="2030-12-31T23:59:59"), numOfFace=int(c in self.faces), **(dict(faceURL=f"http://10.0.0.1/LOCALS/pic/{c}.jpg@WEB1") if c in self.pictures and not self.hides_faces else {}), numOfFP=len(self.fps.get(c, {})), numOfCard=int(bool(u.get("card"))),
                          **(dict(CardInfo=[dict(cardNo=u["card"])]) if u.get("card") else {}))
                     for c, u in self.users.items() if not wanted or c in wanted]
             if not rows:
@@ -218,6 +220,8 @@ class Fake:
             if not self.camera or self.late > 0:
                 self.late -= 1
                 return None, "captureTimeout"
+            if b"<dataType>binary" in raw:
+                return self.camera
             ready = self.progress <= 0
             self.progress -= 1
             return f"<CaptureFaceData><captureProgress>{100 if ready else 40}</captureProgress>{'<faceDataUrl>http://10.0.0.1/LOCALS/pic/captura.jpg@WEB1</faceDataUrl>' if ready else ''}</CaptureFaceData>"
