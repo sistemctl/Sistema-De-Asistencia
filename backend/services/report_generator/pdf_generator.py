@@ -10,20 +10,19 @@ from xml.sax.saxutils import escape
 
 from PIL import Image as Picture, ImageChops, ImageOps
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import joinedload
 
 from backend.config import APP_NAME
-from backend.models import AttendanceRecord, Employee, SystemConfig
+from backend.models import Employee, SystemConfig
 from backend.services.assets import uploads_root
 from backend.services.attendance_processor import day_counts, day_status, late_minutes, punctuality, shifts_of
-from backend.services.report_generator.excel_generator import find_marks
 from backend.utils import get_local_now
 
 logger = logging.getLogger(__name__)
@@ -386,7 +385,23 @@ def _person_page(rows: list, granularity: str, columns: Optional[list], cfg: dic
 
 def generate_attendance_pdf(summaries: list, granularity: str, progress_callback=None, columns: Optional[list] = None, period: Optional[tuple] = None) -> bytes:
     """Reporte de asistencia en PDF, con una hoja por persona en orden alfabético."""
-    cfg = _get_system_config()
+    return build_attendance_pdf(summaries, granularity, columns, period, *pdf_details(summaries), progress_callback=progress_callback)
+
+
+def pdf_details(summaries: list) -> tuple:
+    """Lo que el PDF toma de la base: los datos de la institución y el cargo de cada persona."""
+    from backend.database import SessionLocal
+    people = {s["employee_id"] for s in summaries}
+    db = SessionLocal()
+    try:
+        found = db.query(Employee).options(joinedload(Employee.position)).filter(Employee.id.in_(people)) if people else []
+        return _get_system_config(), {e.id: {"position": e.position.name if e.position else None} for e in found}
+    finally:
+        db.close()
+
+
+def build_attendance_pdf(summaries: list, granularity: str, columns: Optional[list], period: Optional[tuple], cfg: dict, extra: dict, progress_callback=None) -> bytes:
+    """Dibuja el PDF con datos ya reunidos, sin abrir la base: también se usa desde un proceso aparte (pdf_process)."""
     cfg["logo"] = _picture(cfg["logo_path"])
     try:
         cfg["color"] = colors.HexColor(cfg["primary_color"])
@@ -412,13 +427,6 @@ def generate_attendance_pdf(summaries: list, granularity: str, progress_callback
         pages = [Paragraph("Reporte de asistencia", title), Paragraph(when, FACT), Spacer(1, 0.6 * cm),
                  Paragraph("No hay registros para los filtros y las fechas elegidas.", FACT)]
     else:
-        from backend.database import SessionLocal
-        db = SessionLocal()
-        try:
-            people = db.query(Employee).options(joinedload(Employee.position)).filter(Employee.id.in_(list(grouped)))
-            extra = {e.id: {"position": e.position.name if e.position else None} for e in people}
-        finally:
-            db.close()
         pages = []
         order = sorted(grouped, key=lambda eid: grouped[eid][0]["employee_name"].lower())
         for n, eid in enumerate(order, 1):
@@ -427,64 +435,6 @@ def generate_attendance_pdf(summaries: list, granularity: str, progress_callback
         doc.setProgressCallBack(lambda kind, value: progress(50 + value / len(order) * 50) if kind == "PAGE" else None)
     doc.build(pages, canvasmaker=_footer(cfg["company_name"]))
     progress(100)
-    return buf.getvalue()
-
-
-def generate_pdf_report(
-    db: Session,
-    employee_id: Optional[int] = None,
-    date_from: Optional[datetime] = None,
-    date_to: Optional[datetime] = None,
-    department_id: Optional[int] = None,
-    position_id: Optional[int] = None,
-    schedule_id: Optional[int] = None,
-) -> bytes:
-    """Genera un reporte PDF simple de formato horizontal (landscape) para todos los registros de asistencia."""
-    records, people = find_marks(db, True, employee_id, date_from, date_to, department_id, position_id, schedule_id)
-
-    buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), topMargin=2*cm, bottomMargin=2*cm)
-
-    styles = getSampleStyleSheet()
-    title_style = ParagraphStyle("title", parent=styles["Title"], fontSize=16, textColor=colors.HexColor("#1e3a5f"))
-    sub_style = ParagraphStyle("sub", parent=styles["Normal"], fontSize=9, textColor=colors.grey)
-
-    elements = [
-        Paragraph("Reporte de Asistencia", title_style),
-        Paragraph(f"Generado: {get_local_now().strftime('%d/%m/%Y %H:%M')} — Total registros: {len(records)}", sub_style),
-        Spacer(1, 0.5*cm),
-    ]
-
-    data = [["#", "Empleado", "Código", "Departamento", "Fecha", "Hora", "Tipo", "Tardanza"]]
-    for i, r in enumerate(records, 1):
-        emp = people.get(r.employee_id)
-        data.append([
-            str(i),
-            emp.full_name if emp else "Desconocido",
-            emp.employee_code if emp else "-",
-            emp.department.name if emp and emp.department else "-",
-            r.event_time.strftime("%d/%m/%Y"),
-            r.event_time.strftime("%H:%M"),
-            "Entrada" if r.event_type == "entry" else "Salida",
-            "Sí" if r.is_late else "No",
-        ])
-
-    table = Table(data, repeatRows=1)
-    table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e3a5f")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f0f4f8")]),
-        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CCCCCC")),
-        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-    ]))
-    elements.append(table)
-
-    doc.build(elements, canvasmaker=_footer(_get_system_config()["company_name"]))
     return buf.getvalue()
 
 

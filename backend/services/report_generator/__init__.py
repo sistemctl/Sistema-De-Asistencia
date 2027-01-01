@@ -8,6 +8,5 @@ from .excel_generator import (
     generate_attendance_excel,
 )
 from .pdf_generator import (
-    generate_pdf_report,
     generate_attendance_pdf,
 )

@@ -18,7 +18,7 @@ from PIL import Image
 
 import backend.config as config
 from backend.services import attendance_processor as P, email, scheduler
-from backend.services.report_generator import generate_attendance_pdf, pdf_generator
+from backend.services.report_generator import generate_attendance_pdf, pdf_generator, pdf_process
 
 faces = Path(folder.name) / "uploads" / "faces"
 faces.mkdir(parents=True)
@@ -184,6 +184,28 @@ ok("el avance llega a 100 sin retroceder", steps == sorted(steps) and steps[-1] 
 ok("pesa poco", len(many) < 150_000, len(many))
 bad = generate_attendance_pdf([{**rows[0], "photo_path": "faces/no-existe.jpg"}], "daily")
 ok("una foto que falta no impide el reporte", bad[:4] == b"%PDF")
+
+print("── Los grandes, en un proceso aparte ──")
+pdf_process.SMALL, steps = 0, []
+apart = pdf_process.attendance_pdf(rows, "daily", steps.append, None, (FIRST, LAST))
+plain_text = lambda content: re.sub(r"\d\d:\d\d · Página", "Página", read(content))  # sin la hora en que se generó
+ok("sale el mismo PDF", plain_text(apart) == plain_text(generate_attendance_pdf(rows, "daily", period=(FIRST, LAST))) and abs(len(apart) - len(many)) < 2000, (len(apart), len(many)))
+ok("informa el avance sin repetir ni retroceder", steps == sorted(set(steps)) and steps[-1] == 100 and len(steps) > 3, steps)
+try:
+    pdf_process.attendance_pdf([{**rows[0], "turns": None}], "daily")
+    failed = ""
+except RuntimeError as e:
+    failed = str(e)
+ok("si el proceso falla, se avisa y no queda esperando", "No se pudo generar el PDF" in failed, failed)
+ok("y el siguiente sale bien", pdf_process.attendance_pdf(rows[:3], "daily")[:4] == b"%PDF")
+pdf_process.SECONDS = .05
+try:
+    pdf_process.attendance_pdf(rows, "daily")
+    failed = ""
+except RuntimeError as e:
+    failed = str(e)
+ok("uno que no termina se cierra", bool(failed))
+pdf_process.SECONDS = 300
 
 print("── La misma cifra en todas partes ──")
 span = f"date_from={FIRST}&date_to={LAST}"

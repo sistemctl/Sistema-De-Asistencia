@@ -227,6 +227,7 @@ window.applyThemeColors = applyThemeColors;
 async function updateDeviceBadge() {
   try {
     const s = await API.get('/api/device/status');
+    UI.terminals = s.devices; // las demás pantallas no esperan para saber cuáles hay
     const badge = document.getElementById('deviceBadge');
     const text  = document.getElementById('deviceBadgeText');
     if (!badge || !text) return;

@@ -12,13 +12,12 @@ can_view = require("reports.view")
 from backend.database import get_db
 from backend.services.report_generator import (
     generate_excel_report,
-    generate_pdf_report,
     generate_consolidated_excel,
     generate_attendance_excel,
-    generate_attendance_pdf,
 )
 from backend.services import payroll, report_cache
 from backend.services.report_generator.payroll_excel import payroll_excel
+from backend.services.report_generator.pdf_process import attendance_pdf
 from backend.services.attendance_processor import absence_rate, day_counts, is_absent, late_text, process_attendance_report, punctuality, this_minute, worked_since
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -81,7 +80,7 @@ def get_attendance_report(
             headers={"Content-Disposition": f"attachment; filename={filename}"},
         )
     elif export == "pdf":
-        content = generate_attendance_pdf(results, granularity, columns=cols_list, period=(date_from, date_to))
+        content = attendance_pdf(results, granularity, columns=cols_list, period=(date_from, date_to))
         filename = f"reporte_asistencia_{granularity}_{date.today().isoformat()}.pdf"
         return StreamingResponse(
             io.BytesIO(content),
@@ -194,7 +193,7 @@ def get_attendance_report_async(
                 if tid in report_tasks:
                     report_tasks[tid]["progress"] = p
 
-            content = generate_attendance_pdf(res, gran, progress_callback=update_progress, columns=cols, period=(date_from, date_to))
+            content = attendance_pdf(res, gran, progress_callback=update_progress, columns=cols, period=(date_from, date_to))
             if tid in report_tasks:
                 report_tasks[tid]["content"] = content
                 report_tasks[tid]["status"] = "completed"
@@ -276,37 +275,6 @@ def export_excel(
     return StreamingResponse(
         io.BytesIO(content),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f"attachment; filename={filename}"},
-    )
-
-
-@router.get("/pdf")
-def export_pdf(
-    employee_id: Optional[int] = Query(None),
-    date_from: Optional[date] = Query(None),
-    date_to: Optional[date] = Query(None),
-    department_id: Optional[int] = Query(None),
-    position_id: Optional[int] = Query(None),
-    schedule_id: Optional[int] = Query(None),
-    db: Session = Depends(get_db),
-    _=Depends(can_view),
-):
-    df = datetime.combine(date_from, datetime.min.time()) if date_from else None
-    dt = datetime.combine(date_to, datetime.max.time()) if date_to else None
-
-    content = generate_pdf_report(
-        db, 
-        employee_id=employee_id, 
-        date_from=df, 
-        date_to=dt,
-        department_id=department_id,
-        position_id=position_id,
-        schedule_id=schedule_id
-    )
-    filename = f"asistencia_{date.today().isoformat()}.pdf"
-    return StreamingResponse(
-        io.BytesIO(content),
-        media_type="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 

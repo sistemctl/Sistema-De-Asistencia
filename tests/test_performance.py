@@ -135,7 +135,7 @@ for address, limit in (("/api/dashboard/weekly", 12), ("/api/dashboard/kpis", 16
                        ("/api/attendance?page_size=200", 5), ("/api/attendance/daily-summary?" + month, 12), ("/api/employees?limit=100", 8),
                        (f"/api/reports/report?{month}", 12), (f"/api/reports/analytics?{month}", 24), (f"/api/reports/analytics/batch?{month}", 14),
                        (f"/api/reports/analytics/details?type=punctuality&{month}", 15), (f"/api/reports/analytics/details?type=absences&{month}", 15),
-                       (f"/api/reports/excel?{month}", 5), (f"/api/reports/consolidated?{month}", 5), (f"/api/reports/pdf?{month}", 6), (f"/api/reports/payroll?{month}", 20), (f"/api/attendance/review?{month}", 16)):
+                       (f"/api/reports/excel?{month}", 5), (f"/api/reports/consolidated?{month}", 5), (f"/api/reports/payroll?{month}", 20), (f"/api/attendance/review?{month}", 16)):
     report_cache.clear()
     queries[0] = 0
     status = web.get(address).status_code

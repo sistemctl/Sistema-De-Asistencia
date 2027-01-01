@@ -61,7 +61,19 @@ const DevicePage = {
       <div id="deviceList" class="device-list" role="group" aria-label="Terminales biométricas"></div>
       <div class="tabs-container" id="deviceTabs"></div>
       <div id="deviceTabContent"></div>`;
-    await this.loadDevices();
+    // Las terminales ya conocidas se muestran mientras llega la lista completa. Si cambió algo, se vuelve a pintar
+    const kind = () => JSON.stringify(this.devices.map(d => [d.id, d.is_active !== false, d.purpose]));
+    if (!this.devices.length) this.devices = UI.terminals || [];
+    const before = tab === 'device_status' && this.devices.length && kind();
+    this._devices = this.loadDevices();
+    if (before) {
+      this.deviceId = this.current().id;
+      this.paintTabs();
+      const shown = this.switchTab(tab);
+      await this._devices;
+      if (kind() === before || this.currentTab !== tab) return shown;
+    }
+    await this._devices;
     if (!document.getElementById('deviceTabContent')) return;
     this.paintTabs();
     await this.switchTab(tab);
@@ -292,7 +304,7 @@ const DevicePage = {
   async loadConfig() {
     if (!Auth.can('devices.edit')) return;
     try {
-      const c = await API.get(this.url('config'));
+      const [c] = await Promise.all([API.get(this.url('config')), this._devices]); // la frecuencia sale de la lista completa
       const set = (id, value) => { document.getElementById(id).value = value ?? ''; };
       if (!c || !document.getElementById('deviceForm')) return;
       set('cfgName', c.name); set('cfgIp', c.ip_address); set('cfgPort', c.port); set('cfgUser', c.username); set('cfgPass', '');

@@ -1,7 +1,7 @@
 """Detalles que se ven: la página de dirección equivocada, el pie de los reportes y los nombres repetidos."""
 import re
 import subprocess
-from datetime import datetime
+from datetime import date, datetime
 
 from simulator import D, M, app, finish, ok  # siempre primero: cambia la base por una temporal
 from fastapi.testclient import TestClient
@@ -38,7 +38,7 @@ def words(content):
 
 
 missing = [dict(employee_code=str(n), employee_name=f"Empleado {n}", department="Urgencias", details="Sin marcación") for n in range(70)]
-for name, content in (("ausencias", pdf.generate_absences_pdf(missing, "01/01/2027")), ("marcaciones", pdf.generate_pdf_report(db))):
+for name, content in (("ausencias", pdf.generate_absences_pdf(missing, "01/01/2027")), ("asistencia", pdf.generate_attendance_pdf([], "daily", period=(date(2027, 1, 1), date(2027, 1, 1))))):
     text = words(content)
     ok(f"reporte de {name}: pie con ValeryTurnos, la clínica y la página", "Generado con ValeryTurnos el" in text and company in text and "Página 1 de" in text and "Sistema:" not in text, text[-300:])
 ok("la numeración cuenta todas las hojas", "Página 2 de 2" in words(pdf.generate_absences_pdf(missing, "01/01/2027")) or "Página 3 de 3" in words(pdf.generate_absences_pdf(missing, "01/01/2027")))

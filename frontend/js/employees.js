@@ -69,6 +69,7 @@ const EmployeesPage = {
     this.updateView();
     this.updateColumnStyles();
 
+    const list = this.loadTable(); // a la vez que los filtros
     const [depts, positions, schedules] = await Promise.all([
       API.get('/api/employees/departments', true), API.get('/api/employees/positions', true), API.get('/api/schedules', true),
     ]);
@@ -100,7 +101,8 @@ const EmployeesPage = {
       for (const id of this.filterIds) { this[id] = ''; document.getElementById(id).value = ''; }
       this.page = 1; this.loadTable();
     });
-    await this.loadTable();
+    UI.syncFilters();
+    await list;
   },
 
   filterIds: ['filterDept', 'filterStatus', 'filterPosition', 'filterSchedule', 'filterScheduleType', 'filterPhoto'],

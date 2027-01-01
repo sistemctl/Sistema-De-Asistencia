@@ -81,6 +81,7 @@ Object.assign(AccessScreen, {
   tabs: { render: AccessScreen.render, openTab: AccessScreen.openTab },
 
   async render(tab) {
+    if (UI.terminals?.some(d => d.purpose === 'access')) return this.tabs.render.call(this, tab);
     const content = document.getElementById('pageContent');
     content.innerHTML = '<div class="skeleton sk-kpi"></div>';
     const waiting = content.firstElementChild, status = await API.get('/api/device/status').catch(() => null);
