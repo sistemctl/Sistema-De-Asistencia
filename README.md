@@ -149,8 +149,6 @@ sudo systemctl start asistencia
 ## 🧰 4️⃣  Scripts y utilidades de soporte
 
 - `import_historic.py`: Extrae datos históricos de eventos directamente desde el biométrico Hikvision.
-- `clear_db.py`: Limpia de forma segura todas las tablas de asistencia y empleados en la base de datos.
-- `seed_test_data.py`: Genera departamentos, cargos, horarios y registros de asistencia simulados con fines de desarrollo y demostración.
 - `migration_positions.py`: Crea la tabla `positions` y migra automáticamente los cargos antiguos de texto plano (`position`) a la tabla estructurada.
 - `migration_schedules.py`: Crea e inicializa la tabla de horarios `schedules` enlazándola con los empleados.
 - `migration_split_shifts.py`: Agrega las columnas de soporte para jornada partida y almuerzo a la tabla `schedules`.

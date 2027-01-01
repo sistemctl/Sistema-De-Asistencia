@@ -56,8 +56,7 @@ python migrations/migration_holidays.py
 python migrations/migration_leaves.py
 
 # Ejecuta las migraciones de auditoría y configuración SMTP:
-python scripts/migration_audit.py
-python scripts/migration_smtp.py
+# migration_audit.py y migration_smtp.py se retiraron en 2027; siguen en el historial de git
 ```
 
 ---

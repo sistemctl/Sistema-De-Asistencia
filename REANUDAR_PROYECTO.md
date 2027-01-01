@@ -118,13 +118,9 @@ El proyecto incluye un gestor administrativo centralizado (`manage.py`). Ejecút
   ```bash
   python manage.py create-db
   ```
-* **Recrear base de datos y tablas**:
+* **Ver el sistema con personas ficticias, sin tocar los datos reales**:
   ```bash
-  python manage.py reset-db
-  ```
-* **Sembrar datos de prueba**:
-  ```bash
-  python manage.py seed-db
+  python tests/demo_server.py
   ```
 * **Ejecutar todas las migraciones del sistema en orden**:
   ```bash

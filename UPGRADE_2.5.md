@@ -60,8 +60,7 @@ python migrations/migration_positions.py
 python migrations/migration_schedules.py
 python migrations/migration_split_shifts.py
 python migrations/migration_attendance_rules.py
-python scripts/migration_audit.py
-python scripts/migration_smtp.py
+# migration_audit.py y migration_smtp.py se retiraron en 2027; siguen en el historial de git
 ```
 
 ---

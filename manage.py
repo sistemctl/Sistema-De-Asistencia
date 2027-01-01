@@ -3,7 +3,7 @@
 """
 manage.py — Gestor de tareas administrativas del Sistema de Asistencia.
 Proporciona una interfaz única de línea de comandos para correr el servidor,
-realizar migraciones, restaurar la base de datos, sembrar datos de prueba y realizar diagnósticos.
+realizar migraciones y diagnósticos. Ningún comando borra datos.
 """
 import sys
 import os
@@ -45,14 +45,6 @@ def runserver(host="0.0.0.0", port=8000, reload=True):
 def create_db():
     print("🏗️ Creando base de datos...")
     run_script("scripts/create_db.py")
-
-def reset_db():
-    print("🗑️ Resetando base de datos y recreando tablas...")
-    run_script("scripts/reset_db.py")
-
-def seed_db():
-    print("🧪 Insertando datos de prueba...")
-    run_script("scripts/seed_test_data.py")
 
 def check_sync():
     print("📟 Comprobando sincronización biométrica...")
@@ -100,8 +92,6 @@ def main():
 Comandos disponibles:
   runserver         Inicia el servidor web FastAPI (desarrollo)
   create-db         Crea la base de datos de Postgres si no existe
-  reset-db          Resetea y vuelve a estructurar la base de datos
-  seed-db           Siembra la base de datos con datos de prueba
   migrate           Ejecuta todas las migraciones del sistema en orden
   check-sync        Verifica el estado de sincronización y logs del biométrico
   import-historic   Importa registros históricos guardados
@@ -109,7 +99,7 @@ Comandos disponibles:
         """
     )
     parser.add_argument("command", choices=[
-        "runserver", "create-db", "reset-db", "seed-db", "migrate", "check-sync", "import-historic", "test"
+        "runserver", "create-db", "migrate", "check-sync", "import-historic", "test"
     ], help="Comando a ejecutar")
     parser.add_argument("--host", default="0.0.0.0", help="Host para el servidor uvicorn (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=8000, help="Puerto para el servidor uvicorn (default: 8000)")
@@ -122,10 +112,6 @@ Comandos disponibles:
         runserver(host=args.host, port=args.port, reload=not args.no_reload)
     elif args.command == "create-db":
         create_db()
-    elif args.command == "reset-db":
-        reset_db()
-    elif args.command == "seed-db":
-        seed_db()
     elif args.command == "migrate":
         run_migrations()
     elif args.command == "check-sync":
