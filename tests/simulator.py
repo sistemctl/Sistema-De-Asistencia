@@ -61,6 +61,8 @@ class Fake:
         self.users, self.fps, self.faces, self.events, self.calls = {}, {}, set(), [], []
         self.online, self.auth, self.clock_error, self.zone, self.clock_locked = True, True, 0, -5, False
         self.reject_photo = self.ignore_block = False
+        # Canal de avisos: los pendientes se entregan al conectarse, como el equipo real
+        self.stream, self.pending, self.streams, self.stream_logins, self.heartbeat = True, [], 0, 0, 0.3
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -72,6 +74,8 @@ class Fake:
                     self.close_connection = True
                     return self.connection.close()
                 fake.calls.append((self.command, self.path.split("/ISAPI")[1].split("?")[0]))
+                if "subscribeEvent" in self.path:
+                    return self.notify()
                 status, body = (200, fake.reply(self.command, self.path, raw)) if fake.auth else (401, "{}")
                 if body is None:
                     status, body = 400, json.dumps(dict(subStatusCode="faceQualityBad", statusString="x"))
@@ -80,6 +84,39 @@ class Fake:
                 self.send_header("Content-Length", str(len(body.encode())))
                 self.end_headers()
                 self.wfile.write(body.encode())
+
+            def notify(self):
+                fake.stream_logins += 1
+                self.close_connection = True
+                if not fake.auth or not fake.stream:
+                    self.send_response(401 if not fake.auth else 404)
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+                self.send_response(200)
+                self.send_header("Content-Type", "multipart/mixed; boundary=MIME_boundary")
+                self.end_headers()
+                fake.streams += 1
+                try:
+                    self.part("<SubscribeEventResponse><id>1</id></SubscribeEventResponse>", "application/xml")
+                    quiet = time.monotonic()
+                    while fake.online and fake.stream:
+                        if fake.pending:
+                            self.part(json.dumps(fake.pending.pop(0), indent=1))
+                            quiet = time.monotonic()
+                        elif time.monotonic() - quiet > fake.heartbeat:
+                            self.part(json.dumps(dict(eventType="heartBeat", dateTime=fake.now().isoformat(timespec="seconds"))))
+                            quiet = time.monotonic()
+                        else:
+                            time.sleep(0.01)
+                except OSError:
+                    pass
+                finally:
+                    fake.streams -= 1
+
+            def part(self, body, kind="application/json"):
+                data = body.encode()
+                self.wfile.write(f'--MIME_boundary\r\nContent-Type: {kind}; charset="UTF-8"\r\nContent-Length: {len(data)}\r\n\r\n'.encode() + data + b"\r\n")
+                self.wfile.flush()
 
             do_GET = do_POST = do_PUT = handle_any
 
@@ -97,6 +134,17 @@ class Fake:
         self.events.append(dict(serialNo=serial, time=when.replace(tzinfo=TZ).isoformat(), employeeNoString=code, currentVerifyMode="face"))
         self.events.sort(key=lambda e: e["time"])
 
+    def notice(self, when, code=""):
+        """Aviso del canal. Sin persona es un aviso del equipo: puerta abierta, conexión…"""
+        self.pending.append(dict(ipAddress="127.0.0.1", dateTime=when.replace(tzinfo=TZ).isoformat(), eventType="AccessControllerEvent",
+                                 AccessControllerEvent=dict(majorEventType=5, subEventType=75 if code else 21, **(dict(employeeNoString=code) if code else {}))))
+
+    def identify(self, serial, code):
+        """Alguien se identifica ahora: queda guardado y el equipo avisa."""
+        when = datetime.now(TZ).replace(tzinfo=None, microsecond=0)
+        self.mark(serial, when, code)
+        self.notice(when, code)
+
     def enters(self, code):
         """Si el equipo dejaría pasar a esa persona ahora mismo."""
         valid = self.users.get(str(code), dict(valid=dict(enable=True, endTime="0"))).get("valid") or dict(enable=False)
@@ -113,6 +161,9 @@ class Fake:
                 self.clock_error, self.zone = 0, -5
                 return "<ok/>"
             return f"<Time><timeMode>NTP</timeMode><localTime>{self.now().isoformat(timespec='seconds')}</localTime></Time>"
+        if "UserInfo/Count" in path:
+            return dict(UserInfoCount=dict(userNumber=len(self.users), bindFaceUserNumber=len(self.faces), bindFingerprintUserNumber=sum(map(bool, self.fps.values())),
+                                           bindCardUserNumber=sum(1 for u in self.users.values() if u.get("card"))))
         if "UserInfo/capabilities" in path:
             return dict(UserInfo=dict(maxRecordNum=1000))
         data = json.loads(raw) if raw[:1] == b"{" else {}

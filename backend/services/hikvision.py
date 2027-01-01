@@ -186,6 +186,14 @@ class HikvisionClient:
             raise RuntimeError("el equipo no guardó el bloqueo")
         return True
 
+    def user_counts(self) -> dict:
+        """Cuántas personas hay y cuántas tienen rostro, huella y tarjeta. Cada modelo informa solo lo que maneja."""
+        r = self.session.get(f"{self.base_url}/AccessControl/UserInfo/Count?format=json", timeout=self.timeout)
+        r.raise_for_status()
+        found = r.json().get("UserInfoCount", {})
+        return dict(users=found.get("userNumber"), faces=found.get("bindFaceUserNumber"),
+                    fingerprints=found.get("bindFingerprintUserNumber"), cards=found.get("bindCardUserNumber"))
+
     def user_capacity(self) -> Optional[int]:
         try:
             r = self.session.get(f"{self.base_url}/AccessControl/UserInfo/capabilities?format=json", timeout=self.timeout)

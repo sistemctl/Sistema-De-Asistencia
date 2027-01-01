@@ -4,6 +4,8 @@ Usa APScheduler para ejecutar la sincronización cada N minutos en segundo plano
 """
 import json
 import logging
+import threading
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -12,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import SessionLocal
 from backend.models import AttendanceRecord, DeviceConfig, Employee, SyncLog
-from backend.services import devices
+from backend.services import devices, live
 from backend.services.assets import photo_ref
 from backend.services.hikvision import HikvisionClient
 from backend.services.email import notify_attendance_alert, notify_employee_lateness, notify_daily_report
@@ -23,8 +25,9 @@ from backend.utils import auth_method_of, get_local_now, to_local_datetime
 logger = logging.getLogger(__name__)
 
 _scheduler = BackgroundScheduler(timezone=TIMEZONE)
-import threading
 _sync_lock = threading.Lock()
+# Hasta cuándo vale la última descarga completa de cada equipo. Sin ella no hay descargas rápidas: no revisan hora ni conexión
+_healthy_until: dict[int, float] = {}
 
 
 def start_scheduler():
@@ -118,6 +121,9 @@ def start_scheduler():
         replace_existing=True,
     )
     
+    _scheduler.add_job(live.refresh, trigger="interval", seconds=15, id="live_marks", replace_existing=True, max_instances=1,
+                       next_run_time=get_local_now() + timedelta(seconds=5))
+
     _scheduler.start()
     logger.info(f"✅ Scheduler iniciado — sincronización cada {interval} minutos, ausencias a las {absences_hour:02d}:{absences_minute:02d}, reporte a las {report_hour:02d}:{report_minute:02d}, limpieza a las {cleanup_hour:02d}:{cleanup_minute:02d}")
     
@@ -278,6 +284,7 @@ def run_daily_cleanup():
 
 def stop_scheduler():
     """Detiene el scheduler al apagar la app."""
+    live.stop()
     if _scheduler.running:
         _scheduler.shutdown(wait=False)
 
@@ -345,7 +352,7 @@ def _active_device_ids(device_id: int = None) -> list[int]:
 
 def sync_job(device_id: int = None):
     """Tarea principal: descarga las marcas de cada equipo activo. Si uno falla, los demás siguen."""
-    if not _sync_lock.acquire(blocking=False):
+    if not _sync_lock.acquire(timeout=10):  # una descarga rápida dura menos de un segundo
         logger.info("Sincronización ya en curso. Omitiendo ejecución periódica.")
         return
     try:
@@ -353,6 +360,68 @@ def sync_job(device_id: int = None):
             _sync_device(current_id)
     finally:
         _sync_lock.release()
+
+
+def can_hurry(device_id: int) -> bool:
+    return _healthy_until.get(device_id, 0) > time.monotonic()
+
+
+def quick_sync(device_id: int) -> int | None:
+    """Solo descarga las marcas nuevas de un equipo que la última descarga completa encontró bien. Devuelve cuántas
+    guardó, o None si hay otra descarga en curso."""
+    if not can_hurry(device_id):
+        return 0
+    if not _sync_lock.acquire(blocking=False):
+        return None
+    db = SessionLocal()
+    try:
+        cfg = devices.get_device(db, device_id)
+        if not cfg or cfg.is_active is False:
+            return 0
+        started = get_local_now().replace(tzinfo=None)
+        with devices.connect(cfg) as client:
+            fetched, new = _download(db, client, cfg)
+        if new:
+            db.add(SyncLog(started_at=started, finished_at=get_local_now().replace(tzinfo=None), status="success",
+                           device_id=device_id, events_fetched=fetched, events_new=new, is_mock=False))
+        db.commit()
+        if not devices.is_access(cfg):
+            _notify_new_marks(new)
+        return new
+    except Exception as e:
+        # La descarga completa dirá qué pasa y lo dejará en el historial
+        _healthy_until.pop(device_id, None)
+        db.rollback()
+        logger.info(f"Descarga rápida del biométrico {device_id} no disponible: {e}")
+        return 0
+    finally:
+        db.close()
+        _sync_lock.release()
+
+
+def _download(db: Session, client: HikvisionClient, cfg: DeviceConfig) -> tuple[int, int]:
+    """Descarga las marcas desde la última vez. Devuelve cuántas leyó y cuántas eran nuevas."""
+    now = get_local_now().replace(tzinfo=None)
+    since = cfg.last_successful_sync or cfg.sync_from or now - timedelta(days=90)
+    # Se repiten los últimos minutos por si el reloj del equipo va atrasado; las marcas ya guardadas no se duplican
+    cursor = since - timedelta(minutes=5)
+    if cfg.sync_from:
+        cursor = max(cursor, cfg.sync_from)
+
+    fetched = new_count = 0
+    complete = False
+    for _ in range(20):  # Hasta 20 tandas por ejecución; si queda más, sigue en la próxima
+        events = client.get_events(cursor, now + timedelta(hours=1), SYNC_MAX_EVENTS)
+        fetched += len(events)
+        new_count += _process_events(db, events, cfg)
+        complete = client.events_complete
+        last = _event_local_time(events[-1]) if events else None
+        if complete or not last:
+            break
+        cursor = max(last, cursor + timedelta(seconds=1))
+    cfg.last_successful_sync = now if complete else max(since, cursor)
+    cfg.total_events_synced = (cfg.total_events_synced or 0) + new_count
+    return fetched, new_count
 
 
 def _event_local_time(event: dict) -> datetime | None:
@@ -399,6 +468,7 @@ def _sync_device(device_id: int):
 
         if not cfg.is_online:
             # La última descarga no avanza: cuando el equipo vuelva se piden las marcas de estas horas
+            _healthy_until.pop(device_id, None)
             _finish_log(db, log, "offline", error="El equipo no responde")
             logger.info(f"📴 {name} sin conexión — sincronización omitida")
             if was_online:
@@ -415,33 +485,15 @@ def _sync_device(device_id: int):
         if not devices.is_access(cfg):
             _sync_pending_employees_to_device(db, client, cfg)
 
-        now = get_local_now().replace(tzinfo=None)
-        since = cfg.last_successful_sync or cfg.sync_from or now - timedelta(days=90)
-        # Se repiten los últimos minutos por si el reloj del equipo va atrasado; las marcas ya guardadas no se duplican
-        cursor = since - timedelta(minutes=5)
-        if cfg.sync_from:
-            cursor = max(cursor, cfg.sync_from)
-
-        fetched = new_count = 0
-        complete = False
-        for _ in range(20):  # Hasta 20 tandas por ejecución; si queda más, sigue en la próxima
-            events = client.get_events(cursor, now + timedelta(hours=1), SYNC_MAX_EVENTS)
-            fetched += len(events)
-            new_count += _process_events(db, events, cfg)
-            complete = client.events_complete
-            last = _event_local_time(events[-1]) if events else None
-            if complete or not last:
-                break
-            cursor = max(last, cursor + timedelta(seconds=1))
+        fetched, new_count = _download(db, client, cfg)
         logger.info(f"📡 {name} en línea — {fetched} eventos obtenidos")
-
-        cfg.last_successful_sync = now if complete else max(since, cursor)
-        cfg.total_events_synced = (cfg.total_events_synced or 0) + new_count
         _finish_log(db, log, "success", fetched=fetched, new=new_count)
         logger.info(f"✅ Sync completado — {new_count} registros nuevos")
         if not devices.is_access(cfg):
             _notify_new_marks(new_count)
+        _healthy_until[device_id] = time.monotonic() + max((devices.get_device(db).sync_interval_minutes or 1) * 60, 60) + 120
     except Exception as e:
+        _healthy_until.pop(device_id, None)
         db.rollback()
         _finish_log(db, log, "error", error=str(e))
         logger.error(f"❌ Error en sync: {e}")
@@ -453,7 +505,7 @@ def _sync_device(device_id: int):
 
 def sync_historic_job(start_date_str: str = None, end_date_str: str = None, device_id: int = None):
     """Descarga las marcas de un rango de fechas, de un equipo o de todos los activos."""
-    if not _sync_lock.acquire(blocking=False):
+    if not _sync_lock.acquire(timeout=10):
         logger.warning("Sincronización ya en curso. Omitiendo ejecución de sync histórico.")
         return
     try:

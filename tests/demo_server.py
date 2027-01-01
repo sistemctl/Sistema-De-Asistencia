@@ -3,7 +3,7 @@
 No toca la base, las fotos ni los equipos reales. Al cerrarla se borra todo.
 Uso: venv/bin/python tests/demo_server.py [--host 127.0.0.1] [--port 8003]
 Usuarios: admin, gestor y auditor. Contraseña de los tres: demo
-Equipos: GET /demo ; apagar o encender uno: POST /demo/{id}/off o /demo/{id}/on
+Equipos: GET /demo ; apagar o encender uno: POST /demo/{id}/off o /demo/{id}/on ; que alguien marque: POST /demo/{id}/mark
 """
 import argparse
 import random
@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 import backend.config as config
 import backend.routers.employees as routes
 from backend.auth import get_password_hash
+from backend.services import live
 from backend.services.assets import Uploads
 
 args = argparse.ArgumentParser()
@@ -122,7 +123,11 @@ def demo_state():
 
 @app.post("/demo/{device_id}/{state}")
 def demo_power(device_id: int, state: str):
-    fakes[device_id].online = state == "on"
+    fake = fakes[device_id]
+    if state == "mark":  # alguien se identifica ahora
+        fake.identify(int(time.time() * 1000), random.choice(list(fake.users)))
+    else:
+        fake.online = state == "on"
     return dict(online=fakes[device_id].online)
 
 
@@ -136,10 +141,17 @@ async def only_demo(request, call_next):
     return await call_next(request)
 
 
+# Dos períodos sin descarga en el equipo principal: el sistema apagado y el equipo sin responder
+for hours, status in ((200, "success"), (75, "success"), (30, "success"), (29.9, "offline"), (28, "offline"), (27.5, "success")):
+    db.add(M.SyncLog(device_id=readers[0].id, started_at=TODAY - timedelta(hours=hours), status=status))
+db.commit()
+
+
 def sync_forever():
     while True:
-        time.sleep(5)
         S.sync_job()
+        live.refresh()
+        time.sleep(15)
 
 
 # La portada recoge cualquier dirección: las de la demostración van antes

@@ -4,11 +4,13 @@ Las rutas aceptan `device_id`; sin él se usa el equipo principal.
 """
 import ipaddress
 import threading
-from datetime import datetime
+import time
+from datetime import datetime, timedelta
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import DateTime, case, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,7 +18,7 @@ from backend.auth import get_current_user, check_permission, check_permission_or
 from backend.database import get_db
 from backend.models import AccessRecord, AttendanceRecord, DeviceAccessDepartment, DeviceAccessPerson, DeviceConfig, Employee, SyncLog
 from backend.schemas import DeviceConfigOut, DeviceConfigUpdate, DeviceStatusOut, SyncLogOut
-from backend.services import devices, scheduler as sched
+from backend.services import devices, live, scheduler as sched
 from backend.services.audit import log_action
 from backend.utils import get_local_now
 
@@ -55,6 +57,61 @@ def get_device_status(device_id: Optional[int] = None, db: Session = Depends(get
         devices=[dict(id=d.id, name=devices.device_name(d), is_active=d.is_active is not False, is_online=bool(d.is_online), purpose=d.purpose)
                  for d in devices.all_devices(db)],
     )
+
+
+GAP = timedelta(minutes=10)
+_details: dict[int, tuple] = {}  # lo que cuesta consultar se guarda un minuto: la pantalla se actualiza sola
+
+
+def _own_logs(db: Session, device_id: int):
+    """Los registros anteriores a tener varios equipos no dicen cuál: son del principal."""
+    own = SyncLog.device_id == device_id
+    return own | SyncLog.device_id.is_(None) if device_id == _get(db, None).id else own
+
+
+def _gaps(db: Session, cfg: DeviceConfig) -> list[dict]:
+    """Períodos de los últimos 30 días en que no se pudo descargar: entre una descarga buena y la siguiente."""
+    now = _now()
+    logs = db.query(SyncLog).filter(_own_logs(db, cfg.id), SyncLog.started_at > now - timedelta(days=30))
+    good = logs.filter(SyncLog.status == "success").with_entities(
+        SyncLog.started_at.label("end"), func.lag(SyncLog.started_at, type_=DateTime).over(order_by=SyncLog.started_at).label("start")).subquery()
+    limit = max(GAP, 3 * timedelta(minutes=_get(db, None).sync_interval_minutes or 1))
+    # La resta de fechas no se escribe igual en todas las bases: se compara aquí, solo el día y la hora
+    found = [(start, end) for start, end in db.query(good.c.start, good.c.end) if start and end - start > limit]
+    last = logs.filter(SyncLog.status == "success").with_entities(func.max(SyncLog.started_at)).scalar()
+    if last and cfg.is_active is not False and now - last > limit:
+        found.append((last, None))
+    result = []
+    for start, end in sorted(found, key=lambda g: g[0], reverse=True)[:10]:
+        tried = logs.filter(SyncLog.started_at > start, SyncLog.started_at < (end or now), SyncLog.status.in_(("offline", "error")))
+        offline, error = tried.with_entities(func.sum(case((SyncLog.status == "offline", 1), else_=0)), func.sum(case((SyncLog.status == "error", 1), else_=0))).one()
+        result.append(dict(start=start, end=end, reason="offline" if (offline or 0) > (error or 0) else "error" if error else "stopped"))
+    return result
+
+
+@router.get("/detail")
+def get_detail(device_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(manage)):
+    """Cómo llegan las marcas de un equipo, qué tiene guardado y cuándo no se pudo descargar. Solo lee."""
+    cfg = _get(db, device_id)
+    record = AccessRecord if devices.is_access(cfg) else AttendanceRecord
+    last = db.query(func.max(record.event_time)).filter(record.device_id == cfg.id).scalar()
+    detail = dict(id=cfg.id, mode=live.mode(cfg.id), poll_seconds=live.POLL, interval=_get(db, None).sync_interval_minutes or 1,
+                  automatic=_get(db, None).automatic_sync_enabled is not False, last_mark=last)
+    key = (cfg.ip_address, cfg.port, bool(cfg.is_online), cfg.is_active)
+    known = _details.get(cfg.id)
+    if not known or known[0] != key or time.monotonic() - known[1] > 60:
+        gaps, contents, online = _gaps(db, cfg), None, cfg.is_online
+        db.rollback()  # no retener la base mientras responde el equipo
+        try:
+            if not online:
+                raise ConnectionError("sin conexión")
+            with devices.connect(cfg) as client:
+                info = client.get_device_info().get("DeviceInfo", {})
+                contents = dict(client.user_counts(), capacity=client.user_capacity(), model=info.get("model"), firmware=info.get("firmwareVersion"))
+        except Exception:
+            contents = None
+        known = _details[detail["id"]] = (key, time.monotonic(), dict(gaps=gaps, contents=contents))
+    return dict(detail, **known[2])
 
 
 @router.get("/config", response_model=DeviceConfigOut)
@@ -399,9 +456,7 @@ def historic_sync(req: SyncHistoricRequest, device_id: Optional[int] = None, db:
 def get_sync_logs(limit: int = 20, device_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(sync_allowed)):
     q = db.query(SyncLog)
     if device_id is not None:
-        # Los registros anteriores a tener varios equipos no dicen cuál: son del principal
-        own = SyncLog.device_id == device_id
-        q = q.filter(own | SyncLog.device_id.is_(None) if device_id == _get(db, None).id else own)
+        q = q.filter(_own_logs(db, device_id))
     return q.order_by(SyncLog.started_at.desc()).limit(limit).all()
 
 

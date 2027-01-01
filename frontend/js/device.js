@@ -108,6 +108,7 @@ const DevicePage = {
       </div>
       <div id="deviceKpisRow"><div class="skeleton sk-kpi"></div></div>
       <div id="deviceOfflineAlertContainer"></div>
+      <div id="deviceDetail"></div>
       ${admin ? `
         <form id="deviceForm" class="device-form">
           <div class="grid-2">
@@ -125,7 +126,7 @@ const DevicePage = {
               <h3>Descarga automática</h3>
               ${several ? '<p>Vale para todos los equipos activos.</p>' : ''}
               ${UI.settingRow('Descargar las marcas automáticamente', 'Si la apagas, las marcas llegan únicamente al sincronizar a mano.', '', 'cfgAutoSync')}
-              <div id="syncOptionsContainer">${UI.settingRow('Cada cuánto', '1 minuto es lo más cercano a tiempo real.', UI.unitInput('cfgInterval', 'Minutos entre descargas', 'min', 'min="1" max="60" required'))}</div>
+              <div id="syncOptionsContainer">${UI.settingRow('Cada cuánto', 'Revisión completa del equipo y respaldo: las marcas llegan al instante aunque aquí diga más.', UI.unitInput('cfgInterval', 'Minutos entre descargas', 'min', 'min="1" max="60" required'))}</div>
             </section>
           </div>
           <div class="form-end"><button type="submit" class="btn btn-primary" id="btnSaveDevice" disabled>Guardar conexión</button></div>
@@ -139,22 +140,67 @@ const DevicePage = {
     document.getElementById('deviceForm')?.addEventListener('submit', e => { e.preventDefault(); this.saveConfig(); });
     document.getElementById('cfgAutoSync')?.addEventListener('change', () => this.toggleSyncOptions());
     await Promise.all([this.loadStatus(), this.loadConfig(), admin && this.pollSend()]);
+    if (this.currentTab === 'device_status' && !this.pollInterval) this.pollInterval = setInterval(() => document.getElementById('deviceKpisRow') ? document.hidden || this.loadStatus() : this.stopPolling(), 15000);
+  },
+
+  // Cómo llegan las marcas, qué hay en el equipo y cuándo no se pudo descargar
+  arrival(s, d) {
+    if (s.is_active === false) return ['En pausa', 'No se descarga nada'];
+    if (!d.automatic) return ['A mano', 'La descarga automática está apagada'];
+    if (!s.is_online) return ['En espera', 'Se descargan cuando el equipo vuelva'];
+    if (d.mode === 'live') return ['Al instante', 'El equipo avisa cada marca'];
+    if (d.mode === 'poll') return [`Cada ${d.poll_seconds} segundos`, 'Conectando los avisos del equipo'];
+    return [d.interval === 1 ? 'Cada minuto' : `Cada ${d.interval} minutos`, 'Descarga periódica'];
+  },
+
+  detailHtml(s, d) {
+    const n = v => v == null ? '—' : Number(v).toLocaleString('es-CO'), c = d.contents;
+    const when = v => new Date(v).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+    const length = g => {
+      const m = Math.round(((g.end ? new Date(g.end) : new Date()) - new Date(g.start)) / 60000), h = Math.floor(m / 60), days = Math.floor(h / 24);
+      return days ? `${days} d ${h % 24} h` : h ? `${h} h ${m % 60} min` : `${m} min`;
+    };
+    const why = { offline: 'El equipo no respondía', error: 'La descarga falló', stopped: 'El sistema estaba apagado o la descarga en pausa' };
+    const fact = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+    return `
+      <section class="card device-detail">
+        <h3>Guardado en el equipo</h3>
+        ${c ? `<dl class="device-facts">
+          ${fact('Personas', `${n(c.users)}${c.capacity ? ` <small>de ${n(c.capacity)}</small>` : ''}`)}
+          ${fact('Con rostro', n(c.faces))}${fact('Con huella', n(c.fingerprints))}${fact('Con tarjeta', n(c.cards))}
+          ${fact('Modelo', `<span>${UI.esc(c.model || '—')}</span>${c.firmware ? ` <small>${UI.esc(c.firmware)}</small>` : ''}`)}</dl>`
+        : '<p class="cell-muted">No se pudo leer: el equipo no responde.</p>'}
+        <h3>Períodos sin descarga <small>últimos 30 días</small></h3>
+        ${d.gaps.length ? `<ul class="device-gaps">${d.gaps.map(g => `<li><strong>${length(g)}</strong><span>${when(g.start)} – ${g.end ? when(g.end) : 'ahora'}</span><span class="cell-muted">${why[g.reason]}</span></li>`).join('')}</ul>`
+        : '<p class="cell-muted">Ninguno de más de 10 minutos.</p>'}
+      </section>`;
+  },
+
+  // [hora, día] para una tarjeta
+  moment(value) {
+    if (!value) return ['Nunca', ''];
+    const at = new Date(value);
+    return [at.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false }),
+      UI.isoDate(at) === UI.isoDate() ? 'Hoy' : at.toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })];
   },
 
   async loadStatus() {
     try {
-      const s = await API.get(this.url('status'));
+      const id = this.deviceId;
+      const [s, d] = await Promise.all([API.get(this.url('status')), Auth.isAdmin() ? API.get(this.url('detail')).catch(() => null) : null]);
+      if (id !== this.deviceId) return; // se eligió otro equipo mientras respondía
       const row = document.getElementById('deviceKpisRow');
       if (!row || !s) return;
-      const last = s.last_successful_sync && new Date(s.last_successful_sync);
-      const lastDay = last && (UI.isoDate(last) === UI.isoDate() ? 'Hoy' : last.toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }));
       const stat = (label, value, sub) => `<div class="stat"><span class="stat-label">${label}</span><span class="stat-value">${value}</span><span class="stat-sub">${sub}</span></div>`;
       row.innerHTML = `
         <div class="stat-grid compact">
           ${stat('Estado', `<span class="${s.is_online ? 'state-on' : 'state-off'}">${s.is_online ? 'En línea' : 'Sin conexión'}</span>`, `Dirección ${UI.esc(s.ip_address)}`)}
-          ${stat('Última sincronización', last ? last.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false }) : 'Nunca', lastDay || '')}
+          ${d ? stat(this.isDoor(s) ? 'Cómo llegan los accesos' : 'Cómo llegan las marcas', ...this.arrival(s, d)) : ''}
+          ${d ? stat(this.isDoor(s) ? 'Último acceso' : 'Última marca', ...this.moment(d.last_mark)) : ''}
+          ${stat('Última descarga', ...this.moment(s.last_successful_sync))}
           ${stat(this.isDoor(s) ? 'Accesos descargados' : 'Marcas descargadas', Number(s.total_events_synced || 0).toLocaleString('es-CO'), 'Desde que se instaló')}
         </div>`;
+      if (d) document.getElementById('deviceDetail').innerHTML = this.detailHtml(s, d);
       document.getElementById('deviceOfflineAlertContainer').innerHTML = s.is_online || s.is_active === false ? '' : `
         <div class="notice"><strong>El biométrico no responde.</strong> Revisa que esté encendido y conectado a la red. Las marcas quedan guardadas en el equipo y se descargan solas cuando vuelva.</div>`;
     } catch (e) {
