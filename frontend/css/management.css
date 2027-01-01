@@ -287,6 +287,15 @@ button.cal-chip:hover { background: var(--surface-3); }
 .door-foot { margin-top: 12px; }
 .report-remove { margin-top: 10px; }
 .sheet-devices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.fix-groups { display: grid; gap: 16px; margin-top: 16px; }
+.fix-groups h3 small { margin-left: 4px; font-weight: 400; color: var(--text-3); }
+.fix-list { margin-top: 8px; }
+.fix-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--border); }
+.fix-row > div:first-child { flex: 1 1 260px; min-width: 0; }
+.fix-row strong, .fix-row .cell-muted { display: block; }
+.fix-row strong { font-size: .875rem; font-weight: 500; }
+.fix-row .cell-muted { font-size: .8125rem; }
+.fix-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .device-detail { margin-top: 16px; }
 .device-detail h3 { margin-bottom: 10px; font-size: .9375rem; font-weight: 600; }
 .device-detail h3 small, .device-facts small { font-size: .75rem; font-weight: 400; color: var(--text-3); }

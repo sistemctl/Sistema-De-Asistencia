@@ -164,6 +164,7 @@ class DeviceConfig(Base):
     password = Column(String(255), default="admin123")
     sync_interval_minutes = Column(Integer, default=5)
     automatic_sync_enabled = Column(Boolean, default=True)
+    copy_fingerprints = Column(Boolean, default=False, server_default=false(), nullable=False)  # La revisión diaria le copia las huellas de los demás
     is_online = Column(Boolean, default=False)
     last_check = Column(DateTime, nullable=True)
     last_successful_sync = Column(DateTime, nullable=True)
@@ -185,6 +186,12 @@ class EmployeeDeviceSync(Base):
     updated_at = Column(DateTime, default=datetime.now)
     # Está inactivo: el equipo conserva su rostro y sus huellas, pero no lo deja pasar
     blocked = Column(Boolean, default=False, server_default=false(), nullable=False)
+    # Lo que de verdad hay en el equipo, según la última revisión. Vacío: no se ha revisado
+    in_device = Column(Boolean, nullable=True)
+    has_face = Column(Boolean, nullable=True)
+    fingers = Column(Integer, nullable=True)
+    has_card = Column(Boolean, nullable=True)
+    checked_at = Column(DateTime, nullable=True)
 
     __table_args__ = (UniqueConstraint("employee_id", "device_id", name="uq_employee_device"),)
 
@@ -197,6 +204,19 @@ class DevicePendingDeletion(Base):
     device_id = Column(Integer, ForeignKey("device_config.id", ondelete="CASCADE"), nullable=False, index=True)
     device_user_id = Column(String(50), nullable=False)
     created_at = Column(DateTime, default=datetime.now)
+
+
+class DeviceFingerDeletion(Base):
+    """Huellas por borrar de un biométrico que no respondió cuando se eliminaron. Mientras tanto no se copian desde él."""
+    __tablename__ = "device_finger_deletions"
+
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("device_config.id", ondelete="CASCADE"), nullable=False, index=True)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
+    finger_id = Column(Integer, nullable=False)
+    created_at = Column(DateTime, default=datetime.now)
+
+    __table_args__ = (UniqueConstraint("device_id", "employee_id", "finger_id", name="uq_device_finger_deletion"),)
 
 
 class DeviceAccessDepartment(Base):

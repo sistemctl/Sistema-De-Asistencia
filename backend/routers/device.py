@@ -178,6 +178,7 @@ class DeviceCreate(DeviceConnection):
 
 class SendRequest(BaseModel):
     employee_ids: Optional[List[int]] = None
+    fingerprints: bool = True
 
 
 def _check_address(db: Session, ip: str, port: int, own_id: int = None):
@@ -404,11 +405,18 @@ def save_access(device_id: int, data: AccessRules, db: Session = Depends(get_db)
     return dict(result, applying=active)
 
 
+@router.get("/devices/{device_id}/incomplete")
+def get_incomplete(device_id: int, db: Session = Depends(get_db), _=Depends(manage)):
+    """A quién le falta algo en el equipo, según la última revisión."""
+    cfg = _get(db, device_id)
+    return dict(devices.incomplete_people(db, cfg), copy_fingerprints=bool(cfg.copy_fingerprints))
+
+
 @router.post("/devices/{device_id}/send")
 def send_to_device(device_id: int, data: SendRequest, db: Session = Depends(get_db), user=Depends(manage)):
     """Envía en segundo plano solo lo que le falta al equipo: empleados, fotos y huellas."""
     cfg = _get(db, device_id)
-    if not devices.start_job(device_id, data.employee_ids, _log_send(cfg, user.id)):
+    if not devices.start_job(device_id, data.employee_ids, _log_send(cfg, user.id), fingerprints=data.fingerprints):
         raise HTTPException(status_code=409, detail="Ya hay un envío en curso en este equipo")
     return devices.job_status(device_id)
 

@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from backend.config import UPLOADS_DIR
 from backend.models import (
-    DeviceAccessDepartment, DeviceAccessPerson, DeviceConfig, DevicePendingDeletion, Employee, EmployeeDeviceSync,
+    DeviceAccessDepartment, DeviceAccessPerson, DeviceConfig, DeviceFingerDeletion, DevicePendingDeletion, Employee, EmployeeDeviceSync,
 )
 from backend.services.hikvision import HikvisionClient
 
@@ -165,7 +165,10 @@ def push_employee(db: Session, client, cfg: DeviceConfig, emp: Employee, photo=F
     # Si estaba pendiente de borrarse (se eliminó y se volvió a crear), ya no debe borrarse
     db.query(DevicePendingDeletion).filter_by(device_id=cfg.id, device_user_id=code).delete()
     mark(db, emp, cfg, True, photo_error)
-    _row(db, emp.id, cfg.id).blocked = False
+    row = _row(db, emp.id, cfg.id)
+    row.blocked, row.in_device = False, True
+    if path and not photo_error:
+        row.has_face = True
     db.commit()
     return photo_error
 
@@ -372,7 +375,30 @@ def remove_from_devices(db: Session, employees: list[Employee]):
                         db.flush()
 
 
+def forget_finger(db: Session, emp: Employee, finger_id: int, cfg: DeviceConfig):
+    """Deja una huella eliminada pendiente de borrar en un equipo que no respondió."""
+    wanted = dict(device_id=cfg.id, employee_id=emp.id, finger_id=finger_id)
+    if not db.query(DeviceFingerDeletion).filter_by(**wanted).first():
+        db.add(DeviceFingerDeletion(**wanted))
+        db.commit()
+
+
+def _deleted_fingers(db: Session, emp: Employee, device_id: int) -> set:
+    return {i for (i,) in db.query(DeviceFingerDeletion.finger_id).filter_by(device_id=device_id, employee_id=emp.id)}
+
+
 def process_pending_deletions(db: Session, client, cfg: DeviceConfig):
+    for row in db.query(DeviceFingerDeletion).filter_by(device_id=cfg.id).all():
+        emp = db.get(Employee, row.employee_id)
+        try:
+            if emp and client.find_user(device_code(emp)):
+                client.delete_fingerprint(device_code(emp), row.finger_id)
+                recheck(db, client, cfg, emp)
+            db.delete(row)
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.error(f"No se pudo borrar una huella pendiente en {device_name(cfg)}: {e}")
     for row in db.query(DevicePendingDeletion).filter_by(device_id=cfg.id).all():
         code = row.device_user_id
         exists = db.query(Employee).filter((Employee.device_user_id == code) | (Employee.employee_code == code)).first()
@@ -401,6 +427,7 @@ def person_devices(db: Session, emp: Employee = None) -> list[dict]:
             id=cfg.id, name=device_name(cfg), purpose="access" if is_access(cfg) else "attendance", is_active=cfg.is_active is not False, is_online=bool(cfg.is_online),
             department_ids=rules["department_ids"], rule=rule, allowed=bool(emp) and emp.id in allowed_ids(db, cfg, rules),
             present=bool(row), synced=bool(row and row.synced), blocked=bool(row and row.blocked), error=row.last_error if row else None,
+            last=dict(present=row.in_device, face=row.has_face, fingerprints=row.fingers, card=row.has_card, checked_at=row.checked_at) if row and row.checked_at else None,
             reason="Permiso individual" if rule == "allow" else "Por su departamento"))
     return found
 
@@ -603,6 +630,8 @@ def inspect_device(db: Session, cfg) -> dict:
     allowed = set() if is_access(cfg) and not getattr(cfg, "id", None) else allowed_ids(db, cfg)
     active = [e for e in employees.values() if e.id in allowed]
     blocked = {e.id for e in employees.values() if e.id not in allowed and client.is_expired(present.get(device_code(e), {}))}
+    if getattr(cfg, "id", None):
+        store_contents(db, cfg, users)
     return dict(
         purpose="access" if is_access(cfg) else "attendance",
         extra=sum(1 for i in matched if i not in allowed and i not in blocked), blocked=len(blocked),
@@ -615,6 +644,82 @@ def inspect_device(db: Session, cfg) -> dict:
         missing_faces=sum(1 for e in active if e.photo_path and device_code(e) in present and not present[device_code(e)].get("numOfFace")),
         employees=len(active),
     )
+
+
+# ── Lo que de verdad hay en cada equipo ───────────────────────────────────────
+
+def note_contents(row: EmployeeDeviceSync, user: dict | None):
+    user = user or {}
+    row.in_device, row.has_face, row.has_card = bool(user), bool(user.get("numOfFace")), bool(user.get("numOfCard"))
+    row.fingers, row.checked_at = int(user.get("numOfFP") or 0), datetime.now()
+
+
+def store_contents(db: Session, cfg: DeviceConfig, users: list[dict]):
+    """Guarda qué tiene el equipo de cada persona. No cambia nada en él."""
+    present = {str(u.get("employeeNo")): u for u in users}
+    for row, emp in db.query(EmployeeDeviceSync, Employee).join(Employee, Employee.id == EmployeeDeviceSync.employee_id).filter(EmployeeDeviceSync.device_id == cfg.id):
+        note_contents(row, present.get(device_code(emp)))
+    db.commit()
+
+
+def recheck(db: Session, client, cfg: DeviceConfig, emp: Employee):
+    """Vuelve a mirar a una persona en un equipo, después de cambiarle algo."""
+    row = _row(db, emp.id, cfg.id)
+    if row:
+        note_contents(row, client.find_user(device_code(emp)))
+        db.commit()
+
+
+def photo_rejected(row: EmployeeDeviceSync) -> bool:
+    """El equipo no acepta esa foto. Repetirla no sirve: hay que cambiarla, y al cambiarla se envía sola."""
+    return bool(row.synced and not row.has_face and row.last_error and "rechazó la foto" in row.last_error and "busy" not in row.last_error.lower())
+
+
+def incomplete_people(db: Session, cfg: DeviceConfig) -> dict:
+    """A quién le falta algo en un equipo, según la última revisión: qué le falta, si puede identificarse y cómo se resuelve."""
+    allowed = allowed_ids(db, cfg)
+    rows = {r.employee_id: r for r in db.query(EmployeeDeviceSync).filter_by(device_id=cfg.id)}
+    others = [d.id for d in active_devices(db) if d.id != cfg.id]
+    with_finger = {i for (i,) in db.query(EmployeeDeviceSync.employee_id).filter(EmployeeDeviceSync.device_id.in_(others), EmployeeDeviceSync.fingers > 0)}
+    people, no_finger = [], []
+    checked = max((r.checked_at for r in rows.values() if r.checked_at), default=None)
+    for emp in db.query(Employee).filter(Employee.id.in_(allowed)).order_by(Employee.first_name, Employee.last_name):
+        row = rows.get(emp.id)
+        if not checked or (row and row.in_device is None):
+            continue
+        identifies = bool(row and row.in_device and (row.has_face or row.fingers or row.has_card))
+        if emp.id in with_finger and not (row and row.fingers):
+            no_finger.append(emp.id)
+        if not row or not row.in_device:
+            reason = "missing"
+        elif row.has_face:
+            continue
+        elif not photo_file(emp):
+            if identifies:
+                continue
+            reason = "no_photo"
+        else:
+            reason = "rejected" if photo_rejected(row) else "not_sent"
+        people.append(dict(id=emp.id, name=emp.full_name, code=emp.employee_code, reason=reason, identifies=identifies,
+                           detail=row.last_error if reason == "rejected" else None, finger_elsewhere=emp.id in with_finger))
+    return dict(checked_at=checked, people=people, fingers_to_copy=no_finger)
+
+
+def review_and_repair(db: Session, cfg: DeviceConfig) -> str:
+    """Revisión diaria: guarda lo que hay en el equipo y envía a las personas y rostros que falten.
+    Las huellas solo si ese equipo tiene activada la copia. Una foto rechazada no se repite."""
+    with connect(cfg) as client:
+        if not client.check_online():
+            return "sin conexión"
+        store_contents(db, cfg, client.search_users())
+    found = incomplete_people(db, cfg)
+    wanted = {p["id"] for p in found["people"] if p["reason"] in ("missing", "not_sent")}
+    if cfg.copy_fingerprints:
+        wanted.update(found["fingers_to_copy"])
+    if not wanted:
+        return "nada por enviar"
+    started = start_job(cfg.id, sorted(wanted), fingerprints=bool(cfg.copy_fingerprints), retry_photos=False)
+    return f"{len(wanted)} personas por completar" if started else "ya había un envío en curso"
 
 
 def register_present(db: Session, cfg: DeviceConfig, employee_ids: list[int]):
@@ -640,13 +745,13 @@ def stop_job(device_id: int):
         _jobs[device_id]["stop"] = True
 
 
-def start_job(device_id: int, employee_ids: list[int] = None, on_finish=None) -> bool:
+def start_job(device_id: int, employee_ids: list[int] = None, on_finish=None, fingerprints=True, retry_photos=True) -> bool:
     with _jobs_lock:
         if _jobs.get(device_id, {}).get("status") == "running":
             return False
         _jobs[device_id] = dict(status="running", step="Leyendo el equipo…", total=0, done=0, users=0, photos=0,
                                 fingerprints=0, removed=0, blocked=0, failed=0, errors=[], stop=False, again=set())
-    threading.Thread(target=run_job, args=(device_id, employee_ids, on_finish), daemon=True).start()
+    threading.Thread(target=run_job, args=(device_id, employee_ids, on_finish, fingerprints, retry_photos), daemon=True).start()
     return True
 
 
@@ -664,8 +769,9 @@ def request_full_job(device_id: int):
             _jobs[device_id].update(stop=True, full=True)
 
 
-def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None):
-    """Envía al equipo solo lo que le falta: empleados, tarjetas, fotos y huellas."""
+def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None, fingerprints=True, retry_photos=True):
+    """Envía al equipo solo lo que le falta: empleados, tarjetas, fotos y, si se pide, huellas. Sin `retry_photos`
+    no repite las fotos que ese equipo ya rechazó."""
     from backend.database import SessionLocal
 
     job, db = _jobs[device_id], SessionLocal()
@@ -679,10 +785,10 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None):
 
             # Huellas: el sistema no las guarda, se copian de los otros equipos
             for other in active_devices(db):
-                if other.id == cfg.id:
+                if other.id == cfg.id or not fingerprints:
                     continue
                 source = HikvisionClient(other.ip_address, other.port, other.username, other.password)
-                sources.append((source, set()))
+                sources.append((source, set(), other.id))
                 try:
                     if source.check_online():
                         sources[-1][1].update(str(u.get("employeeNo")) for u in source.search_users() if u.get("numOfFP"))
@@ -723,7 +829,9 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None):
                     continue
                 data = not user or client.is_expired(user) or bool(emp.card_number and not user.get("numOfCard")) or bool(row and not row.synced)
                 face = bool(photo_file(emp)) and (not (user and user.get("numOfFace")) or bool(row and not row.synced))
-                finger = next((s for s, codes in sources if code in codes), None) if not (user and user.get("numOfFP")) else None
+                if face and not retry_photos and row and photo_rejected(row) and not (user and user.get("numOfFace")):
+                    face = False
+                finger = next(((s, source_id) for s, codes, source_id in sources if code in codes), None) if not (user and user.get("numOfFP")) else None
                 if data or face or finger:
                     plan.append((emp.id, data, face, finger))
                 elif not row:
@@ -750,6 +858,8 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None):
                         except Exception as e:
                             photo_error = str(e)
                         mark(db, emp, cfg, True, photo_error)
+                        if not photo_error:
+                            _row(db, emp.id, cfg.id).has_face = True
                         db.commit()
                     else:
                         photo_error = None
@@ -759,7 +869,8 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None):
                         else:
                             job["photos"] += 1
                     if finger:
-                        job["fingerprints"] += copy_fingerprints(finger, client, device_code(emp))
+                        # Las que están por borrarse en el equipo de origen no se copian: volverían a aparecer
+                        job["fingerprints"] += copy_fingerprints(finger[0], client, device_code(emp), _deleted_fingers(db, emp, finger[1]))
                     streak = 0
                 except Exception as e:
                     db.rollback()
@@ -775,13 +886,19 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None):
                 if streak >= 5:
                     raise DeviceError("El equipo rechazó cinco envíos seguidos. Revisa la conexión y vuelve a intentarlo.")
                 time.sleep(0.2)  # Espaciar las peticiones: el equipo se protege si llegan muy seguidas
+            job["step"] = "Comprobando…"
+            try:
+                store_contents(db, cfg, client.search_users() if plan else list(present.values()))
+            except Exception as e:
+                db.rollback()
+                logger.warning(f"No se pudo comprobar {device_name(cfg)} después del envío: {e}")
         job.update(status="stopped" if job["stop"] and job["done"] < job["total"] else "done", step="")
     except Exception as e:
         db.rollback()
         logger.error(f"Error al completar el equipo {device_id}: {e}")
         job.update(status="error", step="", message=str(e))
     finally:
-        for source, _ in sources:
+        for source, *_ in sources:
             source.close()
         try:
             if on_finish:
@@ -797,12 +914,12 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None):
             start_job(device_id, sorted(again))
 
 
-def copy_fingerprints(source, target, code: str) -> int:
+def copy_fingerprints(source, target, code: str, skip=()) -> int:
     """Copia las huellas que el equipo de destino no tenga. Devuelve cuántas copió."""
     existing = {int(f["fingerPrintID"]) for f in target.get_fingerprints(code)}
     copied = 0
     for f in source.get_fingerprints(code):
-        if int(f["fingerPrintID"]) not in existing:
+        if int(f["fingerPrintID"]) not in existing and int(f["fingerPrintID"]) not in skip:
             target.set_fingerprint(code, int(f["fingerPrintID"]), f["fingerData"])
             copied += 1
     return copied

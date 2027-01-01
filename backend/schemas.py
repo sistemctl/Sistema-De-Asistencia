@@ -383,6 +383,7 @@ class DeviceConfigUpdate(BaseModel):
     password: Optional[str] = None
     sync_interval_minutes: Optional[int] = None
     automatic_sync_enabled: Optional[bool] = None
+    copy_fingerprints: Optional[bool] = None
     entry_tolerance_minutes: Optional[int] = None
     exit_tolerance_minutes: Optional[int] = None
 
@@ -397,6 +398,7 @@ class DeviceConfigOut(BaseModel):
     username: str
     sync_interval_minutes: int
     automatic_sync_enabled: bool
+    copy_fingerprints: bool = False
     is_online: bool
     last_check: Optional[datetime]
     last_successful_sync: Optional[datetime]

@@ -47,6 +47,7 @@ const DevicePage = {
 
   tabs() {
     return [['device_status', 'Estado y conexión'], ...(this.isDoor(this.current()) ? [['access_people', 'Quién entra']] : []),
+      ...(Auth.isAdmin() && this.current()?.is_active !== false ? [['people', 'Por completar']] : []),
       ...(Auth.isAdmin() ? [['remote_control', 'Control remoto'], ['device_settings', 'Verificación y voz']] : []),
       ['sync_history', 'Historial']];
   },
@@ -86,8 +87,89 @@ const DevicePage = {
     if (tab === 'remote_control') content.innerHTML = this.remoteHtml();
     else if (tab === 'access_people') await DoorRules.render(content, this.current());
     else if (tab === 'device_settings') await this.renderSecurity(content);
+    else if (tab === 'people') await this.renderPeople(content);
     else if (tab === 'sync_history') await this.renderHistory(content);
     else await this.renderStatus(content);
+  },
+
+  // ── A quién le falta algo en el equipo ─────────────────────────────────────
+  async renderPeople(content) {
+    content.innerHTML = '<div class="skeleton sk-kpi"></div>';
+    const id = this.deviceId;
+    let r;
+    try { r = await API.get(`/api/device/devices/${id}/incomplete`); } catch (e) { content.innerHTML = `<div class="notice">${UI.esc(e.message)}</div>`; return; }
+    if (id !== this.deviceId || this.currentTab !== 'people') return;
+    const n = v => Number(v).toLocaleString('es-CO'), door = this.isDoor(this.current()), several = this.devices.filter(d => d.is_active !== false).length > 1;
+    const reasons = {
+      missing: () => 'No está guardado en el equipo', not_sent: () => 'Su foto no está en el equipo', no_photo: () => 'No tiene foto en el sistema',
+      rejected: p => `El equipo no aceptó su foto${p.detail ? `: ${UI.esc(p.detail.replace(/^.*?rechazó la foto: /, '').replace(/ \(código:.*$/, ''))}` : ''}`,
+    };
+    const row = p => `<div class="fix-row"><div><strong>${UI.esc(UI.name(p.name))}</strong><span class="cell-muted">${UI.esc(p.code)} · ${reasons[p.reason](p)}</span></div>
+      <div class="fix-actions">${p.reason === 'missing' || p.reason === 'not_sent' ? `<button class="btn btn-secondary btn-sm" onclick="DevicePage.sendPeople([${p.id}], this)">Enviar</button>`
+        : `<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.openForm(${p.id})">${p.reason === 'rejected' ? 'Cambiar foto' : 'Poner foto'}</button>`}
+        ${p.identifies || p.reason === 'missing' ? '' : p.finger_elsewhere ? `<button class="btn btn-secondary btn-sm" onclick="DevicePage.sendPeople([${p.id}], this, true)">Copiar huella</button>`
+        : door ? '' : `<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.enrollFingerprint(${p.id})">Registrar huella</button>`}</div></div>`;
+    const group = (title, text, people) => `<section class="card rule-group"><h3>${title} <small>${n(people.length)}</small></h3><p>${text}</p><div class="fix-list">${people.map(row).join('')}</div></section>`;
+    const cannot = r.people.filter(p => !p.identifies), face = r.people.filter(p => p.identifies), ready = r.people.filter(p => ['missing', 'not_sent'].includes(p.reason)).map(p => p.id);
+    const when = r.checked_at && new Date(r.checked_at).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+    content.innerHTML = `
+      <div class="list-head">
+        <p>${when ? `Lo que había en <strong>${this.name(this.current())}</strong> el ${when}. Se revisa solo cada madrugada y se envía lo que falte.` : `<strong>${this.name(this.current())}</strong> todavía no se ha revisado.`}</p>
+        <div class="list-head-actions">
+          <button class="btn btn-secondary" onclick="DevicePage.reviewPeople(this)">Revisar ahora</button>
+          ${ready.length ? `<button class="btn btn-primary" onclick='DevicePage.sendPeople(${JSON.stringify(ready)}, this)'>Enviar lo que falta (${n(ready.length)})</button>` : ''}
+        </div>
+      </div>
+      <div id="deviceSend"></div>
+      <div class="fix-groups">${cannot.length ? group(door ? 'No pueden entrar' : 'No pueden identificarse', 'En este equipo no tienen rostro, huella ni tarjeta.', cannot) : ''}
+      ${face.length ? group('Les falta el rostro', 'Pueden identificarse de otra forma, pero no con la cara.', face) : ''}
+      ${when && !r.people.length ? UI.empty('No falta nadie', 'Todas las personas de este equipo pueden identificarse con su rostro o de otra forma.') : ''}
+      ${several && when ? UI.settingGroup('Huellas de los otros equipos', r.fingers_to_copy.length ? `${n(r.fingers_to_copy.length)} ${r.fingers_to_copy.length === 1 ? 'persona tiene' : 'personas tienen'} huella en otro equipo y no en este.` : 'No falta ninguna huella de los otros equipos.', [
+        UI.settingRow('Copiarlas cada madrugada', 'Actívalo después de comprobar con una persona que su huella copiada funciona aquí: entre modelos distintos puede no servir.', '', 'copyFingers'),
+      ]) : ''}</div>`;
+    const toggle = document.getElementById('copyFingers');
+    if (toggle) {
+      toggle.checked = r.copy_fingerprints;
+      toggle.addEventListener('change', async () => {
+        try {
+          await API.put(`/api/device/config?device_id=${id}`, { copy_fingerprints: toggle.checked });
+          Toast.show(toggle.checked ? 'Las huellas se copiarán cada madrugada' : 'Las huellas no se copiarán solas', 'success');
+        } catch (e) { toggle.checked = !toggle.checked; Toast.show(UI.esc(e.message), 'error'); }
+      });
+    }
+    this.pollSend();
+  },
+
+  refreshPeople() {
+    const content = document.getElementById('deviceTabContent');
+    if (content && this.currentTab === 'people') return this.renderPeople(content);
+  },
+
+  async reviewPeople(button) {
+    button.classList.add('btn-loading');
+    try {
+      // También los demás: así se sabe quién tiene huella en otro equipo. Si uno no responde, no importa
+      const others = this.devices.filter(d => d.id !== this.deviceId && d.is_active !== false && d.is_online);
+      const [own] = await Promise.allSettled([this.deviceId, ...others.map(d => d.id)].map(id => API.post(`/api/device/devices/${id}/review`, {})));
+      if (own.status === 'rejected') throw own.reason;
+      await this.refreshPeople();
+    } catch (e) {
+      button.classList.remove('btn-loading');
+      Toast.show(UI.esc(e.message), 'error');
+    }
+  },
+
+  async sendPeople(ids, button, fingerprints = false) {
+    button.classList.add('btn-loading');
+    try {
+      await API.post(`/api/device/devices/${this.deviceId}/send`, { employee_ids: ids, fingerprints });
+      this.sending = true;
+      await this.pollSend();
+    } catch (e) {
+      Toast.show(UI.esc(e.message), 'error');
+    } finally {
+      button.classList.remove('btn-loading');
+    }
   },
 
   // ── Estado y conexión ──────────────────────────────────────────────────────
@@ -440,6 +522,7 @@ const DevicePage = {
         ${job.failed ? `<details class="report-list" ${running ? '' : 'open'}><summary>No se pudo completar: ${job.failed}</summary><ul>${job.errors.slice(0, 200).map(x => `<li>${UI.esc(x)}</li>`).join('')}</ul></details>` : ''}
       </div>`;
     if (running) this.sendTimer = setTimeout(() => this.pollSend(), 1500);
+    else if (this.sending) { this.sending = false; this.refreshPeople(); }
   },
 
   async stopSend(button) {

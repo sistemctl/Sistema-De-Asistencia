@@ -111,6 +111,9 @@ def start_scheduler():
         replace_existing=True,
     )
 
+    # Revisar de madrugada qué tiene de verdad cada equipo y enviar lo que falte
+    _scheduler.add_job(review_devices_job, trigger="cron", hour=2, minute=30, id="review_devices", replace_existing=True, misfire_grace_time=3600)
+
     # Agregar tarea diaria para backup automático a las 04:00 AM
     _scheduler.add_job(
         auto_backup_job,
@@ -331,6 +334,18 @@ def _sync_pending_employees_to_device(db: Session, client: HikvisionClient, cfg:
             db.rollback()
             devices.mark(db, emp, cfg, False, str(e))
             db.commit()
+
+
+def review_devices_job():
+    for device_id in _active_device_ids():
+        db = SessionLocal()
+        try:
+            cfg = devices.get_device(db, device_id)
+            logger.info(f"🔎 Revisión de {devices.device_name(cfg)}: {devices.review_and_repair(db, cfg)}")
+        except Exception as e:
+            logger.error(f"No se pudo revisar el biométrico {device_id}: {e}")
+        finally:
+            db.close()
 
 
 def _notify_new_marks(count: int):

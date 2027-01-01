@@ -617,13 +617,15 @@ const EmployeesPage = {
     const wait = d.is_active === false ? ' El equipo está en pausa.' : live && !live.online ? ' El equipo no responde ahora.' : '';
     if (!marks) return d.present && !d.blocked ? `Todavía puede marcar aquí: se bloquea cuando el equipo responda.${wait}` : `No marca aquí: el equipo no lo deja pasar.${wait}`;
     if (!d.synced || (live?.online && !live.present)) return `Falta enviarlo a este equipo.${wait}`;
-    if (!live?.online) return `Puede marcar aquí.${wait}`;
-    if (!live.enters) return 'El equipo no lo deja pasar. Usa «Completar» en Biométricos.';
+    // Si el equipo no responde, lo que tenía en la última revisión
+    const seen = live?.online ? live : d.last;
+    if (!seen) return `Puede marcar aquí.${wait}`;
+    if (live?.online && !live.enters) return 'El equipo no lo deja pasar. Usa «Completar» en Biométricos.';
     const join = list => list.length > 1 ? `${list.slice(0, -1).join(', ')} y ${list.at(-1)}` : list[0];
-    const has = [live.face && 'rostro', live.fingerprints && 'huella', live.card && 'tarjeta'].filter(Boolean);
-    if (!has.length) return 'Está en el equipo, pero sin rostro, huella ni tarjeta: todavía no puede marcar.';
-    const lacks = [!live.face && 'el rostro', !live.fingerprints && 'la huella'].filter(Boolean);
-    return `Puede marcar con ${join(has)}.${lacks.length ? ` No tiene ${lacks.join(' ni ')} en este equipo.` : ''}`;
+    const has = [seen.face && 'rostro', seen.fingerprints && 'huella', seen.card && 'tarjeta'].filter(Boolean);
+    if (!has.length) return `Está en el equipo, pero sin rostro, huella ni tarjeta: todavía no puede marcar.${wait}`;
+    const lacks = [!seen.face && 'el rostro', !seen.fingerprints && 'la huella'].filter(Boolean);
+    return `Puede marcar con ${join(has)}.${lacks.length ? ` No tiene ${lacks.join(' ni ')} en este equipo.` : ''}${wait}`;
   },
 
   /* Lo que hay en cada equipo ahora. Llega después de abrir, para no demorar el formulario */
@@ -712,7 +714,7 @@ const EmployeesPage = {
       if (photoError) Toast.show(`Se guardó el empleado, pero no la foto: ${UI.esc(photoError)}`, 'warning', 7000);
       if (!deviceError && !photoError) this.savedMessage(current, 'Empleado guardado');
       Modal.close();
-      this.loadTable();
+      if (window.location.hash.startsWith('#device')) DevicePage.refreshPeople(); else this.loadTable();
     } catch (e) {
       button.classList.remove('btn-loading');
       const [wrong] = Object.keys(e.fields || {});
@@ -1019,6 +1021,7 @@ const EmployeesPage = {
       const res = await API.post(`/api/employees/${this._enrollEmpId}/fingerprint/enroll`, { finger_id: finger, ...(device ? { device_id: Number(device) } : {}) });
       Modal.close();
       Toast.show(`Huella registrada${res?.quality != null ? ` (calidad: ${res.quality})` : ''}${res?.not_copied?.length ? `. No se pudo copiar a: ${UI.esc(res.not_copied.join(', '))}` : ''}`, res?.not_copied?.length ? 'warning' : 'success');
+      if (window.location.hash.startsWith('#device')) DevicePage.refreshPeople();
     } catch (e) {
       waiting(false);
       if (el('fpStartBtn')) el('fpStartBtn').textContent = 'Reintentar';

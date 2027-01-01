@@ -112,6 +112,20 @@ for i, emp in enumerate(people):
                 db.add(M.AttendanceRecord(employee_id=emp.id, device_user_id=emp.employee_code, device_event_id=f"{emp.id}-{when}", event_time=when, event_type="exit" if n % 2 else "entry",
                                           auth_method=random.choice(["face", "face", "fingerprint"]), device_id=readers[i % 2].id))
 db.commit()
+# A la segunda terminal le faltan cosas, para «Por completar»
+main, other = fakes[readers[0].id], fakes[readers[1].id]
+codes = [e.employee_code for e in people]
+for i in (1, 2, 3, 5, 10, 15):
+    other.faces.discard(codes[i])
+for i in (2, 3, 7, 8, 9):
+    main.fps[codes[i]] = {1: "DEMO"}
+other.fps[codes[3]] = {1: "DEMO"}
+other.users.pop(codes[6])
+other.users[codes[20]].pop("card", None)
+other.faces -= {codes[6], codes[20]}
+db.query(M.EmployeeDeviceSync).filter_by(employee_id=people[1].id, device_id=readers[1].id).update(
+    dict(last_error="El dispositivo rechazó la foto: La calidad de la imagen es insuficiente (puede estar borrosa, mal iluminada o de lado). (código: faceQualityBad)"))
+db.commit()
 NAMES = {i: db.get(M.DeviceConfig, i).name for i in fakes}
 db.close()
 

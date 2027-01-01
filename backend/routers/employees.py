@@ -23,7 +23,7 @@ from backend.services.assets import forget_thumb, photo_ref
 
 from backend.database import get_db
 from backend.models import (
-    AccessRecord, AttendanceJustification, AttendanceRecord, Department, Employee, EmployeeDailySchedule, EmployeeDeviceSync, EmployeeLeave,
+    AccessRecord, AttendanceJustification, AttendanceRecord, Department, DeviceFingerDeletion, Employee, EmployeeDailySchedule, EmployeeDeviceSync, EmployeeLeave,
     Position, Schedule,
 )
 from backend.services import devices
@@ -593,7 +593,7 @@ class FingerprintEnrollBody(BaseModel):
 
 def _on_other_devices(db: Session, main_id: int, emp: Employee, action, blocked=False) -> tuple[list, list]:
     """Repite una acción en los demás equipos activos donde va esa persona y, si se pide, donde está bloqueada.
-    Devuelve (hechos, no hechos)."""
+    Devuelve los equipos (hechos, no hechos)."""
     done, failed = [], []
     present = {i for (i,) in db.query(EmployeeDeviceSync.device_id).filter_by(employee_id=emp.id)} if blocked else set()
     for cfg in devices.active_devices(db):
@@ -604,11 +604,21 @@ def _on_other_devices(db: Session, main_id: int, emp: Employee, action, blocked=
                 if not client.check_online():
                     raise devices.DeviceError("sin conexión")
                 action(client, cfg)
-            done.append(devices.device_name(cfg))
+                _recheck(db, client, cfg, emp)
+            done.append(cfg)
         except Exception as e:
             logger.error(f"Huella no aplicada en {devices.device_name(cfg)}: {e}")
-            failed.append(devices.device_name(cfg))
+            failed.append(cfg)
     return done, failed
+
+
+def _recheck(db: Session, client, cfg, emp: Employee):
+    """Anota qué quedó en el equipo. Si no se puede, lo dirá la revisión diaria."""
+    try:
+        devices.recheck(db, client, cfg, emp)
+    except Exception as e:
+        db.rollback()
+        logger.warning(f"No se pudo comprobar a {emp.employee_code} en {devices.device_name(cfg)}: {e}")
 
 
 @router.post("/{emp_id}/fingerprint/enroll")
@@ -648,6 +658,7 @@ def enroll_fingerprint(
             devices.push_employee(db, client, cfg, emp)
             capture = client.capture_fingerprint(finger_no=body.finger_id)
             client.set_fingerprint(devices.device_code(emp), body.finger_id, capture["fingerData"])
+            _recheck(db, client, cfg, emp)
         except Exception as e:
             db.rollback()
             raise HTTPException(status_code=502, detail=f"Error al enrolar huella: {str(e)}")
@@ -657,6 +668,11 @@ def enroll_fingerprint(
         client.set_fingerprint(devices.device_code(emp), body.finger_id, capture["fingerData"])
 
     copied, not_copied = _on_other_devices(db, cfg.id, emp, copy)
+    # Si ese dedo estaba por borrarse en alguno, ya tiene la huella nueva
+    db.query(DeviceFingerDeletion).filter(DeviceFingerDeletion.employee_id == emp.id, DeviceFingerDeletion.finger_id == body.finger_id,
+                                          DeviceFingerDeletion.device_id.in_([cfg.id] + [d.id for d in copied])).delete()
+    db.commit()
+    copied, not_copied = [devices.device_name(d) for d in copied], [devices.device_name(d) for d in not_copied]
     log_action(
         db, current_user.id, "UPDATE", "Employee", str(emp.id),
         f"Huella enrolada (dedo {body.finger_id}) para {emp.employee_code} ({emp.full_name}) en {', '.join([devices.device_name(cfg)] + copied)}",
@@ -679,6 +695,12 @@ def delete_fingerprint(
     done, failed = _on_other_devices(db, None, emp, lambda client, _cfg: client.delete_fingerprint(devices.device_code(emp), finger_id), blocked=True)
     if not done:
         raise HTTPException(status_code=502, detail="No se pudo eliminar la huella en ningún biométrico")
+    # En los que no respondieron o están en pausa se borra cuando vuelvan. Sin esto, la copia entre equipos la devolvería
+    present = {i for (i,) in db.query(EmployeeDeviceSync.device_id).filter_by(employee_id=emp.id)}
+    for cfg in devices.all_devices(db):
+        if cfg.id in present and cfg.id not in {d.id for d in done}:
+            devices.forget_finger(db, emp, finger_id, cfg)
+    done, failed = [devices.device_name(d) for d in done], [devices.device_name(d) for d in failed]
 
     log_action(
         db, current_user.id, "DELETE", "Employee", str(emp.id),
