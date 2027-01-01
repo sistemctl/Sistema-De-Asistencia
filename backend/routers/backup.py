@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from backend.auth import check_permission
+from backend.auth import require_admin
 from backend.config import BACKUP_DIR
 from backend.database import SessionLocal, engine, get_db, update_schema
 from backend.models import SystemConfig, User
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/backup", tags=["backup"])
 @router.get("/export")
 def export_backup(
     db: Session = Depends(get_db),
-    current_user: User = Depends(check_permission("perm_manage_settings"))
+    current_user: User = Depends(require_admin)
 ):
     try:
         temp_dir = "temp_export_dir"
@@ -57,7 +57,7 @@ _restoring = threading.Lock()
 def restore_backup(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(check_permission("perm_manage_settings"))
+    current_user: User = Depends(require_admin)
 ):
     """Reemplaza los datos por los de una copia. Antes guarda una copia de lo actual, y si algo falla no cambia nada."""
     if not _restoring.acquire(blocking=False):
@@ -113,7 +113,7 @@ def _log_restore(user_id: int, previous: str):
 @router.get("/browse-directories")
 def browse_directories(
     path: Optional[str] = None,
-    current_user: User = Depends(check_permission("perm_manage_settings"))
+    current_user: User = Depends(require_admin)
 ):
     import string
     

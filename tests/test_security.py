@@ -117,10 +117,44 @@ ok("sin permisos no se ve quién faltó ni quién marcó", [nobody.get(p).status
 ok("pero sí los totales", nobody.get("/api/dashboard/kpis").status_code == nobody.get("/api/dashboard/weekly").status_code == 200)
 ok("quien puede ver empleados lo ve igual que antes", viewer.get("/api/dashboard/kpis/details?type=absent").status_code == viewer.get("/api/dashboard/recent-events").status_code == 200)
 users = {u["username"]: u["id"] for u in boss.get("/api/auth/users").json()}
-ok("quien administra usuarios no puede volverse administrador", keeper.put(f"/api/auth/users/{users['usuarios']}", json=dict(role="admin")).status_code == 403)
-ok("ni cambiar la contraseña de un administrador, crearlo o eliminarlo", [keeper.put(f"/api/auth/users/{users['jefe']}", json=dict(password="Otra1234*")).status_code,
-    keeper.post("/api/auth/users", json=dict(username="nuevo", password="Otra1234*", full_name="x", role="admin")).status_code, keeper.delete(f"/api/auth/users/{users['jefe']}").status_code] == [403] * 3)
-ok("pero sí manejar a los demás", keeper.put(f"/api/auth/users/{users['nada']}", json=dict(full_name="Sin permisos 2")).status_code == 200)
+account = lambda who, name, **data: who.put(f"/api/auth/users/{users[name]}", json=data)  # noqa: E731
+ok("el permiso antiguo de administrar usuarios ya no sirve para entrar a las cuentas", [keeper.get("/api/auth/users").status_code, keeper.delete(f"/api/auth/users/{users['nada']}").status_code,
+    keeper.post("/api/auth/users", json=dict(username="nuevo", password="Otra1234*", full_name="x")).status_code] == [403] * 3)
+ok("nadie se da permisos ni rol a sí mismo", [account(keeper, "usuarios", **d).status_code for d in (dict(role="admin"), dict(perm_manage_settings=True), dict(is_active=True))] == [403] * 3)
+ok("ni cambia a otra cuenta", [account(keeper, n, password="Otra1234*").status_code for n in ("jefe", "nada")] == [403] * 2)
+ok("pero sí su propio nombre", account(keeper, "usuarios", full_name="Otro nombre").status_code == 200)
+ok("un administrador no puede quitarse el rol ni suspenderse ni eliminarse: siempre queda uno", [account(boss, "jefe", role="viewer").status_code, account(boss, "jefe", is_active=False).status_code,
+    boss.delete(f"/api/auth/users/{users['jefe']}").status_code] == [400] * 3 and boss.get("/api/auth/users").status_code == 200)
+ok("un rol que no existe se rechaza", account(boss, "nada", role="dueño").status_code == 422)
+made = boss.post("/api/auth/users", json=dict(username="nueva", password="Otra1234*", full_name="Cuenta Nueva", role="viewer", perm_view_employees=True)).json()
+users["nueva"] = made["id"]
+account(boss, "nueva", role="hr_admin", perm_view_employees=False, perm_manage_attendance=True, perm_export_reports=False, is_active=False, password="Distinta1*")
+account(boss, "nueva", role="hr_admin", is_active=False)
+boss.delete(f"/api/auth/users/{made['id']}")
+logs = [(l["action"], l["details"]) for l in boss.get("/api/audit?entity=User").json()["items"]][::-1]
+ok("cada cambio de acceso queda en la auditoría, sin la contraseña", logs[-3:] == [
+    ("CREATE", "Cuenta creada: Cuenta Nueva (nueva), Auditor, con Ver empleados"),
+    ("UPDATE", "Cuenta de Cuenta Nueva (nueva): rol de «Auditor» a «Gestor de RR. HH.»; se le dio: Gestionar asistencia; se le quitó: Ver empleados; cuenta suspendida; contraseña cambiada"),
+    ("DELETE", "Cuenta eliminada: Cuenta Nueva (nueva), Gestor de RR. HH.")] and "1*" not in str(logs), logs)
+ok("se ve el último ingreso de cada cuenta", {u["username"]: bool(u["last_login"]) for u in boss.get("/api/auth/users").json()}["retirado"] is False and all(u["last_login"] for u in boss.get("/api/auth/users").json() if u["username"] == "jefe"))
+
+session = D.SessionLocal()
+session.add(M.User(username="reglas", full_name="Reglas", role="hr_admin", hashed_password=session.query(M.User).filter_by(username="jefe").one().hashed_password, is_active=True, perm_manage_settings=True))
+if not session.query(M.SystemConfig).first():
+    session.add(M.SystemConfig(company_name="Prueba"))
+session.commit()
+session.close()
+rules = enter("reglas")
+ok("quien cambia reglas no descarga ni restaura copias, ni ve carpetas del servidor", [rules.get("/api/backup/export").status_code, rules.post("/api/backup/restore", files=dict(file=("a.zip", b"x"))).status_code,
+    rules.get("/api/backup/browse-directories").status_code] == [403] * 3)
+ok("ni borra historial, ni cambia el correo de los reportes", [rules.post("/api/settings/manual-cleanup").status_code, rules.post("/api/settings/test-email", json=dict(recipient="a@b.co")).status_code,
+    rules.patch("/api/settings", json=dict(email_alerts_recipients="a@b.co")).status_code, rules.patch("/api/settings", json=dict(weekly_hours=40, cleanup_enabled=True)).status_code] == [403] * 4)
+ok("pero sí las reglas", rules.patch("/api/settings", json=dict(weekly_hours=40)).status_code == 200 and rules.get("/api/settings").json()["weekly_hours"] == 40)
+from backend.routers.settings import RULES  # noqa: E402
+screen = open("frontend/js/system_settings.js", encoding="utf-8").read().split("fields: {")[1].split("\n  },")[0]
+ok("se permite justo lo que guarda la pantalla de reglas", RULES == {"work_days", *re.findall(r"\['(\w+)',", screen)}, RULES ^ {"work_days", *re.findall(r"\['(\w+)',", screen)})
+private = ("smtp_username", "email_alerts_recipients", "backup_dir", "cleanup_enabled")
+ok("los datos técnicos solo los ve el administrador", not set(private) & set(rules.get("/api/settings").json()) and set(private) <= set(boss.get("/api/settings").json()))
 ok("el servidor rechaza contraseñas débiles", boss.put(f"/api/auth/users/{users['nada']}", json=dict(password="12345678")).status_code == 400 and boss.post("/api/auth/users", json=dict(username="debil", password="a", full_name="x")).status_code == 400)
 
 print("── Cambio de contraseña ──")

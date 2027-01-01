@@ -81,7 +81,7 @@ const API = {
 const Auth = {
   user: () => JSON.parse(localStorage.getItem('user') || 'null'),
   isAdmin: () => Auth.user()?.role === 'admin',
-  canManageUsers: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_users,
+  canManageUsers: () => Auth.isAdmin(),
   canManageDevice: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_device,
   canManageSettings: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_settings,
   canManageEmployees: () => Auth.isAdmin() || !!Auth.user()?.perm_manage_employees,

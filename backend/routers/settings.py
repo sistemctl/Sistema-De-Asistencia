@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 
 from backend.database import get_db
-from backend.auth import get_current_user, check_permission
+from backend.auth import get_current_user, check_permission, require_admin
 from backend.models import SystemConfig, User
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -175,8 +175,24 @@ def get_public_settings(db: Session = Depends(get_db)):
         "enable_mesh_bg": getattr(config, "enable_mesh_bg", True) if getattr(config, "enable_mesh_bg", True) is not None else True,
     }
 
+# Lo único que cambia quien tiene el permiso de reglas sin ser administrador. El correo decide a quién llegan los reportes, y la
+# limpieza borra historial: eso es del administrador.
+RULES = {
+    "work_days", "time_format", "tolerance_enable", "entry_tolerance_minutes", "exit_tolerance_minutes", "require_checkin", "require_checkout", "mark_late_enable",
+    "mark_late_limit_minutes", "mark_absent_if_late_enable", "mark_absent_if_late_limit_minutes", "mark_early_departure_enable", "mark_early_departure_limit_minutes",
+    "mark_absent_if_early_checkout_enable", "mark_absent_if_early_checkout_limit_minutes", "no_checkin_enable", "no_checkin_status", "no_checkout_enable", "no_checkout_status",
+    "flexible_shift_enable", "flexible_shift_start", "flexible_shift_end", "night_start", "night_end", "weekly_hours",
+}
+TECHNICAL = ("smtp_", "email_", "backup_", "cleanup_", "retention_", "alert_")  # no le sirven a ninguna pantalla de las demás cuentas
+
+
 @router.get("")
-def get_settings(db: Session = Depends(get_db), _=Depends(get_current_user)):
+def read_settings(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    found = get_settings(db)
+    return found if user.role == "admin" else {key: value for key, value in found.items() if not key.startswith(TECHNICAL)}
+
+
+def get_settings(db: Session) -> dict:
     config = db.query(SystemConfig).first()
     if not config:
         return {
@@ -313,7 +329,7 @@ def get_settings(db: Session = Depends(get_db), _=Depends(get_current_user)):
 def update_settings(
     data: SettingsUpdateSchema,
     db: Session = Depends(get_db),
-    current_user: User = Depends(check_permission("perm_manage_settings"))
+    current_user: User = Depends(require_admin)
 ):
     config = db.query(SystemConfig).first()
     if not config:
@@ -411,6 +427,8 @@ def patch_settings(
         db.refresh(config)
 
     update_dict = data.model_dump(exclude_unset=True)
+    if current_user.role != "admin" and set(update_dict) - RULES:
+        raise HTTPException(status_code=403, detail="Solo un administrador puede cambiar esa configuración.")
     for field in ("night_start", "night_end", "weekly_hours"):
         if update_dict.get(field, "") is None:
             del update_dict[field]
@@ -438,7 +456,7 @@ def patch_settings(
 @router.post("/manual-cleanup")
 def manual_cleanup(
     db: Session = Depends(get_db),
-    current_user: User = Depends(check_permission("perm_manage_settings"))
+    current_user: User = Depends(require_admin)
 ):
     from backend.services.maintenance import cleanup_old_data
     config = db.query(SystemConfig).first()
@@ -457,7 +475,7 @@ def manual_cleanup(
 def test_email(
     payload: dict,
     db: Session = Depends(get_db),
-    current_user: User = Depends(check_permission("perm_manage_settings"))
+    current_user: User = Depends(require_admin)
 ):
     recipient = payload.get("recipient")
     if not recipient:
@@ -478,7 +496,7 @@ def test_email(
 def upload_logo(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(check_permission("perm_manage_settings"))
+    current_user: User = Depends(require_admin)
 ):
     ext = os.path.splitext(file.filename)[1].lower()
     if ext not in [".png", ".jpg", ".jpeg", ".svg"]:

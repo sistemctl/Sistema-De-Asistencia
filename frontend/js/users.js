@@ -17,28 +17,34 @@ const UsersPage = {
     ['perm_manage_schedules', 'pManageSchedules', 'Gestionar horarios', ['hr_admin', 'admin']],
     ['perm_manage_attendance', 'pManageAttendance', 'Gestionar asistencia', ['hr_admin', 'admin']],
     ['perm_sync_device', 'pSyncDevice', 'Sincronizar las terminales', ['hr_admin', 'admin']],
-    ['perm_manage_users', 'pManageUsers', 'Gestionar usuarios', ['hr_admin', 'admin']],
-    ['perm_manage_settings', 'pManageSettings', 'Cambiar reglas y configuración', ['admin']],
+    ['perm_manage_settings', 'pManageSettings', 'Cambiar reglas de asistencia', ['admin']],
     ['perm_manage_device', 'pManageDevice', 'Configurar las terminales', ['admin']],
   ],
 
   async renderList(container) {
     container.innerHTML = `
       <div class="list-head">
-        <p>Cuentas con acceso al sistema. Son independientes de los empleados que marcan asistencia.</p>
+        <p>Cuentas con acceso al sistema. Solo un súper administrador puede crearlas y dar permisos, y cada cambio queda en la auditoría.</p>
         <button class="btn btn-primary" id="btnNewUser" data-main>${Icons.plus()} Nuevo usuario</button>
       </div>
       <div class="table-card"><div class="table-wrap">
         <table class="table-auto">
           <thead><tr>
-            <th>Nombre</th><th class="hide-mobile">Usuario</th><th class="hide-mobile">Rol</th><th class="hide-mobile">Estado</th>
+            <th>Nombre</th><th class="hide-mobile">Usuario</th><th class="hide-mobile">Rol</th><th class="hide-mobile">Último ingreso</th><th class="hide-mobile">Estado</th>
             <th class="cell-actions"><span class="sr-only">Acciones</span></th>
           </tr></thead>
-          <tbody id="usersTable">${UI.skeletonRows(4, 5)}</tbody>
+          <tbody id="usersTable">${UI.skeletonRows(4, 6)}</tbody>
         </table>
       </div></div>`;
     document.getElementById('btnNewUser').addEventListener('click', () => this.openForm());
     await this.loadTable();
+  },
+
+  /* Una cuenta activa que nadie usa es una puerta abierta: se señala para suspenderla */
+  lastLogin(u) {
+    if (!u.last_login) return '<span class="cell-muted">Nunca</span>';
+    const idle = u.is_active && Date.now() - new Date(u.last_login) > 90 * 864e5;
+    return `${UI.shortDate(u.last_login.slice(0, 10))}${idle ? '<div class="cell-note warning">Más de 90 días sin usarse</div>' : ''}`;
   },
 
   matrix() {
@@ -73,10 +79,11 @@ const UsersPage = {
                 <span>${UI.esc(u.full_name)}${u.id === ownId ? ' <span class="cell-muted">(tú)</span>' : ''}
                   <span class="cell-note only-mobile-block">${UI.esc(u.username)}</span></span>
               </div>
-              <div class="only-mobile-block leave-mobile">${role} ${u.is_active ? '' : state}</div>
+              <div class="only-mobile-block leave-mobile">${role} ${u.is_active ? '' : state}<div class="cell-note">Último ingreso: ${this.lastLogin(u)}</div></div>
             </td>
             <td class="hide-mobile"><code>${UI.esc(u.username)}</code></td>
             <td class="hide-mobile">${role}</td>
+            <td class="hide-mobile cell-date">${this.lastLogin(u)}</td>
             <td class="hide-mobile">${state}</td>
             <td class="cell-actions"><div class="row-actions">
               ${UI.iconButton(Icons.edit(), 'Editar', `UsersPage.openForm(${u.id})`)}

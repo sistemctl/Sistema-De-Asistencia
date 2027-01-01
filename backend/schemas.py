@@ -20,6 +20,9 @@ class Token(BaseModel):
     token_type: str = "bearer"
     user: "UserOut"
 
+Role = Literal["admin", "hr_admin", "viewer"]
+
+
 class UserOut(BaseModel):
     id: int
     username: str
@@ -27,7 +30,7 @@ class UserOut(BaseModel):
     role: str
     is_active: bool
     force_password_change: bool = False
-    perm_manage_users: bool = False
+    last_login: Optional[datetime] = None
     perm_manage_device: bool = False
     perm_manage_settings: bool = False
     perm_manage_employees: bool = False
@@ -44,9 +47,8 @@ class UserCreate(BaseModel):
     username: str
     password: str
     full_name: str
-    role: str = "viewer"
+    role: Role = "viewer"
     force_password_change: bool = False
-    perm_manage_users: bool = False
     perm_manage_device: bool = False
     perm_manage_settings: bool = False
     perm_manage_employees: bool = False
@@ -59,10 +61,9 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     password: Optional[str] = None
-    role: Optional[str] = None
+    role: Optional[Role] = None
     is_active: Optional[bool] = None
     force_password_change: Optional[bool] = None
-    perm_manage_users: Optional[bool] = None
     perm_manage_device: Optional[bool] = None
     perm_manage_settings: Optional[bool] = None
     perm_manage_employees: Optional[bool] = None
