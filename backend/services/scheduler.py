@@ -20,7 +20,7 @@ from backend.services.hikvision import HikvisionClient
 from backend.services.email import notify_attendance_alert, notify_employee_lateness, notify_daily_report
 from backend.services.attendance_processor import is_absent, process_daily_attendance_bulk
 from backend.config import SYNC_MAX_EVENTS, TIMEZONE
-from backend.utils import auth_method_of, get_local_now, to_local_datetime
+from backend.utils import ACCESS_GRANTED, rejected_reading, auth_method_of, get_local_now, to_local_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -643,11 +643,6 @@ def _historic_device(device_id: int, start_date_str: str = None, end_date_str: s
         db.close()
 
 
-# Lecturas aceptadas según los códigos de Hikvision (tarjeta, huella, rostro, número y sus combinaciones).
-# Las rechazadas también pueden traer el número de la persona, por ejemplo la 104: no se comprobó que fuera un rostro real.
-ACCESS_GRANTED = {1, 2, 38, 40, 43, 46, 54, 57, 60, 63, 66, 69, 72, 75, 77, 101}
-
-
 def _process_access(db: Session, raw_events: list[dict], cfg) -> int:
     """Guarda quién abrió la puerta. No crea marcas de asistencia, tardanzas ni avisos."""
     from backend.models import AccessRecord
@@ -920,6 +915,7 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
             "timestamp": event_time.strftime('%H:%M:%S'),
             "event_type": event_type,
             "is_late": is_late,
+            "rejected": rejected_reading(json.dumps(event)),
             "device_name": device_names.get(cfg.id) if cfg else None,
             "department": employee.department.name if employee.department else "N/A"
         })

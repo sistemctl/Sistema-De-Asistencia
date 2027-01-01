@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from backend.config import TIMEZONE
@@ -17,6 +18,19 @@ def to_local_datetime(dt: datetime):
 # ── Con qué se identificó la persona ──────────────────────────────────────────
 
 METHODS = {"face": "Facial", "card": "Tarjeta", "qr": "Código QR", "fingerprint": "Huella", "manual": "Manual"}
+
+# Lecturas aceptadas según los códigos de Hikvision (tarjeta, huella, rostro, número y sus combinaciones).
+# Las rechazadas también pueden traer el número de la persona, por ejemplo la 104: no se comprobó que fuera un rostro real.
+ACCESS_GRANTED = {1, 2, 38, 40, 43, 46, 54, 57, 60, 63, 66, 69, 72, 75, 77, 101}
+_REJECTED = {76: "El equipo no reconoció el rostro", 104: "El equipo no comprobó que fuera un rostro real"}
+
+
+def rejected_reading(raw_data: str | None) -> str | None:
+    """Por qué el equipo rechazó esa lectura, o None si la aceptó o no viene de un equipo. La marca cuenta igual."""
+    found = re.search(r'"minor": ?(\d+)', raw_data or "")
+    code = int(found.group(1)) if found else None
+    return None if code is None or code in ACCESS_GRANTED else _REJECTED.get(code, f"El equipo rechazó la lectura (código {code})")
+
 
 # Código de la lectura -> método usado. 76 y 104 son rostros que el equipo no aceptó
 _METHOD_CODES = {1: "card", 2: "card", 38: "fingerprint", 75: "face", 76: "face", 104: "face"}

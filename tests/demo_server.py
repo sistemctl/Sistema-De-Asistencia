@@ -155,6 +155,21 @@ async def only_demo(request, call_next):
     return await call_next(request)
 
 
+# Frente a las terminales: una cara y una tarjeta. Algunas lecturas de la semana llegan rechazadas
+for n, fake in enumerate(fakes.values()):
+    shot = Image.new("RGB", (480, 640), (214, 220, 228))
+    draw = ImageDraw.Draw(shot)
+    draw.ellipse((40, 420, 440, 900), fill=(50, 110, 130))
+    draw.ellipse((130, 130, 350, 420), fill=(205, 160, 130))
+    shot.save(faces / "captura.jpg", quality=80)
+    fake.camera, fake.card, fake.progress = (faces / "captura.jpg").read_bytes(), str(5551000 + n), 2
+week_marks = db.query(M.AttendanceRecord).filter(M.AttendanceRecord.event_time > TODAY - timedelta(days=6)).order_by(M.AttendanceRecord.id).all()
+for r in week_marks[::9]:
+    r.raw_data, r.auth_method = '{"major": 5, "minor": 104, "time": "x"}', "face"
+lonely = week_marks[20]
+lonely.raw_data = '{"major": 5, "minor": 104, "time": "x"}'
+db.query(M.AttendanceRecord).filter(M.AttendanceRecord.employee_id == lonely.employee_id, M.AttendanceRecord.id != lonely.id, M.AttendanceRecord.event_time >= datetime.combine(lonely.event_time.date(), datetime.min.time()),
+                                    M.AttendanceRecord.event_time < datetime.combine(lonely.event_time.date(), datetime.min.time()) + timedelta(days=1)).delete()
 # Dos períodos sin descarga en el equipo principal: el sistema apagado y el equipo sin responder
 for hours, status in ((200, "success"), (75, "success"), (30, "success"), (29.9, "offline"), (28, "offline"), (27.5, "success")):
     db.add(M.SyncLog(device_id=readers[0].id, started_at=TODAY - timedelta(hours=hours), status=status))

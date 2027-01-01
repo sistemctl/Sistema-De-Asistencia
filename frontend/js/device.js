@@ -106,9 +106,9 @@ const DevicePage = {
     };
     const row = p => `<div class="fix-row"><div><strong>${UI.esc(UI.name(p.name))}</strong><span class="cell-muted">${UI.esc(p.code)} · ${reasons[p.reason](p)}</span></div>
       <div class="fix-actions">${p.reason === 'missing' || p.reason === 'not_sent' ? `<button class="btn btn-secondary btn-sm" onclick="DevicePage.sendPeople([${p.id}], this)">Enviar</button>`
-        : `<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.openForm(${p.id})">${p.reason === 'rejected' ? 'Cambiar foto' : 'Poner foto'}</button>`}
+        : `${door ? '' : `<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.enroll(${p.id})">Tomar rostro</button>`}<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.openForm(${p.id})">${p.reason === 'rejected' ? 'Cambiar foto' : 'Poner foto'}</button>`}
         ${p.identifies || p.reason === 'missing' ? '' : p.finger_elsewhere ? `<button class="btn btn-secondary btn-sm" onclick="DevicePage.sendPeople([${p.id}], this, true)">Copiar huella</button>`
-        : door ? '' : `<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.enrollFingerprint(${p.id})">Registrar huella</button>`}</div></div>`;
+        : door ? '' : `<button class="btn btn-secondary btn-sm" onclick="EmployeesPage.enroll(${p.id}, { start: 'finger' })">Registrar huella</button>`}</div></div>`;
     const group = (title, text, people) => `<section class="card rule-group"><h3>${title} <small>${n(people.length)}</small></h3><p>${text}</p><div class="fix-list">${people.map(row).join('')}</div></section>`;
     const cannot = r.people.filter(p => !p.identifies), face = r.people.filter(p => p.identifies), ready = r.people.filter(p => ['missing', 'not_sent'].includes(p.reason)).map(p => p.id);
     const when = r.checked_at && new Date(r.checked_at).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });

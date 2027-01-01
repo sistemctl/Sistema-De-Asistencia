@@ -128,7 +128,7 @@ const AttendancePage = {
   goPage(p) { this.page = p; this.loadTable(); },
 
   // Vuelve a cargar la pestaña abierta
-  refresh() { return this.currentTab === 'recent' ? this.loadRecent() : this.loadTable(); },
+  refresh() { return window.location.hash === '#attendance/rejected' ? RejectedPage.load() : this.currentTab === 'recent' ? this.loadRecent() : this.loadTable(); },
 
   async loadRecent() {
     try {
@@ -144,7 +144,7 @@ const AttendancePage = {
           ${UI.avatar(e.employee_name, e.photo_path)}
           <div class="grow">
             <div class="person-name">${UI.esc(UI.name(e.employee_name))}</div>
-            <div class="person-meta">${UI.esc(e.department || 'Sin departamento')}</div>
+            <div class="person-meta">${UI.esc(e.department || 'Sin departamento')}</div>${UI.rejected(e.rejected)}
           </div>
           ${e.event_type === 'entry' ? (e.is_late ? '<span class="badge badge-yellow">Entrada tarde</span>' : '<span class="badge badge-green">Entrada</span>') : '<span class="badge badge-gray">Salida</span>'}
           <div class="person-end">${new Date(e.event_time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}<div class="person-meta">${this.timeAgo(e.event_time)}</div></div>
@@ -373,4 +373,83 @@ const AttendancePage = {
       Toast.show(err.message || "Error al guardar la marcación manual", "error");
     }
   }
+};
+
+/* Pestaña «Lecturas rechazadas»: las que el equipo no aceptó pero cuentan como marca. Solo para revisar */
+const RejectedPage = {
+  page: 1,
+
+  async render(content) {
+    this.page = 1;
+    content.innerHTML = `
+      <div class="filter-bar">
+        <div class="field wide"><label for="rjSearch">Empleado</label><input type="text" id="rjSearch" placeholder="Nombre o código"></div>
+        ${UI.filterSheet(`
+        ${UI.rangeField('rjDates', 'last7')}
+        <div class="field"><label for="rjDevice">Terminal</label><select id="rjDevice"><option value="">Todas</option></select></div>
+        <div class="field"><label for="rjOnly">Mostrar</label><select id="rjOnly"><option value="">Todas</option><option value="true">Solo si es la única del día</option></select></div>`, 'RejectedPage.clearFilters()')}
+        <div class="filter-actions hide-mobile"><button class="btn btn-secondary" data-clear hidden onclick="RejectedPage.clearFilters()">Limpiar</button></div>
+        <div class="filter-end"><button class="btn btn-primary" id="rjExport">${Icons.download()} Descargar Excel</button></div>
+      </div>
+      <p class="cell-muted list-note" id="rjSummary" aria-live="polite"></p>
+      <div class="table-card">
+        <div class="table-wrap"><table class="table-auto line-list">
+          <thead><tr><th>Empleado</th><th class="hide-mobile">Departamento</th><th>Terminal</th><th>Fecha y hora</th><th class="hide-mobile">Motivo</th><th>Ese día</th></tr></thead>
+          <tbody id="rjTable">${UI.skeletonRows(8, 6)}</tbody>
+        </table></div>
+        <div class="pagination" id="rjPag"></div>
+      </div>
+      <p class="cell-muted door-foot">La terminal leyó a la persona, pero no confirmó que fuera ella. Estas marcas siguen contando en la asistencia y en los reportes. «Única del día»: no hay otra marca que confirme que vino.</p>`;
+    let timer;
+    const reload = () => { this.page = 1; this.load(); };
+    document.getElementById('rjSearch').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(reload, 300); });
+    UI.initRange('rjDates', 'last7', reload, { maxDate: 'today' });
+    ['rjDevice', 'rjOnly'].forEach(id => document.getElementById(id).addEventListener('change', reload));
+    document.getElementById('rjExport').onclick = async e => {
+      const button = e.currentTarget;
+      button.classList.add('btn-loading');
+      try { await UI.download(`/api/attendance/rejected/excel?${this.params()}`, `lecturas_rechazadas_${UI.isoDate()}.xlsx`); } catch (err) { Toast.show(UI.esc(err.message), 'error'); }
+      button.classList.remove('btn-loading');
+    };
+    API.get('/api/device/status').then(s => document.getElementById('rjDevice')?.insertAdjacentHTML('beforeend', UI.options((s?.devices || []).filter(d => d.purpose !== 'access')))).catch(console.warn);
+    await this.load();
+  },
+
+  clearFilters() {
+    for (const id of ['rjSearch', 'rjDevice', 'rjOnly']) document.getElementById(id).value = '';
+    UI.setRange('rjDates', 'last7');
+    this.go(1);
+  },
+
+  params() {
+    const value = id => document.getElementById(id).value.trim();
+    const all = { search: value('rjSearch'), date_from: UI.range('rjDates').from, date_to: UI.range('rjDates').to, device_id: value('rjDevice'), only_mark: value('rjOnly') };
+    return new URLSearchParams(Object.entries(all).filter(([, v]) => v));
+  },
+
+  async load() {
+    if (!document.getElementById('rjTable')) return;
+    UI.syncFilters();
+    const params = this.params(), request = this.request = (this.request || 0) + 1;
+    params.set('page', this.page);
+    try {
+      const data = await API.get(`/api/attendance/rejected?${params}`), body = document.getElementById('rjTable');
+      if (!body || !data || request !== this.request) return;
+      document.getElementById('rjSummary').textContent = data.total ? `${data.total.toLocaleString('es-CO')} ${data.total === 1 ? 'lectura rechazada' : 'lecturas rechazadas'}. En ${data.only_mark.toLocaleString('es-CO')}, la persona no tuvo ese día ninguna marca aceptada.` : '';
+      body.innerHTML = data.items.map(r => `
+        <tr>
+          <td><strong>${UI.esc(UI.name(r.employee_name))}</strong><div class="cell-note">${UI.esc(r.employee_code)}</div></td>
+          <td class="hide-mobile">${UI.esc(r.department && r.department !== '-' ? r.department : '—')}</td>
+          <td>${UI.esc(r.device || '—')}</td>
+          <td class="cell-date">${UI.dateTime(r.event_time)}</td>
+          <td class="hide-mobile">${UI.esc(r.reason)}</td>
+          <td class="line-end">${r.only_mark ? '<span class="badge badge-yellow">Única del día</span>' : '<span class="cell-muted">Tiene otras marcas</span>'}</td>
+        </tr>`).join('') || `<tr><td colspan="6">${UI.empty('Sin lecturas rechazadas', 'Prueba con otras fechas o borra los filtros.')}</td></tr>`;
+      document.getElementById('rjPag').innerHTML = data.pages > 1 ? UI.pagination(data, 'RejectedPage.go') : '';
+    } catch (e) {
+      Toast.show(UI.esc(e.message), 'error');
+    }
+  },
+
+  go(page) { RejectedPage.page = page; RejectedPage.load(); },
 };

@@ -1,8 +1,10 @@
 """Router de asistencia: listado, filtros, estadísticas."""
-from datetime import datetime, date
+import io
+from datetime import datetime, date, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, HTTPException, status, Form, File, UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, selectinload
 from pathlib import Path
 
@@ -12,6 +14,8 @@ require_view_attendance = check_permission_or("perm_manage_attendance", "perm_ex
 require_manage_attendance = check_permission("perm_manage_attendance")
 
 from backend.database import get_db
+from backend.services import devices
+from backend.utils import ACCESS_GRANTED, METHODS, rejected_reading
 from backend.models import AttendanceRecord, Employee, AttendanceJustification
 from backend.services.assets import photo_ref
 from backend.schemas import AttendanceOut, AttendanceJustificationCreate, AttendanceJustificationOut
@@ -226,6 +230,83 @@ def recent_events(limit: int = Query(10, ge=1, le=50), db: Session = Depends(get
     return [_serialize(r) for r in records]
 
 
+# ── Lecturas que el equipo rechazó pero que cuentan como marca ─────────────────
+
+def _rejected(
+    db: Session = Depends(get_db),
+    date_from: Optional[date] = Query(None),
+    date_to: Optional[date] = Query(None),
+    device_id: Optional[int] = Query(None),
+    search: Optional[str] = Query(None),
+    only_mark: bool = Query(False),
+    _=Depends(require_view_attendance),
+) -> list[dict]:
+    """Las lecturas rechazadas de esos días, con las demás marcas de la persona ese día. No cambia ningún cálculo."""
+    raw = AttendanceRecord.raw_data
+    q = db.query(AttendanceRecord).filter(raw.like('%"minor": %'), *(raw.notlike(f'%"minor": {code},%') for code in sorted(ACCESS_GRANTED)))
+    today = date.today()
+    first, last = date_from or today - timedelta(days=30), date_to or today
+    if (last - first).days > 366:
+        raise HTTPException(status_code=400, detail="Elige un período de un año o menos.")
+    start, end = datetime.combine(first, datetime.min.time()), datetime.combine(last + timedelta(days=1), datetime.min.time())
+    q = q.filter(AttendanceRecord.event_time >= start, AttendanceRecord.event_time < end)
+    if device_id:
+        # Las marcas anteriores a tener varios equipos no dicen cuál: son del principal
+        main = devices.get_device(db)
+        own = AttendanceRecord.device_id == device_id
+        q = q.filter(own | AttendanceRecord.device_id.is_(None) if main and main.id == device_id else own)
+    for word in (search or "").split():
+        like = f"%{word}%"
+        q = q.filter(AttendanceRecord.employee.has(Employee.first_name.ilike(like) | Employee.last_name.ilike(like) | Employee.employee_code.ilike(like)))
+    found = [r for r in q.options(WITH_EMPLOYEE).order_by(AttendanceRecord.event_time.desc(), AttendanceRecord.id.desc()) if rejected_reading(r.raw_data)]
+
+    # Si ese día la persona tuvo además una marca aceptada o puesta a mano
+    accepted, people = set(), list({r.employee_id for r in found if r.employee_id})
+    for i in range(0, len(people), 500):
+        for who, when, text in db.query(AttendanceRecord.employee_id, AttendanceRecord.event_time, raw).filter(
+                AttendanceRecord.employee_id.in_(people[i:i + 500]), AttendanceRecord.event_time >= start, AttendanceRecord.event_time < end):
+            if not rejected_reading(text):
+                accepted.add((who, when.date()))
+    main, names = devices.get_device(db), {d.id: devices.device_name(d) for d in devices.all_devices(db)}
+    rows = [dict(_serialize(r), reason=rejected_reading(r.raw_data), device=names.get(r.device_id or (main.id if main else None)),
+                 only_mark=(r.employee_id, r.event_time.date()) not in accepted) for r in found]
+    return [r for r in rows if r["only_mark"]] if only_mark else rows
+
+
+@router.get("/rejected")
+def list_rejected(page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200), rows=Depends(_rejected)):
+    return dict(total=len(rows), only_mark=sum(r["only_mark"] for r in rows), page=page, pages=max(1, -(-len(rows) // page_size)),
+                items=rows[(page - 1) * page_size:page * page_size])
+
+
+@router.get("/rejected/excel")
+def export_rejected(rows=Depends(_rejected)):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Lecturas rechazadas"
+    sheet.append(["Fecha", "Hora", "Código", "Nombre", "Departamento", "Terminal", "Medio", "Motivo", "Única del día"])
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+    for r in rows:
+        when = datetime.fromisoformat(r["event_time"])
+        sheet.append([when.date(), when.time()])
+        values = (r["employee_code"], r["employee_name"], r["department"], r["device"], METHODS.get(r["auth_method"], r["auth_method"]), r["reason"], "Sí" if r["only_mark"] else "No")
+        for column, value in enumerate(values, 3):
+            cell = sheet.cell(sheet.max_row, column, value or "")
+            cell.data_type = "s"  # Un nombre nunca se interpreta como fórmula
+    for column, width in zip("ABCDEFGHI", (12, 10, 14, 36, 26, 22, 12, 46, 14)):
+        sheet.column_dimensions[column].width = width
+    sheet.freeze_panes = "A2"
+    output = io.BytesIO()
+    book.save(output)
+    output.seek(0)
+    return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f'attachment; filename="lecturas_rechazadas_{date.today()}.xlsx"'})
+
+
 def _serialize(r: AttendanceRecord) -> dict:
     emp = r.employee
     return {
@@ -239,6 +320,7 @@ def _serialize(r: AttendanceRecord) -> dict:
         "event_type": r.event_type,
         "auth_method": r.auth_method,
         "is_late": r.is_late,
+        "rejected": rejected_reading(r.raw_data),
         "temperature": r.temperature,
     }
 

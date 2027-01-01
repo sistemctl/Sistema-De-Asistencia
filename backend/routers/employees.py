@@ -27,6 +27,7 @@ from backend.models import (
     Position, Schedule,
 )
 from backend.services import devices
+from backend.utils import rejected_reading
 from backend.services.audit import log_action
 from backend.schemas import (
     EmployeeCreate, EmployeeOut, EmployeeUpdate,
@@ -288,30 +289,50 @@ def list_employees(
     return devices.fill_pending(db, q.order_by(Employee.last_name, Employee.id).offset(skip).limit(limit).all())
 
 
-@router.get("/device-capture")
-def capture_photo_from_device(device_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(require_admin)):
-    """Captura una foto de rostro en tiempo real usando la cámara del biométrico Hikvision."""
-    import requests
-    from requests.auth import HTTPDigestAuth
-    from fastapi import Response
+class CaptureBody(BaseModel):
+    device_id: Optional[int] = None
 
+
+_capturing: set[int] = set()
+
+
+def _capture(db: Session, device_id: Optional[int], action):
+    """Una captura en un equipo: la persona está frente a él. No retiene la base mientras se espera."""
     cfg = devices.get_device(db, device_id)
     if not cfg:
-        raise HTTPException(status_code=400, detail="Configuración del dispositivo no encontrada")
-
-    url = f"http://{cfg.ip_address}:{cfg.port}/ISAPI/Streaming/channels/101/picture"
+        raise HTTPException(status_code=404, detail="Ese biométrico no existe")
+    db.expunge(cfg)
+    db.rollback()
+    if cfg.id in _capturing:
+        raise HTTPException(status_code=409, detail=f"{devices.device_name(cfg)} ya está esperando a otra persona")
+    _capturing.add(cfg.id)
     try:
-        r = requests.get(
-            url,
-            auth=HTTPDigestAuth(cfg.username, cfg.password),
-            timeout=8
-        )
-        if r.status_code == 200:
-            return Response(content=r.content, media_type="image/jpeg")
-        else:
-            raise HTTPException(status_code=r.status_code, detail=f"El biométrico devolvió error: {r.status_code}")
-    except requests.exceptions.RequestException as e:
-        raise HTTPException(status_code=503, detail=f"No se pudo conectar con el biométrico: {str(e)}")
+        with devices.connect(cfg) as client:
+            if not client.check_online():
+                raise HTTPException(status_code=503, detail=f"{devices.device_name(cfg)} está fuera de línea")
+            return action(client)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning(f"Captura en {devices.device_name(cfg)}: {e}")
+        raise HTTPException(status_code=502, detail=str(e) if type(e) is Exception else "El equipo dejó de responder. Inténtalo de nuevo.")
+    finally:
+        _capturing.discard(cfg.id)
+
+
+@router.post("/device-capture/face")
+def capture_face(body: CaptureBody, db: Session = Depends(get_db), _=Depends(require_admin)):
+    """Toma el rostro en el equipo y lo devuelve para revisarlo. No cambia la foto de nadie."""
+    from fastapi import Response
+    return Response(content=_capture(db, body.device_id, lambda client: client.capture_face()), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/device-capture/card")
+def capture_card(body: CaptureBody, employee_id: Optional[int] = None, db: Session = Depends(get_db), _=Depends(require_admin)):
+    """Lee el número de una tarjeta en el equipo. Si ya es de otra persona, lo dice. No guarda nada."""
+    number = _capture(db, body.device_id, lambda client: client.capture_card())
+    _check(db, dict(card_number=number), employee_id)
+    return {"card_number": number}
 
 
 @router.get("/device-options")
@@ -510,7 +531,7 @@ async def upload_photo(
     emp_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    _=Depends(require_admin),
+    current_user=Depends(require_admin),
 ):
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
@@ -538,6 +559,7 @@ async def upload_photo(
         # Guardar en disco como JPEG con calidad 85 y optimizado
         filename = f"{emp.employee_code}.jpg"
         dest = UPLOADS_DIR / filename
+        before = dest.read_bytes() if emp.photo_path == f"faces/{filename}" and dest.exists() else None
         img.save(dest, format="JPEG", quality=85, optimize=True)
     except Exception as img_err:
         raise HTTPException(status_code=400, detail=f"Error al procesar la imagen: {img_err}")
@@ -548,6 +570,12 @@ async def upload_photo(
     # Enviar la foto a los biométricos activos; si alguno la rechaza, avisar
     results = devices.push_to_active(db, [emp], photo=True)
     problems = [f"{r['device']}: {r['photo_error'] or r['error']}" for r in results if r["photo_error"] or (r["online"] and r["error"])]
+    sent = [r for r in results if r["online"]]
+    if before and sent and all(r["photo_error"] for r in sent):
+        # Ningún equipo la aceptó: sigue valiendo la anterior
+        dest.write_bytes(before)
+        raise HTTPException(status_code=400, detail=f"Se conserva la foto anterior: {' | '.join(problems)}")
+    log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"Foto cambiada a {emp.employee_code} ({emp.full_name})")
     if problems:
         raise HTTPException(status_code=400, detail=f"Fallo al sincronizar con el biométrico: {' | '.join(problems)}")
 
@@ -976,6 +1004,7 @@ def get_employee_attendance_summary(
             "auth_method": r.auth_method or "-",
             "is_late": r.is_late,
             "device_name": device_names.get(r.device_id),
+            "rejected": rejected_reading(r.raw_data),
         })
 
     person = devices.person_devices(db, emp)

@@ -268,7 +268,7 @@ const DashboardPage = {
         ${UI.avatar(name, rec.photo_path)}
         <div class="grow">
           <div class="person-name">${UI.esc(name)}</div>
-          <div class="person-meta">${UI.esc([rec.department || 'Sin departamento', rec.device_name].filter(Boolean).join(' · '))}</div>
+          <div class="person-meta">${UI.esc([rec.department || 'Sin departamento', rec.device_name].filter(Boolean).join(' · '))}</div>${UI.rejected(rec.rejected)}
         </div>
         ${label}
         <div class="person-end">${time}</div>

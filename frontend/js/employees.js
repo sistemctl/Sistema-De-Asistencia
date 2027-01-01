@@ -125,7 +125,7 @@ const EmployeesPage = {
     const e = this.items.find(x => x.id === id);
     UI.menu(button, [
       { label: 'Ver ficha', run: () => this.showProfile(id) },
-      e.is_active && { label: 'Registrar huella', run: () => this.enrollFingerprint(id) },
+      e.is_active && { label: 'Registrar en la terminal', hint: 'Rostro, huella o tarjeta', run: () => this.enroll(id) },
       e.qr_enabled && { label: 'Imprimir carné', run: () => this.showBadge(id) },
       e.is_active && { label: 'Enviar al biométrico', run: () => this.syncEmployeeToDevice(id) },
       e.is_active && { label: 'Desactivar', hint: 'Deja de marcar y conserva su historial', run: () => this.deactivate(id, UI.name(e.full_name)) },
@@ -451,11 +451,11 @@ const EmployeesPage = {
         ${UI.table([
           ['Fecha', r => new Date(r.event_time).toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short' }), 'cell-date'],
           ['Hora', r => new Date(r.event_time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }), 'cell-time'],
-          ['Tipo', r => `${types[r.event_type] || 'Marca'}${r.is_late && r.event_type === 'entry' ? ' <span class="badge badge-yellow">Tarde</span>' : ''}`],
+          ['Tipo', r => `${types[r.event_type] || 'Marca'}${r.is_late && r.event_type === 'entry' ? ' <span class="badge badge-yellow">Tarde</span>' : ''} ${UI.rejected(r.rejected)}`],
           ['Medio', r => `${UI.method(r.auth_method)}${r.device_name ? `<div class="cell-note">${UI.esc(r.device_name)}</div>` : ''}`],
         ], records)}`,
         `${isAdmin ? `
-          ${emp.is_active ? button('Registrar huella', `EmployeesPage.enrollFingerprint(${id})`) : ''}
+          ${emp.is_active ? button('Registrar en la terminal', `EmployeesPage.enroll(${id})`) : ''}
           ${item?.qr_enabled ? button('Imprimir carné', `EmployeesPage.showBadge(${id})`) : ''}` : ''}
          ${button('Ver reporte', `Modal.close(); ReportsPage.openForEmployee(${id})`)}
          ${isAdmin ? button('Editar', `EmployeesPage.openForm(${id})`, 'btn-primary') : button('Cerrar', 'Modal.close()')}`);
@@ -496,7 +496,7 @@ const EmployeesPage = {
           <div class="photo-actions">
             <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('fPhotoInput').click()">Elegir archivo</button>
             <button type="button" class="btn btn-secondary btn-sm" onclick="EmployeesPage.startWebcam()">Usar cámara</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="EmployeesPage.captureFromDevice()">Tomar en el biométrico</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="EmployeesPage.captureFromDevice(this)">Tomar en la terminal</button>
           </div>
           <div class="field-hint">Al guardar se envía al biométrico para el reconocimiento facial.</div>
         </div>
@@ -545,9 +545,9 @@ const EmployeesPage = {
             ${UI.toggle('fQrEnabled', 'Carné con código QR', { checked: emp?.qr_enabled })}
           </div>
         </div>
-        <div class="field"><label for="fCard">Número de tarjeta (opcional)</label><input id="fCard" value="${v('card_number')}" ${emp?.qr_enabled ? 'readonly' : ''} />
+        <div class="field"><label for="fCard">Número de tarjeta (opcional)</label><div class="input-action"><input id="fCard" value="${v('card_number')}" ${emp?.qr_enabled ? 'readonly' : ''} />${emp?.qr_enabled ? '' : `<button type="button" class="btn btn-secondary" onclick="EmployeesPage.readCard(this, ${id})">Leer en la terminal</button>`}</div>
           ${emp?.qr_enabled ? '<div class="field-hint">Es el código de su carné QR.</div>' : ''}</div>
-        <p class="field-hint">La huella se registra con el empleado ya guardado, desde su ficha o desde «Más acciones» en la lista.</p>
+        <p class="field-hint">La huella se registra con el empleado ya guardado, con «Registrar en la terminal».</p>
       </section>`,
       `<button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
        <button class="btn btn-primary" id="btnSaveEmployee" onclick="EmployeesPage.saveEmployee(${id})">Guardar</button>`);
@@ -715,6 +715,8 @@ const EmployeesPage = {
       if (!deviceError && !photoError) this.savedMessage(current, 'Empleado guardado');
       Modal.close();
       if (window.location.hash.startsWith('#device')) DevicePage.refreshPeople(); else this.loadTable();
+      // Recién creado y sin foto: se ofrece registrarlo en la terminal
+      if (!id && !this.selectedPhotoFile && (await this.captureDevices(saved.id)).some(d => d.is_online)) this.enroll(saved.id, { isNew: true });
     } catch (e) {
       button.classList.remove('btn-loading');
       const [wrong] = Object.keys(e.fields || {});
@@ -792,27 +794,61 @@ const EmployeesPage = {
     }, 'image/jpeg', 0.9);
   },
 
-  async captureFromDevice() {
-    Toast.show('Abriendo la cámara del biométrico…', 'info');
-    this.stopWebcam();
-    
+  /* Terminales donde se puede registrar a alguien: las activas de asistencia y, si ya existe, solo donde marca */
+  async captureDevices(id = null) {
+    let readers = [];
+    try { readers = ((await API.get('/api/device/status')).devices || []).filter(d => d.is_active && d.purpose !== 'access'); } catch (e) { return []; }
+    if (!id) return readers;
     try {
-      const response = await fetch('/api/employees/device-capture', {
-        headers: { 'Authorization': `Bearer ${API.token()}` }
-      });
-      
-      if (!response.ok) {
-        let msg = 'Error al capturar desde el dispositivo';
-        try { msg = (await response.json()).detail || msg; } catch(e) { console.warn(e); }
-        throw new Error(msg);
+      const allowed = new Set((await API.get(`/api/employees/${id}/devices`)).filter(d => d.allowed).map(d => d.id));
+      return readers.filter(d => allowed.has(d.id));
+    } catch (e) { return readers; }
+  },
+
+  /* Desde el formulario: con varias terminales pregunta en cuál está la persona */
+  async pickDevice(button, run) {
+    const readers = await this.captureDevices();
+    if (!readers.length) return Toast.show('No hay terminales activas', 'warning');
+    if (readers.length === 1) return run(readers[0]);
+    UI.menu(button, readers.map(d => ({ label: d.name, hint: d.is_online ? 'La persona está frente a esta terminal' : 'Sin conexión', run: () => run(d) })));
+  },
+
+  async takeFace(device) {
+    const r = await fetch('/api/employees/device-capture/face', { method: 'POST', headers: API.headers(), body: JSON.stringify({ device_id: device }) });
+    if (!r.ok) throw await API.error(r);
+    return r.blob();
+  },
+
+  captureFromDevice(button) {
+    this.stopWebcam();
+    return this.pickDevice(button, async d => {
+      button.classList.add('btn-loading');
+      Toast.show(`Pide a la persona que mire la cámara de ${UI.esc(d.name)}`, 'info', 7000);
+      try {
+        this.setPhoto(await this.takeFace(d.id));
+        Toast.show('Foto tomada. Revísala: se cambia al guardar', 'success');
+      } catch (e) {
+        Toast.show(UI.esc(e.message), 'error');
+      } finally {
+        button.classList.remove('btn-loading');
       }
-      
-      const blob = await response.blob();
-      this.setPhoto(blob);
-      Toast.show('Foto tomada en el biométrico', 'success');
-    } catch(err) {
-      Toast.show(err.message, 'error');
-    }
+    });
+  },
+
+  readCard(button, id) {
+    return this.pickDevice(button, async d => {
+      button.classList.add('btn-loading');
+      Toast.show(`Acerca la tarjeta a ${UI.esc(d.name)}`, 'info', 7000);
+      try {
+        const { card_number } = await API.post(`/api/employees/device-capture/card${id ? `?employee_id=${id}` : ''}`, { device_id: d.id });
+        const input = document.getElementById('fCard');
+        if (input) { input.value = card_number; Toast.show('Tarjeta leída. Se guarda al guardar el empleado', 'success'); }
+      } catch (e) {
+        Toast.show(UI.esc(e.message), 'error');
+      } finally {
+        button.classList.remove('btn-loading');
+      }
+    });
   },
 
   // ── Carné ──────────────────────────────────────────────────────────────────
@@ -977,55 +1013,121 @@ const EmployeesPage = {
     }
   },
 
-  async enrollFingerprint(id) {
-    let emp = null;
-    let readers = [];
-    try { emp = await API.get(`/api/employees/${id}`); } catch (e) { /* el nombre es opcional */ }
-    try { readers = ((await API.get('/api/device/status')).devices || []).filter(d => d.is_active && d.purpose !== 'access'); } catch (e) { /* se usa el principal */ }
+  // ── Registrar en la terminal: rostro, huella y tarjeta ─────────────────────
+  async enroll(id, { start = 'face', isNew = false } = {}) {
+    let emp, readers;
     try {
-      const allowed = new Set((await API.get(`/api/employees/${id}/devices`)).filter(d => d.allowed).map(d => d.id));
-      readers = readers.filter(d => allowed.has(d.id));
-    } catch (e) { /* el servidor lo revisa */ }
-    this._enrollEmpId = id;
+      [emp, readers] = await Promise.all([API.get(`/api/employees/${id}`), this.captureDevices(id)]);
+    } catch (e) {
+      return Toast.show(UI.esc(e.message), 'error');
+    }
+    if (!readers.length) return Toast.show('Esta persona no marca en ninguna terminal activa', 'warning');
+    this._enroll = { id, emp, photo: null, card: null };
     const fingers = ['Pulgar', 'Índice', 'Medio', 'Anular', 'Meñique'];
     const hand = (name, first) => `<optgroup label="${name}">${fingers.map((f, i) => `<option value="${first + i}" ${first + i === 2 ? 'selected' : ''}>${f}</option>`).join('')}</optgroup>`;
-
-    Modal.open('Registrar huella', `
-      <div id="fpEnrollSetup">
-        <p class="form-intro">Huella de <strong>${UI.esc(UI.name(emp?.full_name) || 'este empleado')}</strong>. Elige el dedo, inicia la captura y pide que lo ponga en el lector del biométrico.</p>
-        <div class="field"><label for="fpFingerSelect">Dedo</label>
-          <select id="fpFingerSelect">${hand('Mano derecha', 1)}${hand('Mano izquierda', 6)}</select></div>
-        ${readers.length > 1 ? `<div class="field"><label for="fpDevice">Dónde está la persona</label><select id="fpDevice">${UI.options(readers)}</select><div class="field-hint">La huella se copia después a los demás equipos donde marca o entra.</div></div>` : ''}
+    const choice = (kind, title, hint, off = false) => `<label class="choice"><input type="radio" name="enKind" value="${kind}" ${kind === start ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${title}<small>${hint}</small></span></label>`;
+    Modal.open('Registrar en la terminal', `
+      <div id="enSetup">
+        <p class="form-intro">${isNew ? 'Empleado guardado. ' : ''}<strong>${UI.esc(UI.name(emp.full_name))}</strong> debe estar frente a la terminal.${isNew ? ' Si no está, puedes hacerlo después desde su ficha.' : ''}</p>
+        ${readers.length > 1 ? `<div class="field"><label for="enDevice">Dónde está la persona</label><select id="enDevice">${UI.options(readers)}</select><div class="field-hint">Después se envía a los demás equipos donde marca o entra.</div></div>` : `<input type="hidden" id="enDevice" value="${readers[0].id}">`}
+        <div class="choices" role="radiogroup" aria-label="Qué se registra">
+          ${choice('face', 'Rostro', emp.photo_path ? 'Cambia la foto que tiene ahora. Primero la ves y la confirmas.' : 'Todavía no tiene foto. Primero la ves y la confirmas.')}
+          ${choice('finger', 'Huella', 'La terminal puede pedir el mismo dedo 2 o 3 veces.')}
+          ${choice('card', 'Tarjeta', emp.qr_enabled ? 'Usa carné con código QR. Para usar una tarjeta, desactívalo en «Editar».' : emp.card_number ? `Reemplaza la ${UI.esc(emp.card_number)}.` : 'Se lee el número al acercarla.', emp.qr_enabled)}
+        </div>
+        <div class="field" id="enFingerField" hidden><label for="enFinger">Dedo</label><select id="enFinger">${hand('Mano derecha', 1)}${hand('Mano izquierda', 6)}</select></div>
       </div>
-      <div class="fp-progress" id="fpEnrollProgress" hidden>
-        <div class="spinner"></div>
-        <h3>Pon el dedo en el lector</h3>
-        <p>El biométrico puede pedir el mismo dedo 2 o 3 veces. No cierres esta ventana.</p>
-      </div>`,
-      `<button class="btn btn-secondary" onclick="Modal.close()" id="fpCancelBtn">Cancelar</button>
-       <button class="btn btn-primary" id="fpStartBtn" onclick="EmployeesPage.startFingerCapture()">Iniciar captura</button>`);
+      <div class="fp-progress" id="enWait" hidden aria-live="polite"><div class="spinner"></div><h3 id="enWaitTitle"></h3><p>No cierres esta ventana. Mientras tanto nadie puede marcar en esa terminal.</p></div>
+      <div class="enroll-check" id="enCheck" hidden></div>`, `
+      <button class="btn btn-secondary" id="enCancel" onclick="Modal.close()">${isNew ? 'Ahora no' : 'Cancelar'}</button>
+      <button class="btn btn-secondary" id="enAgain" hidden>Repetir</button>
+      <button class="btn btn-primary" id="enGo">Empezar</button>`);
+    const paint = () => { document.getElementById('enFingerField').hidden = document.querySelector('[name=enKind]:checked').value !== 'finger'; };
+    document.querySelectorAll('[name=enKind]').forEach(i => i.addEventListener('change', paint));
+    paint();
+    document.getElementById('enGo').onclick = () => this.enrollStart();
+    document.getElementById('enAgain').onclick = () => this.enrollStart();
   },
 
-  async startFingerCapture() {
-    const el = id => document.getElementById(id);
-    const finger = parseInt(el('fpFingerSelect').value), device = el('fpDevice')?.value;
-    const waiting = on => {
-      if (!el('fpEnrollSetup')) return; // se cerró la ventana
-      el('fpEnrollSetup').hidden = on;
-      el('fpEnrollProgress').hidden = !on;
-      el('fpStartBtn').hidden = on;
-      el('fpCancelBtn').disabled = on;
-    };
-    waiting(true);
+  enrollShow(step) {
+    const el = key => document.getElementById(key);
+    if (!el('enSetup')) return false; // se cerró la ventana
+    el('enSetup').hidden = step !== 'setup';
+    el('enWait').hidden = step !== 'wait';
+    el('enCheck').hidden = step !== 'check';
+    el('enGo').hidden = step === 'wait';
+    el('enAgain').hidden = step !== 'check';
+    el('enCancel').disabled = step === 'wait';
+    return true;
+  },
+
+  async enrollStart() {
+    const el = key => document.getElementById(key), job = this._enroll;
+    const kind = document.querySelector('[name=enKind]:checked').value, device_id = Number(el('enDevice').value), finger_id = Number(el('enFinger').value);
+    el('enWaitTitle').textContent = { face: 'Mira la cámara de la terminal', finger: 'Pon el dedo en el lector', card: 'Acerca la tarjeta a la terminal' }[kind];
+    this.enrollShow('wait');
     try {
-      const res = await API.post(`/api/employees/${this._enrollEmpId}/fingerprint/enroll`, { finger_id: finger, ...(device ? { device_id: Number(device) } : {}) });
-      Modal.close();
-      Toast.show(`Huella registrada${res?.quality != null ? ` (calidad: ${res.quality})` : ''}${res?.not_copied?.length ? `. No se pudo copiar a: ${UI.esc(res.not_copied.join(', '))}` : ''}`, res?.not_copied?.length ? 'warning' : 'success');
-      if (window.location.hash.startsWith('#device')) DevicePage.refreshPeople();
+      if (kind === 'finger') {
+        const res = await API.post(`/api/employees/${job.id}/fingerprint/enroll`, { finger_id, device_id });
+        return this.enrollDone(`Huella registrada${res?.quality != null ? ` (calidad: ${res.quality})` : ''}${res?.not_copied?.length ? `. No se pudo copiar a: ${UI.esc(res.not_copied.join(', '))}` : ''}`, res?.not_copied?.length ? 'warning' : 'success');
+      }
+      if (kind === 'face') job.photo = await this.takeFace(device_id);
+      else job.card = (await API.post(`/api/employees/device-capture/card?employee_id=${job.id}`, { device_id })).card_number;
+      if (this._enroll !== job || !this.enrollShow('check')) return;
+      const check = el('enCheck');
+      if (kind === 'face') {
+        const now = job.emp.photo_path;
+        check.innerHTML = `<p class="form-intro">¿La cara se ve completa, de frente y con buena luz?</p>
+          <div class="enroll-photos">${now ? `<figure><img src="/uploads/${UI.esc(now)}" alt=""><figcaption>Foto actual</figcaption></figure>` : ''}<figure><img id="enPhoto" alt="Foto tomada en la terminal"><figcaption>Foto nueva</figcaption></figure></div>`;
+        el('enPhoto').src = URL.createObjectURL(job.photo);
+      } else {
+        check.innerHTML = `<p class="form-intro">Se leyó la tarjeta <strong>${UI.esc(job.card)}</strong>.${job.emp.card_number && job.emp.card_number !== job.card ? ` Reemplaza a la ${UI.esc(job.emp.card_number)}, que dejará de funcionar.` : ''}</p>`;
+      }
+      el('enGo').textContent = kind === 'face' ? 'Usar esta foto' : 'Guardar tarjeta';
+      el('enGo').onclick = () => this.enrollSave(kind);
     } catch (e) {
-      waiting(false);
-      if (el('fpStartBtn')) el('fpStartBtn').textContent = 'Reintentar';
-      Toast.show(e.message || 'No se pudo registrar la huella', 'error');
+      this.enrollBack();
+      Toast.show(UI.esc(e.message), 'error', 7000);
     }
+  },
+
+  enrollBack() {
+    if (!this.enrollShow('setup')) return;
+    const go = document.getElementById('enGo');
+    go.textContent = 'Reintentar';
+    go.onclick = () => this.enrollStart();
+  },
+
+  async enrollSave(kind) {
+    const job = this._enroll, button = document.getElementById('enGo');
+    button.classList.add('btn-loading');
+    try {
+      if (kind === 'face') {
+        const form = new FormData();
+        form.append('file', new File([job.photo], 'rostro.jpg', { type: 'image/jpeg' }));
+        await API.postForm(`/api/employees/${job.id}/photo`, form);
+        this.enrollDone('Rostro registrado', 'success');
+      } else {
+        const saved = await API.put(`/api/employees/${job.id}`, { card_number: job.card });
+        Modal.close();
+        this.savedMessage(saved, 'Tarjeta registrada');
+        this.afterEnroll();
+      }
+    } catch (e) {
+      button.classList.remove('btn-loading');
+      this.enrollBack();
+      Toast.show(UI.esc(e.message), 'error', 7000);
+    }
+  },
+
+  enrollDone(text, type) {
+    Modal.close();
+    Toast.show(text, type, 6000);
+    this.afterEnroll();
+  },
+
+  afterEnroll() {
+    if (window.location.hash.startsWith('#device')) DevicePage.refreshPeople();
+    else if (document.getElementById('btnNewEmp') || document.getElementById('btnClearFilters')) this.loadTable();
   },
 };

@@ -48,6 +48,7 @@ function placeMainActions() {
 const AttendanceScreen = tabbedPage('attendance', () => [
   ['records', 'Registros diarios', c => AttendancePage.renderRecords(c)],
   ['recent', 'Últimos movimientos', c => AttendancePage.renderRecent(c)],
+  ['rejected', 'Lecturas rechazadas', c => RejectedPage.render(c)],
 ], {
   action: () => Auth.canManageEmployees() && `<button class="btn btn-primary" onclick="AttendancePage.openManualPunchModal()">${Icons.plus()} Registrar marcación</button>`,
 });

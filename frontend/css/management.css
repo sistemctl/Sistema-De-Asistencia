@@ -287,6 +287,14 @@ button.cal-chip:hover { background: var(--surface-3); }
 .door-foot { margin-top: 12px; }
 .report-remove { margin-top: 10px; }
 .sheet-devices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.list-note { margin-bottom: 10px; font-size: .875rem; }
+.input-action { display: flex; gap: 8px; }
+.input-action input { flex: 1; min-width: 0; }
+.input-action .btn { flex-shrink: 0; }
+.enroll-photos { display: flex; justify-content: center; gap: 16px; }
+.enroll-photos figure { flex: 0 1 220px; margin: 0; text-align: center; font-size: .8125rem; color: var(--text-2); }
+.enroll-photos img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.badge.rejected { margin-top: 3px; font-weight: 500; }
 .fix-groups { display: grid; gap: 16px; margin-top: 16px; }
 .fix-groups h3 small { margin-left: 4px; font-weight: 400; color: var(--text-3); }
 .fix-list { margin-top: 8px; }
@@ -313,6 +321,7 @@ button.cal-chip:hover { background: var(--surface-3); }
 .fixed-time { width: 130px; padding-left: 13px; font-size: .875rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .rules-save { gap: 10px; }
 .rules-after { margin-top: 16px; }
+.list-note { margin-bottom: 10px; font-size: .875rem; }
 .input-action { display: flex; gap: 8px; }
 .restore-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 14px; font-size: .875rem; }
 .restore-row span { flex: 1; min-width: 140px; overflow-wrap: anywhere; }

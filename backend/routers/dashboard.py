@@ -13,7 +13,7 @@ from backend.models import AttendanceRecord, Employee, EmployeeLeave
 from backend.services.assets import photo_ref
 from backend.services.attendance_processor import GROUPS, LEAVES, group_days, late_text
 from backend.services.devices import active_devices, names_if_several
-from backend.utils import get_local_now
+from backend.utils import get_local_now, rejected_reading
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -81,6 +81,7 @@ def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(r
             "photo_path": photo_ref(emp.photo_path) if emp else None,
             "is_late": r.is_late,
             "device_name": names.get(r.device_id),
+            "rejected": rejected_reading(r.raw_data),
             "department": emp.department.name if (emp and emp.department) else None
         })
     return result

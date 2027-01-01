@@ -342,8 +342,11 @@ class HikvisionClient:
         # Si el rostro ya existe, borrarlo y reintentar una vez (comportamiento de "actualizar foto").
         if not r.ok and self._face_sub_code(r) == "deviceUserAlreadyExistFace":
             logger.info(f"El usuario {user_id} ya tenía rostro; se elimina y se vuelve a subir la nueva foto.")
+            previous = self._stored_face(user_id)
             self.delete_face_photo(user_id)
             r = self._post_face(user_id, photo_bytes)
+            if not r.ok and previous and not self._post_face(user_id, previous).ok:
+                logger.error(f"El equipo rechazó la foto nueva de {user_id} y tampoco recibió la anterior")
 
         try:
             r.raise_for_status()
@@ -377,6 +380,72 @@ class HikvisionClient:
                     raise json_err
             # Si no pudimos parsear el JSON o no coincide, lanzar el error genérico
             raise Exception(f"Error HTTP {r.status_code} al subir la foto al biométrico: {r.text or str(e)}")
+
+    def _stored_face(self, user_id: str) -> Optional[bytes]:
+        """El rostro que el equipo tiene ahora, para devolverlo si no acepta el nuevo."""
+        try:
+            url = (self.find_user(user_id) or {}).get("faceURL")
+            return self._picture(url) if url else None
+        except Exception as e:
+            logger.warning(f"No se pudo guardar el rostro anterior de {user_id}: {e}")
+            return None
+
+    def _picture(self, url: str) -> Optional[bytes]:
+        """Descarga una imagen del equipo. La dirección que informa se pide siempre a este mismo equipo."""
+        from urllib.parse import urlsplit
+        parts = urlsplit(url)
+        root = self.base_url.split("/ISAPI")[0]
+        r = self.session.get(f"{root}{parts.path}{'?' + parts.query if parts.query else ''}", timeout=self.timeout)
+        return r.content if r.ok and r.content[:2] == b"\xff\xd8" else None
+
+    def capture_face(self, seconds: int = 40) -> bytes:
+        """Abre la cámara del terminal, espera a que la persona la mire y devuelve la foto. No guarda nada en el equipo."""
+        import re
+        import time
+        end = time.monotonic() + seconds
+        body = ('<?xml version="1.0" encoding="UTF-8"?><CaptureFaceDataCond version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">'
+                "<captureInfrared>false</captureInfrared><dataType>url</dataType></CaptureFaceDataCond>")
+        r = self.session.post(f"{self.base_url}/AccessControl/CaptureFaceData", data=body, headers={"Content-Type": "application/xml"}, timeout=seconds + 5)
+        while True:
+            start, stop = r.content.find(b"\xff\xd8\xff"), r.content.rfind(b"\xff\xd9")
+            if r.ok and 0 <= start < stop:  # algunos modelos mandan la foto en la misma respuesta
+                return r.content[start:stop + 2]
+            found = {tag: value for tag, value in re.findall(r"<(faceDataUrl|captureProgress|subStatusCode|statusString)[^>]*>([^<]*)</", r.text)}
+            if r.ok and found.get("faceDataUrl"):
+                photo = self._picture(found["faceDataUrl"].replace("&amp;", "&"))
+                if photo:
+                    return photo
+                raise Exception("El equipo tomó la foto, pero no la entregó. Inténtalo de nuevo.")
+            if not r.ok or "captureProgress" not in found:
+                reason = {"deviceBusy": "El equipo está ocupado. Espera unos segundos e inténtalo de nuevo.", "notSupport": "Este equipo no permite tomar el rostro desde el sistema.",
+                          "captureTimeout": "Nadie se puso frente a la cámara a tiempo."}.get(found.get("subStatusCode"), "El equipo no tomó la foto. Pide a la persona que mire de frente y quítale gorra o tapabocas.")
+                raise Exception(reason)
+            if time.monotonic() > end:
+                raise Exception("Nadie se puso frente a la cámara a tiempo.")
+            time.sleep(1)
+            r = self.session.get(f"{self.base_url}/AccessControl/CaptureFaceData/Progress", timeout=self.timeout)
+
+    def capture_card(self, seconds: int = 40) -> str:
+        """Espera a que acerquen una tarjeta al terminal y devuelve su número. No guarda nada en el equipo."""
+        import time
+        end = time.monotonic() + seconds
+        while True:
+            try:
+                r = self.session.get(f"{self.base_url}/AccessControl/CaptureCardInfo?format=json", timeout=max(1, end - time.monotonic()) + 2)
+            except requests.exceptions.Timeout:
+                raise Exception("No se acercó ninguna tarjeta a tiempo.")
+            try:
+                data = r.json()
+            except ValueError:
+                data = {}
+            number = str((data.get("CardInfo") or {}).get("cardNo") or "").strip()
+            if r.ok and number:
+                return number
+            if data.get("subStatusCode") == "notSupport":
+                raise Exception("Este equipo no permite leer tarjetas desde el sistema.")
+            if time.monotonic() + 1 > end:
+                raise Exception("No se acercó ninguna tarjeta a tiempo.")
+            time.sleep(1)
 
     # ── Huella dactilar ───────────────────────────────────────────────────────
 

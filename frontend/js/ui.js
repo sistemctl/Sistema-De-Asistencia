@@ -237,6 +237,8 @@ const UI = {
   },
 
   /* Fila de configuración: texto a la izquierda, control e interruptor a la derecha */
+  rejected: why => why ? `<span class="badge badge-gray rejected" title="${UI.esc(why)}. Cuenta como marca.">Lectura rechazada</span>` : '',
+
   settingRow(title, hint, control = '', toggleId = '') {
     return `
       <div class="rule-row">

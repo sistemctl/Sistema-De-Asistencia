@@ -62,6 +62,8 @@ class Fake:
         self.online, self.auth, self.clock_error, self.zone, self.clock_locked = True, True, 0, -5, False
         self.reject_photo = self.ignore_block = False
         # Canal de avisos: los pendientes se entregan al conectarse, como el equipo real
+        # Captura: lo que hay frente al equipo. None: no se acercó nadie. `progress`: veces que dice que todavía no termina
+        self.camera, self.card, self.progress, self.pictures = None, None, 0, {}
         self.stream, self.pending, self.streams, self.stream_logins, self.heartbeat = True, [], 0, 0, 0.3
         fake = self
 
@@ -73,10 +75,18 @@ class Fake:
                 if not fake.online:
                     self.close_connection = True
                     return self.connection.close()
+                if self.path.startswith("/LOCALS/pic/"):
+                    found = fake.camera if "captura" in self.path else fake.pictures.get(self.path.rsplit("/", 1)[1].split(".")[0])
+                    self.send_response(200 if found else 404)
+                    self.send_header("Content-Length", str(len(found or b"")))
+                    self.end_headers()
+                    return self.wfile.write(found or b"")
                 fake.calls.append((self.command, self.path.split("/ISAPI")[1].split("?")[0]))
                 if "subscribeEvent" in self.path:
                     return self.notify()
                 status, body = (200, fake.reply(self.command, self.path, raw)) if fake.auth else (401, "{}")
+                if isinstance(body, tuple):
+                    status, body = 400, (f"<R><subStatusCode>{body[1]}</subStatusCode></R>" if "CaptureFace" in self.path else dict(subStatusCode=body[1], statusString="x"))
                 if body is None:
                     status, body = 400, json.dumps(dict(subStatusCode="faceQualityBad", statusString="x"))
                 body = body if isinstance(body, str) else json.dumps(body)
@@ -170,7 +180,7 @@ class Fake:
         if "UserInfo/Search" in path:
             start = data["UserInfoSearchCond"]["searchResultPosition"]
             wanted = [str(e["employeeNo"]) for e in data["UserInfoSearchCond"].get("EmployeeNoList", [])]
-            rows = [dict(employeeNo=c, name=u["name"], userType="normal", Valid=u.get("valid") or dict(enable=False, endTime="2030-12-31T23:59:59"), numOfFace=int(c in self.faces), numOfFP=len(self.fps.get(c, {})), numOfCard=int(bool(u.get("card"))),
+            rows = [dict(employeeNo=c, name=u["name"], userType="normal", Valid=u.get("valid") or dict(enable=False, endTime="2030-12-31T23:59:59"), numOfFace=int(c in self.faces), **(dict(faceURL=f"http://10.0.0.1/LOCALS/pic/{c}.jpg@WEB1") if c in self.pictures else {}), numOfFP=len(self.fps.get(c, {})), numOfCard=int(bool(u.get("card"))),
                          **(dict(CardInfo=[dict(cardNo=u["card"])]) if u.get("card") else {}))
                     for c, u in self.users.items() if not wanted or c in wanted]
             if not rows:
@@ -194,9 +204,24 @@ class Fake:
                 self.fps.pop(u["employeeNo"], None)
                 self.faces.discard(u["employeeNo"])
         if "FaceDataRecord" in path:
-            if self.reject_photo:
+            code, picture = re.search(rb'"employeeNo": "([^"]+)"', raw).group(1).decode(), raw[raw.find(b"\xff\xd8"):raw.rfind(b"\xff\xd9") + 2]
+            if code in self.faces and code in self.pictures:
+                return None, "deviceUserAlreadyExistFace"
+            if self.reject_photo and picture != getattr(self, "accepts", None):
                 return None
-            self.faces.add(re.search(rb'"employeeNo": "([^"]+)"', raw).group(1).decode())
+            self.faces.add(code)
+            self.pictures[code] = picture
+        if "FDSearch/Delete" in path:
+            self.faces.discard(data["FPID"][0]["value"])
+            self.pictures.pop(data["FPID"][0]["value"], None)
+        if "CaptureFaceData" in path:
+            if not self.camera:
+                return None, "captureTimeout"
+            ready = self.progress <= 0
+            self.progress -= 1
+            return f"<CaptureFaceData><captureProgress>{100 if ready else 40}</captureProgress>{'<faceDataUrl>http://10.0.0.1/LOCALS/pic/captura.jpg@WEB1</faceDataUrl>' if ready else ''}</CaptureFaceData>"
+        if "CaptureCardInfo" in path:
+            return dict(CardInfo=dict(cardNo=self.card)) if self.card else (None, "notSupport")
         if "FingerPrintUpload" in path:
             found = self.fps.get(data["FingerPrintCond"]["employeeNo"], {})
             return dict(FingerPrintInfo=dict(FingerPrintList=[dict(fingerPrintID=i, fingerData=d) for i, d in found.items()]))
