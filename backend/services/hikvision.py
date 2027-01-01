@@ -411,6 +411,7 @@ class HikvisionClient:
                 "<captureInfrared>false</captureInfrared><dataType>url</dataType></CaptureFaceDataCond>")
 
         def start_capture():
+            self.session.close()  # conexión nueva: el equipo cierra la anterior al agotarse la espera
             return self.session.post(f"{self.base_url}/AccessControl/CaptureFaceData", data=body, headers={"Content-Type": "application/xml"}, timeout=40)
 
         r = start_capture()
@@ -424,8 +425,9 @@ class HikvisionClient:
                 if photo:
                     return photo
                 raise Exception("El equipo tomó la foto, pero no la entregó. Inténtalo de nuevo.")
-            if found.get("subStatusCode") == "captureTimeout" and time.monotonic() + 5 < end:
-                time.sleep(0.3)
+            # Al agotarse la espera, algunos equipos tardan unos segundos en soltar la cámara
+            if found.get("subStatusCode") in ("captureTimeout", "deviceBusy") and time.monotonic() + 5 < end:
+                time.sleep(2 if found["subStatusCode"] == "deviceBusy" else 0.5)
                 r = start_capture()
                 continue
             if not r.ok or "captureProgress" not in found:
