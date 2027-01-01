@@ -260,7 +260,8 @@ const DashboardPage = {
   liveRowHtml(rec, time) {
     const name = UI.name(rec.employee_name || rec.full_name);
     const exit = rec.event_type === 'exit';
-    const label = exit ? '<span class="badge badge-gray">Salida</span>'
+    const label = !rec.event_type ? '<span class="badge badge-gray">Marcación</span>'
+      : exit ? '<span class="badge badge-gray">Salida</span>'
       : rec.is_late ? '<span class="badge badge-yellow">Entrada con tardanza</span>'
       : '<span class="badge badge-green">Entrada</span>';
     return `

@@ -957,7 +957,7 @@ def get_employee_attendance_summary(
     """Retorna resumen de asistencia de los últimos 30 días y los últimos 20 registros para el modal de perfil."""
     from datetime import date, timedelta
     from backend.models import AttendanceRecord
-    from backend.services.attendance_processor import process_attendance_report
+    from backend.services.attendance_processor import event_kind, process_attendance_report
     from backend.utils import get_local_now
 
     emp = db.query(Employee).filter(Employee.id == employee_id).first()
@@ -1000,7 +1000,7 @@ def get_employee_attendance_summary(
     for r in raw_records:
         recent_records.append({
             "event_time": r.event_time.isoformat(),
-            "event_type": r.event_type,
+            "event_type": r.event_type if r.auth_method == "manual" else event_kind(r.event_type, emp.schedule),
             "auth_method": r.auth_method or "-",
             "is_late": r.is_late,
             "device_name": device_names.get(r.device_id),

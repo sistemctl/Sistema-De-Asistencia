@@ -55,6 +55,7 @@ const AttendanceScreen = tabbedPage('attendance', () => [
 
 const SchedulesScreen = tabbedPage('schedules', () => [
   ['catalog', 'Horarios', c => SchedulesPage.renderCatalog(c)],
+  ['reference', 'Turnos de referencia', c => ReferenceShiftsPage.render(c)],
   ['matrix', 'Programación semanal', c => SchedulesPage.renderWeeklyMatrix(c)],
   ['calendar', 'Calendario', c => SchedulesPage.renderCalendar(c)],
   ['holidays', 'Festivos', () => HolidaysPage.render()],

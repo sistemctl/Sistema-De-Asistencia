@@ -6,8 +6,9 @@ from typing import List, Dict, Optional
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 from backend.models import (
-    AttendanceJustification, AttendanceRecord, Employee, EmployeeDailySchedule, EmployeeLeave, Holiday, SystemConfig,
+    AttendanceJustification, AttendanceRecord, Employee, EmployeeDailySchedule, EmployeeLeave, Holiday, ReferenceShift, SystemConfig,
 )
+from backend.services import shifts as pairing
 from backend.services.assets import photo_ref
 from backend.utils import get_local_now
 
@@ -29,6 +30,11 @@ def _is_flexible(schedule, config) -> bool:
     if schedule.shift_type == "flexible":
         return True
     return schedule.shift_type == "continuous" and (config.flexible_shift_enable if config else True) and "flex" in (schedule.name or "").lower()
+
+def event_kind(event_type: str, schedule) -> Optional[str]:
+    """Entrada o salida, para las listas de marcaciones. Sin horas fijas no se sabe al recibirla: la hora no basta."""
+    return None if schedule and schedule.shift_type == "flexible" else event_type
+
 
 def _late_minutes(punch_iso: Optional[str], expected: datetime, tolerance: int = 0) -> int:
     """Minutos completos de retraso respecto a la hora programada (07:40 vs 07:30 -> 10).
@@ -70,9 +76,39 @@ def _set_worked(summary: Dict, seconds: float):
     summary["minutes_worked"] = minutes
     summary["hours_worked_str"] = f"{minutes // 60} h {minutes % 60:02d} min"
 
-def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord], target_date: date, config: SystemConfig, daily_schedule = None, is_holiday: bool = False, active_leave = None, justification = None, now: Optional[datetime] = None) -> Dict:
+def _must_check_in(config) -> bool:
+    """Si quien no marca cuenta como no presente, según las reglas generales."""
+    if not config:
+        return True
+    return config.require_checkin and not (config.no_checkin_enable and config.no_checkin_status in ("Present", "Normal"))
+
+
+def _flexible_day(summary: Dict, shifts: list, references: list, config) -> None:
+    """Día de quien no tiene horas fijas: los turnos que empiezan ese día, aunque terminen al siguiente."""
+    for shift in shifts:
+        name, after = pairing.reference(shift, references)
+        summary["turns"].append({
+            "start": shift.start and shift.start.event_time.isoformat(),
+            "end": shift.end and shift.end.event_time.isoformat(),
+            "minutes": shift.minutes, "state": shift.state, "name": name, "minutes_after_start": after,
+        })
+    for n, shift in enumerate(shifts[:2], 1):
+        for key, mark in ((f"entry_{n}", shift.start), (f"exit_{n}", shift.end)):
+            if mark:
+                summary["punches"][key] = mark.event_time.isoformat()
+                summary["auth_methods"][key] = mark.auth_method
+    summary["on_shift"] = any(shift.state == "open" for shift in shifts)
+    summary["missing_punches"] = any(shift.state == "review" for shift in shifts) and (config.require_checkout if config else True)
+    minutes = sum(shift.minutes or 0 for shift in shifts)
+    if minutes:
+        _set_worked(summary, minutes * 60)
+
+
+def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord], target_date: date, config: SystemConfig, daily_schedule = None, is_holiday: bool = False, active_leave = None, justification = None, now: Optional[datetime] = None,
+                            shifts: Optional[list] = None, references: list = ()) -> Dict:
     """
     Calculates the valid punches for an employee on a specific date, based on their schedule and system rules.
+    shifts: turnos ya unidos de quien no tiene horas fijas (ver shifts.py). Sin ellos se unen con las marcaciones recibidas.
     """
     # Determine if there is a daily override, otherwise fallback to static schedule
     is_off = False
@@ -91,6 +127,9 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
                 is_off = False
         else:
             is_off = True
+
+    planned = employee.schedule if is_off else schedule  # en su descanso también puede empezar un turno
+    flexible = bool(planned) and _is_flexible(planned, config)
 
     if is_holiday:
         is_off = True
@@ -167,6 +206,9 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         "leave_type": active_leave.leave_type if active_leave else None,
         "is_early_exit": False,
         "is_off": is_off,
+        "turns": [],                  # sin horas fijas: turnos que empiezan este día, con su entrada, su salida y sus minutos
+        "on_shift": False,            # sin horas fijas: entró y todavía no sale
+        "after_shift": False,         # sin horas fijas: ese día solo salió del turno que empezó el día anterior
         # Horarios con "marcar tardanza en entradas": minutos de retraso en entrada y regreso de almuerzo
         "mark_late_entries": False,
         "missing_entry_1": False,
@@ -174,6 +216,19 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         "late_entry_2_minutes": 0
     }
 
+    if flexible:
+        if shifts is None:
+            shifts = pairing.pair_marks(records, now)
+        started = [s for s in shifts if (s.start or s.end).event_time.date() == target_date]
+        summary["schedule_type"] = "off" if is_off else planned.shift_type
+        if started:
+            summary["is_present"] = True
+            _flexible_day(summary, started, references, config)
+        elif any(s.end and s.end.event_time.date() == target_date for s in shifts):
+            summary["after_shift"], summary["unmarked"] = True, False
+        elif not is_off:
+            summary["is_present"] = not _must_check_in(config)
+        return _apply_justification(summary, justification)
 
     if not schedule:
         # If no schedule, fallback to simply first and last punch of the day
@@ -202,98 +257,70 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
     no_checkin_enable = config.no_checkin_enable if config else True
     no_checkin_status = config.no_checkin_status if config else "Absent"
 
-    if schedule.shift_type in ("continuous", "flexible"):
-        is_flexible_sched = _is_flexible(schedule, config)
+    if schedule.shift_type == "continuous":
+        work_start = parse_time(schedule.work_start_time)
+        work_end = parse_time(schedule.work_end_time)
 
-        work_start = parse_time(schedule.work_start_time) if (schedule.work_start_time and not is_flexible_sched) else None
-        work_end = parse_time(schedule.work_end_time) if (schedule.work_end_time and not is_flexible_sched) else None
-
-        if not is_flexible_sched and (not work_start or not work_end):
+        if not work_start or not work_end:
             return _apply_justification(summary, justification)
 
-        if is_flexible_sched:
-            # Flexible / marking shift logic (First punch = Entry, Last punch = Exit)
-            if day_records:
-                best_entry = day_records[0]
-                summary["punches"]["entry_1"] = best_entry.event_time.isoformat()
-                summary["auth_methods"]["entry_1"] = best_entry.auth_method
-                summary["is_present"] = True
-                summary["is_late"] = False
-                
-                if len(day_records) >= 2:
-                    best_exit = day_records[-1]
-                    summary["punches"]["exit_1"] = best_exit.event_time.isoformat()
-                    summary["auth_methods"]["exit_1"] = best_exit.auth_method
-                else:
-                    if require_checkout:
-                        summary["missing_punches"] = True
-            else:
-                if require_checkin:
-                    if no_checkin_enable:
-                        if no_checkin_status == "Absent":
-                            summary["is_present"] = False
-                        elif no_checkin_status in ["Present", "Normal"]:
-                            summary["is_present"] = True
-                else:
-                    summary["is_present"] = True
+        # Standard continuous shift logic
+        target_start = datetime.combine(target_date, work_start)
+        if work_start > work_end:
+            target_end = datetime.combine(target_date + timedelta(days=1), work_end)
         else:
-            # Standard continuous shift logic
-            target_start = datetime.combine(target_date, work_start)
-            if work_start > work_end:
-                target_end = datetime.combine(target_date + timedelta(days=1), work_end)
+            target_end = datetime.combine(target_date, work_end)
+        mid_point = target_start + (target_end - target_start) / 2
+
+        entries = [r for r in day_records if r.event_time <= mid_point]
+        exits = [r for r in day_records if r.event_time > mid_point]
+
+        if entries:
+            best_entry = min(entries, key=lambda r: abs((r.event_time - target_start).total_seconds()))
+            summary["punches"]["entry_1"] = best_entry.event_time.isoformat()
+            summary["auth_methods"]["entry_1"] = best_entry.auth_method
+            summary["is_present"] = True
+            
+            # Check late based on delay
+            diff_minutes = (best_entry.event_time - target_start).total_seconds() / 60.0
+            if mark_late_enable and diff_minutes > mark_late_limit_minutes:
+                summary["is_late"] = True
+        elif day_records and is_night_shift:
+            # Solo la marca de la mañana siguiente: trabajó, pero no marcó la entrada. No es una tardanza de medio día
+            summary["is_present"] = True
+            summary["missing_punches"] = True
+        elif day_records:
+            best_entry = day_records[0]
+            summary["punches"]["entry_1"] = best_entry.event_time.isoformat()
+            summary["auth_methods"]["entry_1"] = best_entry.auth_method
+            summary["is_present"] = True
+            diff_minutes = (best_entry.event_time - target_start).total_seconds() / 60.0
+            if diff_minutes > mark_late_limit_minutes:
+                summary["is_late"] = True
+        else:
+            if require_checkin:
+                if no_checkin_enable:
+                    if no_checkin_status == "Absent":
+                        summary["is_present"] = False
+                    elif no_checkin_status in ["Present", "Normal"]:
+                        summary["is_present"] = True
             else:
-                target_end = datetime.combine(target_date, work_end)
-            mid_point = target_start + (target_end - target_start) / 2
-
-            entries = [r for r in day_records if r.event_time <= mid_point]
-            exits = [r for r in day_records if r.event_time > mid_point]
-
-            if entries:
-                best_entry = min(entries, key=lambda r: abs((r.event_time - target_start).total_seconds()))
-                summary["punches"]["entry_1"] = best_entry.event_time.isoformat()
-                summary["auth_methods"]["entry_1"] = best_entry.auth_method
                 summary["is_present"] = True
-                
-                # Check late based on delay
-                diff_minutes = (best_entry.event_time - target_start).total_seconds() / 60.0
-                if mark_late_enable and diff_minutes > mark_late_limit_minutes:
-                    summary["is_late"] = True
-            elif day_records and is_night_shift:
-                # Solo la marca de la mañana siguiente: trabajó, pero no marcó la entrada. No es una tardanza de medio día
-                summary["is_present"] = True
+
+        if exits:
+            best_exit = min(exits, key=lambda r: abs((r.event_time - target_end).total_seconds()))
+            summary["punches"]["exit_1"] = best_exit.event_time.isoformat()
+            summary["auth_methods"]["exit_1"] = best_exit.auth_method
+            
+            # Check early checkout
+            diff_minutes = (target_end - best_exit.event_time).total_seconds() / 60.0
+            if diff_minutes > 0: # Left early
+                summary["is_early_exit"] = True
+        else:
+            if require_checkout:
                 summary["missing_punches"] = True
-            elif day_records:
-                best_entry = day_records[0]
-                summary["punches"]["entry_1"] = best_entry.event_time.isoformat()
-                summary["auth_methods"]["entry_1"] = best_entry.auth_method
-                summary["is_present"] = True
-                diff_minutes = (best_entry.event_time - target_start).total_seconds() / 60.0
-                if diff_minutes > mark_late_limit_minutes:
-                    summary["is_late"] = True
-            else:
-                if require_checkin:
-                    if no_checkin_enable:
-                        if no_checkin_status == "Absent":
-                            summary["is_present"] = False
-                        elif no_checkin_status in ["Present", "Normal"]:
-                            summary["is_present"] = True
-                else:
-                    summary["is_present"] = True
 
-            if exits:
-                best_exit = min(exits, key=lambda r: abs((r.event_time - target_end).total_seconds()))
-                summary["punches"]["exit_1"] = best_exit.event_time.isoformat()
-                summary["auth_methods"]["exit_1"] = best_exit.auth_method
-                
-                # Check early checkout
-                diff_minutes = (target_end - best_exit.event_time).total_seconds() / 60.0
-                if diff_minutes > 0: # Left early
-                    summary["is_early_exit"] = True
-            else:
-                if require_checkout:
-                    summary["missing_punches"] = True
-
-        # Calculate hours_worked for continuous shift (common to both flexible and strict)
+        # Calculate hours_worked for continuous shift
         e1 = summary["punches"]["entry_1"]
         x1 = summary["punches"]["exit_1"]
         if e1 and x1:
@@ -446,7 +473,7 @@ def late_text(s: Dict) -> str:
 
 def is_absent(s: Dict) -> bool:
     """Debía venir a una hora conocida y no marcó, sin permiso ni justificación."""
-    return not (s["is_present"] or s["is_off"] or s["leave_type"] or s["unmarked"] or s["pending"] or s["justification"])
+    return not (s["is_present"] or s["is_off"] or s["leave_type"] or s["after_shift"] or s["unmarked"] or s["pending"] or s["justification"])
 
 
 def day_status(s: Dict) -> tuple:
@@ -458,7 +485,13 @@ def day_status(s: Dict) -> tuple:
     if s["is_present"]:
         if s["is_late"]:
             return "late", "Tardanza"
+        if s["on_shift"]:
+            return "ontime", "En turno"
+        if any(t["state"] == "review" for t in s["turns"]):
+            return "review", "Por revisar"
         return "ontime", "A tiempo" if s["fixed_hour"] and s["punches"]["entry_1"] else "Asistió"
+    if s["after_shift"]:
+        return "off", "Salida del turno anterior"
     if s["is_holiday"]:
         return "off", "Festivo"
     if s["unmarked"]:
@@ -536,15 +569,6 @@ def _day_calculator(db: Session, employees: List[Employee], date_from: date, dat
         department=emp.department and SimpleNamespace(name=emp.department.name), schedule=schedule_of(emp)
     ) for emp in employees}
 
-    # Solo las columnas que usa el cálculo. Incluye el día siguiente: ahí está la salida de un turno de noche
-    punches = defaultdict(list)
-    for r in db.query(AttendanceRecord.employee_id, AttendanceRecord.event_time, AttendanceRecord.auth_method).filter(
-        AttendanceRecord.event_time >= datetime.combine(date_from, time.min),
-        AttendanceRecord.event_time <= datetime.combine(date_to + timedelta(days=1), time.max),
-        AttendanceRecord.employee_id.in_(ids)
-    ):
-        punches[(r.employee_id, r.event_time.date())].append(r)
-
     holidays = {h.date for h in db.query(Holiday).filter(Holiday.date >= date_from, Holiday.date <= date_to, Holiday.is_active == True)}  # noqa: E712
 
     dailies = {(d.employee_id, d.date): _plain(d, schedule=schedule_of(d)) for d in db.query(EmployeeDailySchedule).options(selectinload(EmployeeDailySchedule.schedule)).filter(
@@ -552,6 +576,38 @@ def _day_calculator(db: Session, employees: List[Employee], date_from: date, dat
         EmployeeDailySchedule.date >= date_from,
         EmployeeDailySchedule.date <= date_to
     )}
+
+    def rows(who, start, end):  # solo las columnas que usa el cálculo
+        return db.query(AttendanceRecord.employee_id, AttendanceRecord.event_time, AttendanceRecord.auth_method, AttendanceRecord.event_type).filter(
+            AttendanceRecord.event_time >= start, AttendanceRecord.event_time < end, AttendanceRecord.employee_id.in_(who))
+
+    # Incluye el día siguiente: ahí está la salida de un turno de noche
+    first, last = datetime.combine(date_from, time.min), datetime.combine(date_to + timedelta(days=1), time.min)
+    flexible = {id for id, p in people.items() if p.schedule and _is_flexible(p.schedule, config)}
+    flexible |= {d.employee_id for d in dailies.values() if d.schedule and _is_flexible(d.schedule, config)}
+    punches = defaultdict(list)
+    for r in rows([id for id in ids if id not in flexible], first, last + timedelta(days=1)):
+        punches[(r.employee_id, r.event_time.date())].append(r)
+
+    # Sin horas fijas hay que ver enteras las marcaciones seguidas, o un día daría distinto según las fechas del reporte
+    shifts, waiting, margin = defaultdict(list), flexible, timedelta(days=3)
+    while waiting:
+        low, high, marks = first - margin, last + margin, {id: [] for id in waiting}
+        seen = high if high < now else now + pairing.MAX_SHIFT * 2  # después de ahora no hay nada más que leer
+        for r in rows(list(waiting), low, high):
+            marks[r.employee_id].append(r)
+        for id, found in marks.items():
+            found.sort(key=lambda r: r.event_time)
+            if margin.days > 90 or pairing.complete([r.event_time for r in found], first, last, low, seen):
+                for r in found:
+                    punches[(id, r.event_time.date())].append(r)
+                for shift in pairing.pair_marks(found, now):
+                    days = {mark.event_time.date() for mark in ((shift.start or shift.end), shift.end) if mark}
+                    for day in days:
+                        shifts[(id, day)].append(shift)
+                waiting = waiting - {id}
+        margin *= 3
+    references = [SimpleNamespace(name=r.name, start=parse_time(r.start_time), minutes=r.minutes) for r in db.query(ReferenceShift).filter(ReferenceShift.is_active == True)] if flexible else []  # noqa: E712
 
     leaves = {}
     for leave in db.query(EmployeeLeave).filter(
@@ -581,7 +637,9 @@ def _day_calculator(db: Session, employees: List[Employee], date_from: date, dat
             is_holiday=day in holidays,
             active_leave=leaves.get(key),
             justification=justifications.get(key),
-            now=now
+            now=now,
+            shifts=shifts.get(key, []) if emp.id in flexible else None,
+            references=references
         )
 
     return calculate
@@ -614,7 +672,7 @@ def _group(summary: Dict) -> str:
         return "late" if summary["is_late"] else "ontime"
     if summary["unmarked"]:
         return "unmarked"
-    if summary["is_off"] or summary["justification"]:
+    if summary["is_off"] or summary["justification"] or summary["after_shift"]:
         return "off"
     return "pending" if summary["pending"] else "absent"
 

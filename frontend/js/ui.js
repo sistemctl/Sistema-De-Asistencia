@@ -374,7 +374,8 @@ const UI = {
   scheduleBadge(r) {
     const names = { split: 'Partida', continuous: 'Continua', flexible: 'Flexible' };
     // Con novedad, en festivo o en descanso el día no tiene turno, aunque la persona sí tenga horario
-    return `<span class="cell-muted">${names[r.schedule_type] || (r.leave_type ? 'Con novedad' : r.is_holiday ? 'Festivo' : 'Sin turno')}</span>`;
+    const shifts = (r.turns || []).map(s => s.name).filter(Boolean).join(' y ');
+    return `<span class="cell-muted">${shifts ? `${UI.esc(shifts)} (flexible)` : names[r.schedule_type] || (r.leave_type ? 'Con novedad' : r.is_holiday ? 'Festivo' : 'Sin turno')}</span>`;
   },
 
   /* Estado y marcaciones de un registro diario. withMethod agrega el medio usado (huella, facial…) */
@@ -387,7 +388,14 @@ const UI = {
     const badge = (color, text) => `<span class="badge badge-${color}">${text}</span>`;
 
     let status;
-    if (hasPunch) status = r.is_late && !r.justification ? badge('yellow', 'Tardanza') : badge('green', 'Presente');
+    if (r.on_shift) status = badge('green', 'En turno');
+    else if (r.turns?.some(s => s.state === 'review') && !r.justification) {
+      // Están las dos horas, pero cerca falta otra marcación y no se sabe a qué turno pertenece cada una
+      const unclear = r.turns.find(s => s.state === 'review' && s.start && s.end);
+      status = badge('yellow', 'Por revisar') + (unclear ? `<div class="cell-note">${new Date(unclear.end) - new Date(unclear.start) < 36e5 ? 'Menos de una hora' : 'Falta una marcación cercana'}</div>` : '');
+    }
+    else if (r.after_shift) status = badge('gray', 'Salida del turno anterior');
+    else if (hasPunch) status = r.is_late && !r.justification ? badge('yellow', 'Tardanza') : badge('green', 'Presente');
     else if (r.is_holiday) status = badge('purple', 'Festivo');
     else if (r.unmarked) status = badge('gray', 'Sin marcación');
     else if (r.pending) status = badge('gray', 'Pendiente');
@@ -402,6 +410,7 @@ const UI = {
         + (methods[key] ? `<div class="cell-note">${UI.method(methods[key])}</div>` : '')
         + (lateMinutes ? `<div class="cell-note warning">${lateMinutes} min de tardanza</div>` : '');
     };
+    if (r.turns?.length) return { status, lunchOut: none, lunchIn: none, ...this.shiftTimes(r, methods) };
     const split = r.schedule_type === 'split';
     return {
       status,
@@ -410,6 +419,21 @@ const UI = {
       lunchIn: split ? punch('entry_2', late2) : none,
       exit: punch(split ? 'exit_2' : 'exit_1'),
     };
+  },
+
+  /* Entrada y salida de quien no tiene horas fijas. Un turno puede terminar al día siguiente, y en un día pueden empezar dos */
+  shiftTimes(r, methods) {
+    const clock = iso => new Date(iso).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+    const cell = (shift, key, n) => {
+      if (!shift[key]) return `<div><span class="cell-muted">—</span>${shift.state === 'open' ? '' : `<div class="cell-note warning">Sin ${key === 'start' ? 'entrada' : 'salida'}</div>`}</div>`;
+      const notes = [
+        key === 'end' && shift.start && shift.end.slice(0, 10) > shift.start.slice(0, 10) && 'Día siguiente',
+        key === 'start' && shift.minutes_after_start && `${shift.minutes_after_start} min después de la hora`,
+        UI.method(methods[`${key === 'start' ? 'entry' : 'exit'}_${n + 1}`]),
+      ].filter(t => t && t !== '—');
+      return `<div><span class="cell-time">${clock(shift[key])}</span>${notes.map(t => `<div class="cell-note">${t}</div>`).join('')}</div>`;
+    };
+    return { entry: r.turns.map((s, n) => cell(s, 'start', n)).join(''), exit: r.turns.map((s, n) => cell(s, 'end', n)).join('') };
   },
 
   shortDate: iso => new Date(iso + 'T00:00:00').toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' }),

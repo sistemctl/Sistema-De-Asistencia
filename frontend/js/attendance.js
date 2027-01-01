@@ -119,6 +119,7 @@ const AttendancePage = {
         <button class="btn-icon" onclick="AttendancePage.removeJustification(${j.id})" title="Quitar justificación" aria-label="Quitar justificación">${UI.icon('<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>', 14)}</button>
       </div>`;
     }
+    if (r.after_shift) return '<span class="cell-muted">—</span>';
     if (!r.is_present || r.is_late || r.missing_punches) {
       return `<button class="btn btn-secondary btn-sm" onclick="AttendancePage.openJustifyModal(${r.employee_id}, '${r.date}', ${name}, '${!r.is_present ? 'absence' : 'lateness'}')">Justificar</button>`;
     }
@@ -146,7 +147,7 @@ const AttendancePage = {
             <div class="person-name">${UI.esc(UI.name(e.employee_name))}</div>
             <div class="person-meta">${UI.esc(e.department || 'Sin departamento')}</div>${UI.rejected(e.rejected)}
           </div>
-          ${e.event_type === 'entry' ? (e.is_late ? '<span class="badge badge-yellow">Entrada con tardanza</span>' : '<span class="badge badge-green">Entrada</span>') : '<span class="badge badge-gray">Salida</span>'}
+          ${!e.event_type ? '<span class="badge badge-gray">Marcación</span>' : e.event_type === 'entry' ? (e.is_late ? '<span class="badge badge-yellow">Entrada con tardanza</span>' : '<span class="badge badge-green">Entrada</span>') : '<span class="badge badge-gray">Salida</span>'}
           <div class="person-end">${new Date(e.event_time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}<div class="person-meta">${this.timeAgo(e.event_time)}</div></div>
         </div>`).join('');
     } catch(e) { console.warn(e); }

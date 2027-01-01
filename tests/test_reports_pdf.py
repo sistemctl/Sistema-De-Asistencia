@@ -153,7 +153,7 @@ ok("sin la entrada no afirma que llegó a tiempo", row(text, "mié 05").endswith
 text = read(pdf(free))
 ok("sin hora fija: sin marcar, no ausente", figures(text) == ["2", "—", "0", "0", "28", "2 h 30 min"] and "Ausente" not in text, figures(text))
 ok("y no se inventa la puntualidad", "Sin hora fija" in text and "100" not in text and "sin hora fija" in text)
-ok("una sola marca se avisa", row(text, "mar 04") == "mar 04 | 09:10 | Sin salida | — | Asistió" and "En 1 día falta alguna marcación" in text, row(text, "mar 04"))
+ok("una sola marca se avisa", row(text, "mar 04") == "mar 04 | 09:10 | Sin salida | — | Por revisar" and "En 1 día falta alguna marcación" in text, row(text, "mar 04"))
 text = read(pdf(late_join))
 ok("un retirado aparece hasta su último día", row(text, "mié 12") != "NO ESTÁ" and row(text, "jue 13") == "NO ESTÁ")
 text = read(pdf(long_name))

@@ -31,7 +31,7 @@ INK, SOFT, LINE, SHADE = (colors.HexColor(c) for c in ("#17212f", "#5b687a", "#d
 AMBER = colors.HexColor("#8a5300")
 # Los mismos colores de los gráficos de la web. El texto usa un tono más oscuro para leerse bien impreso
 FILL = {"ontime": "#12946a", "extra": "#8fd0b8", "late": "#d99a00", "absent": "#c94a4a", "unmarked": "#8a94a3", "pending": "#c3cad4", "off": "#dfe4ea"}
-TEXT = {"ontime": "#0b6b4c", "justified": "#0b6b4c", "late": "#8a5300", "absent": "#b02a2a", "unmarked": "#5b687a", "pending": "#5b687a", "off": "#5b687a", "leave": "#5a3fb0"}
+TEXT = {"ontime": "#0b6b4c", "justified": "#0b6b4c", "late": "#8a5300", "review": "#8a5300", "absent": "#b02a2a", "unmarked": "#5b687a", "pending": "#5b687a", "off": "#5b687a", "leave": "#5a3fb0"}
 MONTHS = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
 WEEKDAYS = "lun mar mié jue vie sáb dom".split()
 
@@ -260,15 +260,22 @@ def _day_table(days: list, columns: Optional[list], total: dict) -> tuple:
             text = _clock(p[key])
             return f"{text} · {late} min" if text and late else text or (label if missing else "—")
 
+        def shift(t, key):
+            if not t[key]:
+                return "—" if t["state"] == "open" else "Sin entrada" if key == "start" else "Sin salida"
+            return _clock(t[key]) + ("*" if key == "end" and t["start"] and t["end"][:10] > t["start"][:10] else "")
+
         label = f"{WEEKDAYS[day.weekday()]} {day.day:02d}"
         if first[:7] != last[:7]:
             label += f" {MONTHS[day.month - 1][:3]}" + (f" {day.year}" if first[:4] != last[:4] else "")
         cells = [label, _shift_text((s["schedule_name"], s["work_start"], s["work_end"]))[:34] if s["schedule_type"] not in ("off", "none") else "—",
                  mark("entry_1", late_in, "Sin entrada"), mark("exit_1") if is_split else "—", mark("entry_2", late_back) if is_split else "—",
                  mark(exit_key, label="Sin salida"), _hours(s["minutes_worked"]), status]
+        if s["turns"]:  # sin horas fijas: pueden empezar dos turnos el mismo día
+            cells[2], cells[5] = (" y ".join(shift(t, key) for t in s["turns"]) for key in ("start", "end"))
         for column, i in enumerate(keep):
             text = cells[i]
-            if heads[i][0] == "punches" and ("min" in text or text.startswith("Sin ")):
+            if heads[i][0] == "punches" and ("min" in text or "Sin " in text):
                 style.append(("TEXTCOLOR", (column, n), (column, n), AMBER))
             if heads[i][0] == "status":
                 style += [("TEXTCOLOR", (column, n), (column, n), colors.HexColor(TEXT[kind])), ("FONTNAME", (column, n), (column, n), "Helvetica-Bold")]
@@ -355,6 +362,10 @@ def _person_page(rows: list, granularity: str, columns: Optional[list], cfg: dic
     ]))
     page.append(table)
     notes = []
+    if granularity == "daily" and any(t["start"] and t["end"] and t["end"][:10] > t["start"][:10] for s in rows for t in s["turns"]):
+        notes.append("<b>*</b> El turno terminó al día siguiente. Las horas cuentan en el día en que empezó.")
+    if any(t["state"] == "review" for s in rows for t in s.get("turns", ())):
+        notes.append("<b>Por revisar:</b> si falta una marcación o no está claro cuál es la entrada y cuál la salida, las horas de ese turno no se cuentan.")
     if total["unmarked"]:
         notes.append("<b>Sin marcación:</b> no hay marcaciones y el día no tenía una hora fija de entrada, por lo que no se registra como ausencia.")
     if total["incomplete"]:

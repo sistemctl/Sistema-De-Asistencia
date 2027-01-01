@@ -162,6 +162,20 @@ class ScheduleCreate(BaseModel):
         return self
 
 
+class ReferenceShiftIn(BaseModel):
+    name: _text(60, required=True)
+    start_time: Time
+    end_time: Time
+    is_active: bool = False
+
+    @model_validator(mode="after")
+    def check_length(self):
+        start, end = (int(t[:2]) * 60 + int(t[3:]) for t in (self.start_time, self.end_time))
+        if not 60 <= (end - start) % 1440 <= 960:
+            raise ValueError("El turno debe durar entre 1 y 16 horas")
+        return self
+
+
 class ScheduleUpdate(BaseModel):
     """Cambios parciales. Se validan ya unidos al horario actual, con las reglas de ScheduleCreate."""
     name: Optional[str] = None

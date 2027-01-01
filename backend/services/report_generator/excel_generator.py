@@ -322,6 +322,10 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
                 except:
                     return "-"
 
+            def shift_end(t):
+                next_day = t["start"] and t["end"][:10] > t["start"][:10]
+                return format_time(t["end"]) + (" (día sig.)" if next_day else "")
+
             is_split = s["schedule_type"] == "split"
             entry_1 = format_time(s["punches"]["entry_1"])
             exit_1 = format_time(s["punches"]["exit_1"]) if is_split else "-"
@@ -329,6 +333,9 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
             exit_2 = format_time(s["punches"]["exit_2"]) if is_split else format_time(s["punches"]["exit_1"])
 
             kind, status = day_status(s)
+            if s["turns"]:  # sin horas fijas: pueden empezar dos turnos el mismo día, y terminar al siguiente
+                entry_1 = "\n".join(format_time(t["start"]) if t["start"] else "Sin entrada" for t in s["turns"])
+                exit_2 = "\n".join(shift_end(t) if t["end"] else "-" if t["state"] == "open" else "Sin salida" for t in s["turns"])
 
             # Horarios con tardanza por entrada
             late_1 = s.get("late_entry_1_minutes", 0) if s.get("mark_late_entries") else 0
@@ -408,12 +415,16 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
             cell.alignment = center
             cell.border = border
             header_name = headers[col_idx - 1]
-            if granularity == "daily" and header_name in ("Entrada", "Regreso de almuerzo") and "\n" in str(cell.value or ""):
+            if granularity == "daily" and s["turns"] and header_name in ("Entrada", "Salida"):
+                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                if "Sin " in str(cell.value):
+                    cell.font = Font(color="B45309", bold=True)
+            elif granularity == "daily" and header_name in ("Entrada", "Regreso de almuerzo") and "\n" in str(cell.value or ""):
                 cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
                 is_missing = "Sin marcación" in str(cell.value)
                 cell.font = Font(color="B91C1C" if is_missing else "B45309", bold=True)
             if granularity == "daily" and header_name == "Estado":
-                color = {"absent": "B91C1C", "late": "B45309", "ontime": "15803D", "justified": "15803D"}.get(kind, "64748B")
+                color = {"absent": "B91C1C", "late": "B45309", "review": "B45309", "ontime": "15803D", "justified": "15803D"}.get(kind, "64748B")
                 cell.font = Font(color=color, bold=True)
             elif granularity != "daily":
                 if header_name == "Con tardanza" and s["is_late"]:

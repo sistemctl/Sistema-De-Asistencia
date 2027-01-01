@@ -72,7 +72,7 @@ const SchedulesPage = {
               <div class="cell-note only-mobile-block">${this.formatWorkDays(s.work_days)}${flexible ? '' : `, ${s.work_start_time} a ${s.work_end_time}`}${split ? `<br>Almuerzo ${s.lunch_start_time} a ${s.lunch_end_time}` : ''}</div></td>
             <td class="cell-date hide-mobile">${this.formatWorkDays(s.work_days)}</td>
             ${flexible
-              ? '<td colspan="3" class="cell-muted hide-mobile">Sin horas fijas: se toman la primera y la última marcación</td>'
+              ? '<td colspan="3" class="cell-muted hide-mobile">Sin horas fijas: cada entrada se une con su salida, aunque sea al día siguiente</td>'
               : `<td class="cell-time hide-mobile">${s.work_start_time}${split && s.entry_cutoff_time ? `<div class="cell-note">Límite ${s.entry_cutoff_time}</div>` : ''}</td>
                  <td class="cell-time cell-date hide-mobile">${split ? `${s.lunch_start_time} a ${s.lunch_end_time}` : none}</td>
                  <td class="cell-time hide-mobile">${s.work_end_time}${night ? '<div class="cell-note">Día siguiente</div>' : ''}</td>`}
@@ -635,6 +635,7 @@ const SchedulesPage = {
           }).join('')}
         </div>
       </div>
+      <div class="field-hint" id="fSchedFlexible" hidden>Cada entrada se une con su salida, aunque sea al día siguiente. El turno cuenta en el día en que empieza y no genera tardanzas ni ausencias.</div>
       <div class="form-row" id="continuousShiftFields">
         <div class="field"><label for="fSchedStart">Entrada</label><input id="fSchedStart" type="time" value="${s?.work_start_time || '07:00'}" onchange="SchedulesPage.onShiftTypeChange()" /></div>
         <div class="field"><label for="fSchedEnd">Salida</label><input id="fSchedEnd" type="time" value="${s?.work_end_time || '18:00'}" onchange="SchedulesPage.onShiftTypeChange()" />
@@ -670,6 +671,7 @@ const SchedulesPage = {
     const type = value('fSchedType');
     document.getElementById('splitShiftFields').hidden = type !== 'split';
     document.getElementById('continuousShiftFields').hidden = type === 'flexible';
+    document.getElementById('fSchedFlexible').hidden = type !== 'flexible';
     document.getElementById('fSchedNight').hidden = type !== 'continuous' || value('fSchedStart') <= value('fSchedEnd');
   },
 
@@ -724,6 +726,82 @@ const SchedulesPage = {
       try {
         await API.delete(`/api/schedules/${id}`);
         Toast.show('Horario eliminado', 'success');
+        SchedulesScreen.reload();
+      } catch (e) {
+        Toast.show(e.message, 'error');
+      }
+    });
+  },
+};
+
+/* Turnos de referencia: los habituales de la clínica. Dan nombre al turno de quien no tiene horas fijas; no cambian horas ni tardanzas */
+const ReferenceShiftsPage = {
+  async render(container) {
+    const canEdit = Auth.canManageSchedules();
+    container.innerHTML = `
+      <div class="list-head">
+        <p>Turnos habituales de la clínica. Sirven para nombrar el turno de quien tiene horario flexible y mostrar cuánto después de la hora llegó. Es informativo: no cambia las horas trabajadas ni registra tardanzas.</p>
+        ${canEdit ? `<button class="btn btn-primary" data-main onclick="ReferenceShiftsPage.openForm()">${Icons.plus()} Nuevo turno</button>` : ''}
+      </div>
+      <div class="table-card"><div class="table-wrap"><table class="table-auto">
+        <thead><tr><th>Turno</th><th>Entrada</th><th>Salida</th><th class="hide-mobile">Duración</th><th class="hide-mobile">Estado</th>${canEdit ? '<th class="cell-actions"><span class="sr-only">Acciones</span></th>' : ''}</tr></thead>
+        <tbody id="referenceTable">${UI.skeletonRows(4, canEdit ? 6 : 5)}</tbody>
+      </table></div></div>`;
+    try {
+      this.shifts = await API.get('/api/schedules/reference-shifts');
+    } catch (e) {
+      Toast.show('No se pudieron cargar los turnos de referencia', 'error');
+      return;
+    }
+    const tbody = document.getElementById('referenceTable');
+    if (!tbody) return;
+    tbody.innerHTML = this.shifts.map(s => `
+      <tr>
+        <td><span class="cell-strong">${UI.esc(s.name)}</span><div class="cell-note only-mobile-block">${s.is_active ? 'En uso' : 'Por confirmar'}</div></td>
+        <td class="cell-time">${s.start_time}</td>
+        <td class="cell-time">${s.end_time}${s.end_time <= s.start_time ? '<div class="cell-note">Día siguiente</div>' : ''}</td>
+        <td class="hide-mobile">${Math.floor(s.minutes / 60)} h${s.minutes % 60 ? ` ${s.minutes % 60} min` : ''}</td>
+        <td class="hide-mobile"><span class="badge badge-${s.is_active ? 'green' : 'gray'}">${s.is_active ? 'En uso' : 'Por confirmar'}</span></td>
+        ${canEdit ? `<td class="cell-actions">${UI.rowActions(`ReferenceShiftsPage.openForm(${s.id})`, `ReferenceShiftsPage.remove(${s.id})`)}</td>` : ''}
+      </tr>`).join('') || `<tr><td colspan="6">${UI.empty('No hay turnos de referencia', 'Crea los turnos habituales de la clínica.')}</td></tr>`;
+  },
+
+  openForm(id = null) {
+    const s = this.shifts?.find(x => x.id === id);
+    Modal.open(id ? 'Editar turno de referencia' : 'Nuevo turno de referencia', `
+      <div class="field"><label for="fRefName">Nombre</label><input id="fRefName" maxlength="60" value="${UI.esc(s?.name)}" placeholder="Ej. Noche" /></div>
+      <div class="form-row">
+        <div class="field"><label for="fRefStart">Entrada</label><input id="fRefStart" type="time" value="${s?.start_time || '07:00'}" /></div>
+        <div class="field"><label for="fRefEnd">Salida</label><input id="fRefEnd" type="time" value="${s?.end_time || '19:00'}" /><div class="field-hint">Si es anterior a la entrada, termina al día siguiente.</div></div>
+      </div>
+      <label class="choice"><input id="fRefActive" type="checkbox" ${s && !s.is_active ? '' : 'checked'} />
+        <span>Usar este turno<small>Actívalo cuando Talento Humano confirme las horas.</small></span></label>`,
+      `<button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
+       <button class="btn btn-primary" onclick="ReferenceShiftsPage.save(${id})">Guardar</button>`);
+  },
+
+  async save(id) {
+    const value = i => document.getElementById(i).value;
+    const body = { name: value('fRefName').trim(), start_time: value('fRefStart'), end_time: value('fRefEnd'), is_active: document.getElementById('fRefActive').checked };
+    const problem = !body.name ? 'Escribe el nombre del turno' : !body.start_time || !body.end_time ? 'Completa la entrada y la salida' : '';
+    if (problem) { Toast.show(problem, 'warning'); return; }
+    try {
+      if (id) await API.put(`/api/schedules/reference-shifts/${id}`, body);
+      else await API.post('/api/schedules/reference-shifts', body);
+      Modal.close();
+      Toast.show('Turno guardado', 'success');
+      SchedulesScreen.reload();
+    } catch (e) {
+      Toast.show(e.message, 'error');
+    }
+  },
+
+  remove(id) {
+    const s = this.shifts.find(x => x.id === id);
+    Modal.confirm('¿Eliminar turno de referencia?', `Se eliminará <strong>${UI.esc(s.name)}</strong>. Las horas trabajadas no cambian.`, async () => {
+      try {
+        await API.delete(`/api/schedules/reference-shifts/${id}`);
+        Toast.show('Turno eliminado', 'success');
         SchedulesScreen.reload();
       } catch (e) {
         Toast.show(e.message, 'error');

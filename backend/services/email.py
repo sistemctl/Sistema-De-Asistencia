@@ -201,7 +201,7 @@ def notify_daily_report(db: Session, target_date: str, summaries: list):
     for s in summaries:
         emp_name = s.get("employee_name", "")
         kind, status = day_status(s)
-        color = {"absent": "#dc2626", "late": "#ea580c", "ontime": "#16a34a", "justified": "#16a34a"}.get(kind, "#64748b")
+        color = {"absent": "#dc2626", "late": "#ea580c", "review": "#ea580c", "ontime": "#16a34a", "justified": "#16a34a"}.get(kind, "#64748b")
         status_badge = f'<span style="color: {color};{" font-weight: bold;" if kind in ("absent", "late") else ""}">{status}</span>'
 
         entry_time = s.get("punches", {}).get("entry_1") or "-"

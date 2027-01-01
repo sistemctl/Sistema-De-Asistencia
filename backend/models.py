@@ -87,6 +87,22 @@ class Schedule(Base):
     employees = relationship("Employee", back_populates="schedule")
 
 
+class ReferenceShift(Base):
+    """Turnos habituales de la clínica. Dan nombre al turno de quien no tiene horas fijas; no cambian ninguna hora ni tardanza."""
+    __tablename__ = "reference_shifts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(60), unique=True, nullable=False)
+    start_time = Column(String(5), nullable=False)  # HH:MM
+    end_time = Column(String(5), nullable=False)    # HH:MM; antes de la entrada = termina al día siguiente
+    is_active = Column(Boolean, default=False, nullable=False)
+
+    @property
+    def minutes(self) -> int:
+        start, end = (int(t[:2]) * 60 + int(t[3:]) for t in (self.start_time, self.end_time))
+        return (end - start) % 1440 or 1440
+
+
 class Employee(Base):
     """Empleados registrados en el sistema."""
     __tablename__ = "employees"

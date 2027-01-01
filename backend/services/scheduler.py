@@ -18,7 +18,7 @@ from backend.services import devices, live
 from backend.services.assets import photo_ref
 from backend.services.hikvision import HikvisionClient
 from backend.services.email import notify_attendance_alert, notify_employee_lateness, notify_daily_report
-from backend.services.attendance_processor import is_absent, process_daily_attendance_bulk
+from backend.services.attendance_processor import event_kind, is_absent, process_daily_attendance_bulk
 from backend.config import SYNC_MAX_EVENTS, TIMEZONE
 from backend.utils import ACCESS_GRANTED, rejected_reading, auth_method_of, get_local_now, to_local_datetime
 
@@ -913,7 +913,7 @@ def _process_events(db: Session, raw_events: list[dict], cfg) -> int:
             "full_name": employee.full_name,
             "photo_path": photo_ref(employee.photo_path),
             "timestamp": event_time.strftime('%H:%M:%S'),
-            "event_type": event_type,
+            "event_type": event_kind(event_type, employee.schedule),
             "is_late": is_late,
             "rejected": rejected_reading(json.dumps(event)),
             "device_name": device_names.get(cfg.id) if cfg else None,

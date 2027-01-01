@@ -9,8 +9,8 @@ require_manage_schedules = check_permission("perm_manage_schedules")
 require_view_schedules = check_permission_or("perm_manage_schedules", "perm_view_employees")
 
 from backend.database import get_db
-from backend.models import Schedule, Employee
-from backend.schemas import ScheduleCreate, ScheduleOut, ScheduleUpdate
+from backend.models import Schedule, Employee, ReferenceShift
+from backend.schemas import ReferenceShiftIn, ScheduleCreate, ScheduleOut, ScheduleUpdate
 from backend.services.audit import log_action
 
 router = APIRouter(prefix="/api/schedules", tags=["schedules"])
@@ -20,6 +20,56 @@ router = APIRouter(prefix="/api/schedules", tags=["schedules"])
 def list_schedules(db: Session = Depends(get_db), _=Depends(require_view_schedules)):
     """Lista todos los horarios disponibles en el sistema."""
     return db.query(Schedule).order_by(Schedule.name).all()
+
+
+# ── Turnos de referencia (van antes de «/{schedule_id}») ──────────────────────
+
+def _reference(r: ReferenceShift) -> dict:
+    return dict(id=r.id, name=r.name, start_time=r.start_time, end_time=r.end_time, minutes=r.minutes, is_active=r.is_active)
+
+
+def _save_reference(db: Session, user, row: ReferenceShift, data: ReferenceShiftIn) -> dict:
+    if db.query(ReferenceShift).filter(ReferenceShift.name == data.name, ReferenceShift.id != row.id).first():
+        raise HTTPException(status_code=400, detail="Ya existe un turno de referencia con ese nombre")
+    new = row.id is None
+    for field, value in data.model_dump().items():
+        setattr(row, field, value)
+    db.add(row)
+    db.commit()
+    log_action(db, user.id, "CREATE" if new else "UPDATE", "ReferenceShift", str(row.id),
+               f"Turno de referencia {row.name}: {row.start_time} a {row.end_time}, {'en uso' if row.is_active else 'por confirmar'}")
+    return _reference(row)
+
+
+def _find_reference(id: int, db: Session) -> ReferenceShift:
+    row = db.get(ReferenceShift, id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Turno de referencia no encontrado")
+    return row
+
+
+@router.get("/reference-shifts")
+def list_reference_shifts(db: Session = Depends(get_db), _=Depends(require_view_schedules)):
+    return [_reference(r) for r in db.query(ReferenceShift).order_by(ReferenceShift.start_time, ReferenceShift.id)]
+
+
+@router.post("/reference-shifts", status_code=201)
+def create_reference_shift(data: ReferenceShiftIn, db: Session = Depends(get_db), user=Depends(require_manage_schedules)):
+    return _save_reference(db, user, ReferenceShift(), data)
+
+
+@router.put("/reference-shifts/{id}")
+def update_reference_shift(id: int, data: ReferenceShiftIn, db: Session = Depends(get_db), user=Depends(require_manage_schedules)):
+    return _save_reference(db, user, _find_reference(id, db), data)
+
+
+@router.delete("/reference-shifts/{id}", status_code=204)
+def delete_reference_shift(id: int, db: Session = Depends(get_db), user=Depends(require_manage_schedules)):
+    row = _find_reference(id, db)
+    name = row.name
+    db.delete(row)
+    db.commit()
+    log_action(db, user.id, "DELETE", "ReferenceShift", str(id), f"Eliminado turno de referencia {name}")
 
 
 @router.get("/{schedule_id}", response_model=ScheduleOut)

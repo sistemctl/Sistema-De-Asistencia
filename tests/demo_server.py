@@ -69,6 +69,7 @@ departments = [M.Department(name=n) for n in ("UCI", "Urgencias", "Administraci�
 positions = [M.Position(name=n) for n in ("Enfermería", "Medicina", "Auxiliar", "Coordinación")]
 db.add_all(schedules + departments + positions)
 db.flush()
+db.add_all([M.ReferenceShift(name=n, start_time=a, end_time=b, is_active=a == "19:00") for n, a, b in (("Día", "07:00", "19:00"), ("Noche", "19:00", "07:00"), ("Mañana", "07:00", "13:00"))])
 db.add(M.DeviceAccessDepartment(device_id=uci_door.id, department_id=departments[0].id))
 first = "Ana Bruno Carla Darío Elena Fabián Gloria Hugo Inés Julián Karen Leonel Marta Nicolás Olga Pablo Rosa Simón Teresa Úrsula Víctor Wendy Ximena Yolanda".split()
 last = "Muestra Ejemplo Prueba Demo Ficticia Modelo".split()
@@ -104,7 +105,10 @@ for i, emp in enumerate(people):
         day = DAY - timedelta(days=back)
         if day.weekday() == 6 or random.random() < .08 or (not emp.is_active and back < 12):
             continue
-        times = {"split": ["07:28", "12:03", "13:57", "18:04"], "flexible": ["08:10", "16:40"]}.get(emp.schedule.shift_type, ["17:52", "30:07"] if emp.schedule.name == "Noche" else ["05:56", "18:03"])
+        if i in (12, 18):  # sin horas fijas y de noche: el turno pasa de medianoche, y a veces olvida una marcación
+            times = [["18:50", "31:10"], ["06:50", "13:10"], ["18:50"], ["06:50", "13:10", "18:52", "31:12"], []][back % 5]
+        else:
+            times = {"split": ["07:28", "12:03", "13:57", "18:04"], "flexible": ["08:10", "16:40"]}.get(emp.schedule.shift_type, ["17:52", "30:07"] if emp.schedule.name == "Noche" else ["05:56", "18:03"])
         for n, hm in enumerate(times):
             hour, minute = map(int, hm.split(":"))
             when = datetime.combine(day, datetime.min.time()) + timedelta(hours=hour, minutes=minute + random.randint(-4, 9))

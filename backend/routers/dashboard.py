@@ -11,7 +11,7 @@ from backend.auth import get_current_user, require_see_people, sees_people
 from backend.database import get_db
 from backend.models import AttendanceRecord, Employee, EmployeeLeave
 from backend.services.assets import photo_ref
-from backend.services.attendance_processor import GROUPS, LEAVES, group_days, late_text
+from backend.services.attendance_processor import GROUPS, LEAVES, event_kind, group_days, late_text
 from backend.services.devices import active_devices, names_if_several
 from backend.utils import get_local_now, rejected_reading
 
@@ -63,7 +63,7 @@ def get_weekly_data(db: Session = Depends(get_db), _=Depends(get_current_user)):
 def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(require_see_people)):
     records = (
         db.query(AttendanceRecord)
-        .options(selectinload(AttendanceRecord.employee).selectinload(Employee.department))
+        .options(selectinload(AttendanceRecord.employee).options(selectinload(Employee.department), selectinload(Employee.schedule)))
         .order_by(AttendanceRecord.event_time.desc())
         .limit(limit)
         .all()
@@ -76,7 +76,7 @@ def get_recent_events(limit: int = 8, db: Session = Depends(get_db), _=Depends(r
             "employee_name": emp.full_name if emp else "Desconocido",
             "employee_code": emp.employee_code if emp else "-",
             "event_time": r.event_time.isoformat(),
-            "event_type": r.event_type,
+            "event_type": event_kind(r.event_type, emp.schedule) if emp else r.event_type,
             "auth_method": r.auth_method,
             "photo_path": photo_ref(emp.photo_path) if emp else None,
             "is_late": r.is_late,
@@ -120,7 +120,7 @@ def get_attention(db: Session = Depends(get_db), _=Depends(require_see_people)):
 def _off_text(s: dict) -> str:
     if s["leave_type"]:
         return LEAVES.get(s["leave_type"], s["leave_type"])
-    return "Festivo" if s["is_holiday"] else "Ausencia justificada" if s["justification"] else "Descanso"
+    return "Salida del turno anterior" if s["after_shift"] else "Festivo" if s["is_holiday"] else "Ausencia justificada" if s["justification"] else "Descanso"
 
 
 @router.get("/kpis/details")
