@@ -63,7 +63,7 @@ class Fake:
         self.reject_photo = self.ignore_block = False
         # Canal de avisos: los pendientes se entregan al conectarse, como el equipo real
         # Captura: lo que hay frente al equipo. None: no se acercó nadie. `progress`: veces que dice que todavía no termina
-        self.camera, self.card, self.progress, self.pictures = None, None, 0, {}
+        self.camera, self.card, self.progress, self.pictures, self.late = None, None, 0, {}, 0  # late: veces que se agota la espera antes de que llegue
         self.stream, self.pending, self.streams, self.stream_logins, self.heartbeat = True, [], 0, 0, 0.3
         fake = self
 
@@ -215,7 +215,8 @@ class Fake:
             self.faces.discard(data["FPID"][0]["value"])
             self.pictures.pop(data["FPID"][0]["value"], None)
         if "CaptureFaceData" in path:
-            if not self.camera:
+            if not self.camera or self.late > 0:
+                self.late -= 1
                 return None, "captureTimeout"
             ready = self.progress <= 0
             self.progress -= 1

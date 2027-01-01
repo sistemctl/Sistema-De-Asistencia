@@ -50,7 +50,7 @@ two.clock_error, two.zone = -300000000, 8
 two.users = {f"100{i}": dict(name=f"NOMBRE{i} PRUEBA") for i in (1, 2, 3)}
 two.auth = False
 r = api.post("/api/device/devices/inspect", json=conn)
-ok("contraseña equivocada: avisa y no insiste", r.status_code == 502 and "contraseña" in r.json()["detail"] and len(two.calls) <= 2, (r.text, two.calls))
+ok("contraseña equivocada: avisa y no insiste", r.status_code == 424 and "contraseña" in r.json()["detail"] and len(two.calls) <= 2, (r.text, two.calls))
 two.auth = True
 two.users["1002"]["name"] = "OTRA PERSONA"
 r = api.post("/api/device/devices/inspect", json=conn).json()
@@ -67,7 +67,7 @@ r = api.post(f"/api/device/devices/{ID2}/activate")
 ok("con un número ajeno no se activa", r.status_code == 409 and "otra persona" in r.json()["detail"], r.text)
 two.users["1002"]["name"] = "Nombre2 Prueba"
 two.clock_locked = True
-ok("si no se puede ajustar la hora no se activa", api.post(f"/api/device/devices/{ID2}/activate").status_code == 502)
+ok("si no se puede ajustar la hora no se activa", api.post(f"/api/device/devices/{ID2}/activate").status_code == 424)
 two.clock_locked = False
 
 # ── Completar ─────────────────────────────────────────────────────────────────

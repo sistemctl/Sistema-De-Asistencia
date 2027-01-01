@@ -16,6 +16,7 @@ from openpyxl import load_workbook
 from PIL import Image
 
 import backend.routers.employees as routes
+from backend.services.hikvision import HikvisionClient
 from backend.services.attendance_processor import process_daily_attendance_bulk
 
 one, two = Fake(), Fake()
@@ -69,9 +70,14 @@ ok("tomarlo no cambia nada hasta confirmar", person(1).photo_path is None and no
 r = api.post(f"{EMP}/1/photo", files=dict(file=("rostro.jpg", r.content, "image/jpeg")))
 ok("al confirmar queda como foto y llega a los dos equipos", r.status_code == 200 and bool(person(1).photo_path) and "3001" in one.faces & two.faces, r.text)
 ok("queda en el historial de cambios", fresh().query(M.AuditLog).filter(M.AuditLog.details.contains("Foto cambiada a 3001")).count() == 1)
+one.camera, one.progress, one.late = picture("red"), 1, 2
+began = len(one.calls)
+r = api.post(f"{EMP}/device-capture/face", json=dict(device_id=1))
+ok("si el equipo cierra la cámara antes de que llegue, se vuelve a abrir", r.status_code == 200 and len([c for c in one.calls[began:] if c == ("POST", "/AccessControl/CaptureFaceData")]) == 3, r.text[:200])
+HikvisionClient.FACE_SECONDS = 7
 one.camera = None
 r = api.post(f"{EMP}/device-capture/face", json=dict(device_id=1))
-ok("si nadie se acerca lo explica", r.status_code == 502 and "Nadie" in r.json()["detail"], r.text)
+ok("si nadie se acerca lo explica", r.status_code == 424 and "Nadie" in r.json()["detail"], r.text)
 two.online = False
 ok("equipo apagado: lo dice", api.post(f"{EMP}/device-capture/face", json=dict(device_id=2)).status_code == 503)
 two.online = True
@@ -111,7 +117,7 @@ ok("si ya es de otra persona dice de quién", r.status_code == 409 and "Nombre2"
 ok("la suya sí la puede volver a leer", api.post(f"{EMP}/device-capture/card?employee_id=2", json=dict(device_id=1)).status_code == 200)
 one.card = None
 r = api.post(f"{EMP}/device-capture/card", json=dict(device_id=1))
-ok("si el equipo no lee tarjetas lo dice", r.status_code == 502 and "no permite" in r.json()["detail"], r.text)
+ok("si el equipo no lee tarjetas lo dice", r.status_code == 424 and "no permite" in r.json()["detail"], r.text)
 app.dependency_overrides[get_current_user] = lambda: M.User(username="otro", role="viewer", is_active=True)
 ok("sin permiso no se captura", {api.post(f"{EMP}/device-capture/{k}", json={}).status_code for k in ("face", "card")} == {403})
 ok("sin permiso no se ven las rechazadas", {api.get(f"/api/attendance/rejected{p}").status_code for p in ("", "/excel")} == {403})

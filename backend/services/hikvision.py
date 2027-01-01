@@ -398,14 +398,22 @@ class HikvisionClient:
         r = self.session.get(f"{root}{parts.path}{'?' + parts.query if parts.query else ''}", timeout=self.timeout)
         return r.content if r.ok and r.content[:2] == b"\xff\xd8" else None
 
-    def capture_face(self, seconds: int = 40) -> bytes:
-        """Abre la cámara del terminal, espera a que la persona la mire y devuelve la foto. No guarda nada en el equipo."""
+    FACE_SECONDS = 50
+
+    def capture_face(self) -> bytes:
+        """Abre la cámara del terminal, espera a que la persona la mire y devuelve la foto. No guarda nada en el equipo.
+
+        El terminal cierra la cámara a los 15 segundos si no ve a nadie: se vuelve a abrir hasta completar el tiempo."""
         import re
         import time
-        end = time.monotonic() + seconds
+        end = time.monotonic() + self.FACE_SECONDS
         body = ('<?xml version="1.0" encoding="UTF-8"?><CaptureFaceDataCond version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">'
                 "<captureInfrared>false</captureInfrared><dataType>url</dataType></CaptureFaceDataCond>")
-        r = self.session.post(f"{self.base_url}/AccessControl/CaptureFaceData", data=body, headers={"Content-Type": "application/xml"}, timeout=seconds + 5)
+
+        def start_capture():
+            return self.session.post(f"{self.base_url}/AccessControl/CaptureFaceData", data=body, headers={"Content-Type": "application/xml"}, timeout=40)
+
+        r = start_capture()
         while True:
             start, stop = r.content.find(b"\xff\xd8\xff"), r.content.rfind(b"\xff\xd9")
             if r.ok and 0 <= start < stop:  # algunos modelos mandan la foto en la misma respuesta
@@ -416,7 +424,12 @@ class HikvisionClient:
                 if photo:
                     return photo
                 raise Exception("El equipo tomó la foto, pero no la entregó. Inténtalo de nuevo.")
+            if found.get("subStatusCode") == "captureTimeout" and time.monotonic() + 5 < end:
+                time.sleep(0.3)
+                r = start_capture()
+                continue
             if not r.ok or "captureProgress" not in found:
+                logger.warning(f"Captura de rostro: respuesta {r.status_code} {r.headers.get('Content-Type')} {r.text[:300]}")
                 reason = {"deviceBusy": "El equipo está ocupado. Espera unos segundos e inténtalo de nuevo.", "notSupport": "Este equipo no permite tomar el rostro desde el sistema.",
                           "captureTimeout": "Nadie se puso frente a la cámara a tiempo."}.get(found.get("subStatusCode"), "El equipo no tomó la foto. Pide a la persona que mire de frente y quítale gorra o tapabocas.")
                 raise Exception(reason)

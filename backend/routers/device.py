@@ -191,9 +191,9 @@ def _inspect(db: Session, cfg) -> dict:
     try:
         return devices.inspect_device(db, cfg)
     except devices.DeviceError as e:
-        raise HTTPException(status_code=502, detail=str(e))
+        raise HTTPException(status_code=424, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"El equipo respondió, pero no se pudo leer: {e}")
+        raise HTTPException(status_code=424, detail=f"El equipo respondió, pero no se pudo leer: {e}")
 
 
 @router.get("/devices", response_model=list[DeviceConfigOut])
@@ -255,7 +255,7 @@ def activate_device(device_id: int, db: Session = Depends(get_db), user=Depends(
         with devices.connect(cfg) as client:
             client.sync_time()
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"No se activó: la hora del equipo está mal y no se pudo ajustar ({e})")
+        raise HTTPException(status_code=424, detail=f"No se activó: la hora del equipo está mal y no se pudo ajustar ({e})")
 
     devices.register_present(db, cfg, report["matched_ids"])
     if not cfg.sync_from:
@@ -318,7 +318,7 @@ def remove_unknown_users(device_id: int, data: UnknownUsers, db: Session = Depen
                 client.delete_user(code)
                 removed.append(code)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Se borraron {len(removed)} de {len(codes)}: {e}")
+        raise HTTPException(status_code=424, detail=f"Se borraron {len(removed)} de {len(codes)}: {e}")
     finally:
         if removed:
             log_action(db, user.id, "DELETE", "Device", str(cfg.id), f"Usuarios que no están en el sistema, borrados de {devices.device_name(cfg)}: {', '.join(removed)}")

@@ -315,7 +315,7 @@ def _capture(db: Session, device_id: Optional[int], action):
         raise
     except Exception as e:
         logger.warning(f"Captura en {devices.device_name(cfg)}: {e}")
-        raise HTTPException(status_code=502, detail=str(e) if type(e) is Exception else "El equipo dejó de responder. Inténtalo de nuevo.")
+        raise HTTPException(status_code=424, detail=str(e) if type(e) is Exception else "El equipo dejó de responder. Inténtalo de nuevo.")
     finally:
         _capturing.discard(cfg.id)
 
@@ -689,7 +689,7 @@ def enroll_fingerprint(
             _recheck(db, client, cfg, emp)
         except Exception as e:
             db.rollback()
-            raise HTTPException(status_code=502, detail=f"Error al enrolar huella: {str(e)}")
+            raise HTTPException(status_code=424, detail=f"Error al enrolar huella: {str(e)}")
 
     def copy(client, other):
         devices.push_employee(db, client, other, emp)
@@ -722,7 +722,7 @@ def delete_fingerprint(
 
     done, failed = _on_other_devices(db, None, emp, lambda client, _cfg: client.delete_fingerprint(devices.device_code(emp), finger_id), blocked=True)
     if not done:
-        raise HTTPException(status_code=502, detail="No se pudo eliminar la huella en ningún biométrico")
+        raise HTTPException(status_code=424, detail="No se pudo eliminar la huella en ningún biométrico")
     # En los que no respondieron o están en pausa se borra cuando vuelvan. Sin esto, la copia entre equipos la devolvería
     present = {i for (i,) in db.query(EmployeeDeviceSync.device_id).filter_by(employee_id=emp.id)}
     for cfg in devices.all_devices(db):
@@ -773,7 +773,7 @@ def import_employees_from_device(db: Session = Depends(get_db), _=Depends(requir
                     time.sleep(1)
             
             if users_page is None:
-                raise HTTPException(status_code=502, detail="Fallo repetido al comunicarse con el biométrico")
+                raise HTTPException(status_code=424, detail="Fallo repetido al comunicarse con el biométrico")
                 
             if not users_page:
                 break

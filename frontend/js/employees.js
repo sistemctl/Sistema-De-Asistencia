@@ -1037,7 +1037,7 @@ const EmployeesPage = {
         </div>
         <div class="field" id="enFingerField" hidden><label for="enFinger">Dedo</label><select id="enFinger">${hand('Mano derecha', 1)}${hand('Mano izquierda', 6)}</select></div>
       </div>
-      <div class="fp-progress" id="enWait" hidden aria-live="polite"><div class="spinner"></div><h3 id="enWaitTitle"></h3><p>No cierres esta ventana. Mientras tanto nadie puede marcar en esa terminal.</p></div>
+      <div class="fp-progress" id="enWait" hidden aria-live="polite"><div class="spinner"></div><h3 id="enWaitTitle"></h3><p>La terminal espera unos 50 segundos. No cierres esta ventana: mientras tanto nadie puede marcar en ese equipo.</p></div>
       <div class="enroll-check" id="enCheck" hidden></div>`, `
       <button class="btn btn-secondary" id="enCancel" onclick="Modal.close()">${isNew ? 'Ahora no' : 'Cancelar'}</button>
       <button class="btn btn-secondary" id="enAgain" hidden>Repetir</button>

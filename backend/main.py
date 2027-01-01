@@ -52,6 +52,8 @@ app = FastAPI(
     openapi_url="/openapi.json" if API_DOCS else None,
 )
 
+# Cuando un biométrico falla se responde 424 y no 502 ni 504: con esos dos, Cloudflare cambia el mensaje por su propia página
+
 # ── Compresión ────────────────────────────────────────────────────────────────
 app.add_middleware(TextGZip, minimum_size=1000, compresslevel=5)
 
