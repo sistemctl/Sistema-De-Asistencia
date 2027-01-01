@@ -88,7 +88,6 @@ html:has(.app-shell), body:has(> .app-shell) { overflow: hidden; }
 }
 .nav-item:focus-visible { outline-offset: -2px; }
 
-.sidebar-footer #installPwaBtn { width: 100%; margin-bottom: 8px; }
 .about-btn { display: block; width: 100%; padding: 5px 4px 0; font-size: .6875rem; text-align: center; color: var(--text-3); }
 .about-btn:hover { color: var(--text-1); text-decoration: underline; }
 .sidebar-footer { padding: 10px; border-top: 1px solid var(--border); flex-shrink: 0; }
@@ -153,7 +152,6 @@ html:has(.app-shell), body:has(> .app-shell) { overflow: hidden; }
   .sidebar-collapsed .user-info,
   .sidebar-collapsed .about-btn,
   .sidebar-collapsed .user-avatar { display: none; }
-  .sidebar-collapsed #installPwaBtn { display: none !important; }
   .sidebar-collapsed .nav-item { justify-content: center; padding: 0; }
   .sidebar-collapsed .user-chip { justify-content: center; }
   .sidebar-collapsed .nav-label { font-size: 0; padding: 0; }
