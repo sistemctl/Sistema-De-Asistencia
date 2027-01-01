@@ -11,6 +11,10 @@ const UsersPage = {
     Object.assign(this, await API.get('/api/auth/roles'));
   },
 
+  async loadUsers() {
+    this.users = await API.get('/api/auth/users') || [];
+  },
+
   permissionSets(granted) {
     return this.groups.map(g => `
       <fieldset class="perm-set"><legend>${UI.esc(g.name)}</legend>
@@ -33,13 +37,13 @@ const UsersPage = {
   async renderList(container) {
     container.innerHTML = `
       <div class="list-head">
-        <p>Cuentas con acceso al sistema. Solo un administrador puede crearlas y dar permisos, y cada cambio queda en la auditoría.</p>
+        <p id="usersSummary">Cuentas con acceso al sistema</p>
         <button class="btn btn-primary" id="btnNewUser" data-main>${Icons.plus()} Nuevo usuario</button>
       </div>
-      <div class="table-card"><div class="table-wrap">
+      <div class="table-card users-table"><div class="table-wrap">
         <table class="table-auto">
           <thead><tr>
-            <th>Nombre</th><th class="hide-mobile">Usuario</th><th class="hide-mobile">Rol</th><th class="hide-mobile">Último ingreso</th><th class="hide-mobile">Estado</th>
+            <th>Usuario</th><th class="hide-mobile">Rol</th><th class="hide-mobile">Ficha de empleado</th><th class="hide-mobile">Último ingreso</th><th class="hide-mobile">Estado</th>
             <th class="cell-actions"><span class="sr-only">Acciones</span></th>
           </tr></thead>
           <tbody id="usersTable">${UI.skeletonRows(4, 6)}</tbody>
@@ -58,34 +62,34 @@ const UsersPage = {
 
   async loadTable() {
     try {
-      [this.users] = await Promise.all([API.get('/api/auth/users').then(list => list || []), this.loadRoles(), this.loadDepartments()]);
+      await Promise.all([this.loadUsers(), this.loadRoles(), this.loadDepartments()]);
       const tbody = document.getElementById('usersTable');
       if (!tbody) return;
       const ownId = Auth.user()?.id;
       tbody.innerHTML = this.users.map(u => {
-        const role = `<span class="badge badge-${u.role === 'admin' ? 'blue' : 'gray'}">${UI.esc(u.role_name)}</span>${u.areas ? `<div class="cell-note${u.areas.length ? '' : ' warning'}">${UI.esc(u.areas.map(a => a.name).join(', ')) || 'Sin áreas: no ve a nadie'}</div>` : ''}${this.adjusted(u) ? '<div class="cell-note">Permisos ajustados</div>' : ''}`;
-        const state = u.is_active ? '<span class="badge badge-green">Activo</span>' : '<span class="badge badge-gray">Suspendido</span>';
+        const role = `<span class="user-role">${UI.esc(u.role_name)}</span>${u.areas ? `<div class="cell-note${u.areas.length ? '' : ' warning'}">${UI.esc(u.areas.map(a => a.name).join(', ')) || 'Sin áreas: no ve a nadie'}</div>` : ''}${this.adjusted(u) ? '<div class="cell-note">Permisos ajustados</div>' : ''}`;
+        const state = `<span class="user-state${u.is_active ? ' on' : ''}"><i class="status-dot"></i>${u.is_active ? 'Activa' : 'Suspendida'}</span>`;
         return `
           <tr class="${u.is_active ? '' : 'row-off'}">
             <td>
               <div class="cell-person">${avatarHtml(UI.esc(u.full_name))}
-                <span>${UI.esc(u.full_name)}${u.id === ownId ? ' <span class="cell-muted">(tú)</span>' : ''}
-                  <span class="cell-note only-mobile-block">${UI.esc(u.username)}</span>
-                  <span class="cell-note">${u.employee ? `Ficha: código ${UI.esc(u.employee.employee_code)}` : 'Sin ficha de empleado'}</span></span>
+                <span>${UI.esc(u.full_name)}${u.id === ownId ? ' <span class="cell-muted user-you">Tú</span>' : ''}<span class="cell-note">${UI.esc(u.username)}</span></span>
               </div>
-              <div class="only-mobile-block leave-mobile">${role} ${u.is_active ? '' : state}<div class="cell-note">Último ingreso: ${this.lastLogin(u)}</div></div>
+              <div class="only-mobile-block leave-mobile">${role}<div class="cell-note">${u.employee ? `Ficha ${UI.esc(u.employee.employee_code)}` : 'Sin ficha de empleado'}</div><div class="cell-note">Último ingreso: ${this.lastLogin(u)}</div>${u.is_active ? '' : state}</div>
             </td>
-            <td class="hide-mobile"><code>${UI.esc(u.username)}</code></td>
             <td class="hide-mobile">${role}</td>
+            <td class="hide-mobile">${u.employee ? `${UI.esc(UI.name(u.employee.full_name))}<div class="cell-note">${UI.esc(u.employee.employee_code)}</div>` : '<span class="cell-muted">Sin elegir</span>'}</td>
             <td class="hide-mobile cell-date">${this.lastLogin(u)}</td>
             <td class="hide-mobile">${state}</td>
             <td class="cell-actions"><div class="row-actions">
               ${UI.iconButton(Icons.edit(), 'Editar', `UsersPage.openForm(${u.id})`)}
               ${UI.iconButton(UI.icon('<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>', 14), 'Cambiar contraseña', `UsersPage.openChangePassword(${u.id})`)}
-              ${u.id === ownId ? '' : UI.iconButton(Icons.delete(), 'Eliminar', `UsersPage.deleteUser(${u.id})`)}
+              ${u.id === ownId ? '<span class="btn-gap"></span>' : UI.iconButton(Icons.delete(), 'Eliminar', `UsersPage.deleteUser(${u.id})`)}
             </div></td>
           </tr>`;
       }).join('');
+      const active = this.users.filter(u => u.is_active).length, off = this.users.length - active;
+      document.getElementById('usersSummary').textContent = `${active} ${active === 1 ? 'cuenta activa' : 'cuentas activas'}${off ? ` y ${off} ${off === 1 ? 'suspendida' : 'suspendidas'}` : ''}. Solo un administrador las crea y les da permisos.`;
     } catch (e) {
       console.error(e);
       Toast.show('No se pudieron cargar los usuarios', 'error');
@@ -136,7 +140,9 @@ const UsersPage = {
           <div class="area-list">${this.departments.map(d => `<label><input type="checkbox" value="${d.id}" ${u?.areas?.some(a => a.id === d.id) ? 'checked' : ''}> ${UI.esc(d.name)}</label>`).join('')}</div>
           <div class="field-hint">Un empleado sin departamento no le aparece a ningún jefe de área.</div>
         </fieldset>
-        <div id="uPerms">${this.permissionSets(granted)}</div>
+        <details class="perm-box" id="uPermBox"><summary><span>Permisos</span><span class="perm-state" id="uPermState"></span></summary>
+          <div id="uPerms">${this.permissionSets(granted)}</div>
+          <button type="button" class="btn btn-secondary btn-sm" id="uPermReset">Volver a los del rol</button></details>
         ${u ? UI.settingRow('Cuenta activa', 'Si se desactiva, no podrá acceder al sistema.', '', 'uIsActive') : ''}
       </div>`, `
       <button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
@@ -147,12 +153,14 @@ const UsersPage = {
       document.getElementById('uIsActive').disabled = own;
     }
     const select = document.getElementById('uRole');
-    select.addEventListener('change', () => {
+    const reset = () => {
       const { permissions } = this.role(select.value);
       document.querySelectorAll('#uPerms input').forEach(c => { c.checked = permissions.includes(c.value); });
       this.showRole(select.value, own);
-    });
-    document.getElementById('uPerms').addEventListener('change', e => this.follow(e.target));
+    };
+    select.addEventListener('change', reset);
+    document.getElementById('uPermReset').addEventListener('click', reset);
+    document.getElementById('uPerms').addEventListener('change', e => { this.follow(e.target); this.permState(own); });
     this.showRole(role, own);
   },
 
@@ -179,6 +187,15 @@ const UsersPage = {
     const { allowed } = this.role(role) || {};
     document.querySelectorAll('#uPerms input').forEach(c => { c.disabled = own || role === 'admin' || !!allowed && !allowed.includes(c.value); });
     document.getElementById('uAreas').hidden = !allowed;
+    this.permState(own);
+  },
+
+  /* Con la lista cerrada, dice si la cuenta tiene los permisos de su rol o unos ajustados */
+  permState(own) {
+    const role = this.role(document.getElementById('uRole').value), on = [...document.querySelectorAll('#uPerms input:checked')].map(c => c.value);
+    const same = role.id === 'admin' || String(on) === String(role.permissions);
+    document.getElementById('uPermState').textContent = role.id === 'admin' ? 'Todos' : `${on.length}, ${same ? 'los de su rol' : 'ajustados para esta cuenta'}`;
+    document.getElementById('uPermReset').hidden = same || own;
   },
 
   async saveUser(id) {

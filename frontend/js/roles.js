@@ -1,40 +1,83 @@
 /* roles.js — Roles del sistema y roles propios. Comparte con users.js los permisos y las casillas */
 
 const RolesPage = {
+  current: '',     // el rol abierto
+  comparing: false,
+
   async render(content) {
     content.innerHTML = '<div class="skeleton sk-kpi"></div>';
-    try { await UsersPage.loadRoles(); } catch (e) { content.innerHTML = UI.empty('No se pudieron cargar los roles', UI.esc(e.message)); return; }
-    const { roles, groups } = UsersPage, yes = `<span class="perm-yes">${Icons.check(16, 16)}<span class="sr-only">Sí</span></span>`, no = '<span class="cell-muted" aria-label="No">—</span>';
+    try { await Promise.all([UsersPage.loadRoles(), UsersPage.loadUsers()]); } catch (e) { content.innerHTML = UI.empty('No se pudieron cargar los roles', UI.esc(e.message)); return; }
     content.innerHTML = `
-      <div class="list-head"><p>Un rol trae permisos marcados para las cuentas que lo usan. Los del sistema no se cambian: copia uno y ajusta la copia.</p>
-        <button class="btn btn-primary" id="btnNewRole" data-main>${Icons.plus()} Nuevo rol</button></div>
-      <div class="table-card role-list"><div class="table-wrap"><table class="table-auto">
-        <thead><tr><th>Rol</th><th class="hide-mobile">A quiénes ve</th><th class="hide-mobile">Cuentas</th><th class="cell-actions"><span class="sr-only">Acciones</span></th></tr></thead>
-        <tbody>${roles.map(r => `<tr>
-          <td><strong>${UI.esc(r.name)}</strong>${r.custom ? '' : ' <span class="badge badge-gray">Del sistema</span>'}<div class="cell-note">${UI.esc(r.hint)}</div>
-            <div class="cell-note only-mobile-block">${r.allowed ? 'Solo sus áreas' : 'Todos los empleados'}, ${r.users ? `${r.users} ${r.users === 1 ? 'cuenta' : 'cuentas'}` : 'ninguna cuenta'}</div></td>
-          <td class="hide-mobile">${r.allowed ? 'Solo sus áreas' : 'Todos los empleados'}</td>
-          <td class="hide-mobile">${r.users || '<span class="cell-muted">Ninguna</span>'}</td>
-          <td class="cell-actions"><div class="row-actions">
-            ${r.custom ? UI.iconButton(Icons.edit(), 'Editar', `RolesPage.openForm('${r.id}')`) : ''}
-            ${r.id === 'admin' ? '' : UI.iconButton(UI.icon('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>', 14), 'Copiar', `RolesPage.openForm('${r.id}', true)`)}
-            ${r.custom ? UI.iconButton(Icons.delete(), 'Eliminar', `RolesPage.remove('${r.id}')`) : ''}
-          </div></td></tr>`).join('')}</tbody>
-      </table></div></div>
-      <h3 class="role-title">Qué puede hacer cada rol</h3>
-      <div class="table-card perm-matrix"><div class="table-wrap">
-        <table class="table-auto">
-          <thead><tr><th>Permiso</th>${roles.map(r => `<th title="${UI.esc(r.hint)}">${UI.esc(r.name)}</th>`).join('')}</tr></thead>
-          <tbody>${groups.map(g => `
-            <tr class="perm-group"><th colspan="${roles.length + 1}" scope="rowgroup">${UI.esc(g.name)}</th></tr>${g.permissions.map(p => `
-            <tr><td>${UI.esc(p.name)}</td>${roles.map(r => `<td>${r.permissions.includes(p.id) ? yes : no}</td>`).join('')}</tr>`).join('')}`).join('')}
-            <tr class="perm-group"><th colspan="${roles.length + 1}" scope="rowgroup">Solo del administrador</th></tr>
-            <tr><td>Usuarios, roles, copias de seguridad, correo y auditoría</td>${roles.map(r => `<td>${r.id === 'admin' ? yes : no}</td>`).join('')}</tr>
-          </tbody>
-        </table>
-      </div></div>
-      <p class="field-hint perm-note">Un rol que solo ve sus áreas no corrige la asistencia: la pide, y quien tiene «Corregir y justificar la asistencia» la aprueba. Tampoco crea empleados ni usa las terminales.</p>`;
+      <div class="list-head">
+        <div class="segmented" role="group" aria-label="Vista"><button id="rvOne">Por rol</button><button id="rvAll">Comparar</button></div>
+        <button class="btn btn-primary" id="btnNewRole" data-main>${Icons.plus()} Nuevo rol</button>
+      </div>
+      <div id="roleView"></div>`;
     document.getElementById('btnNewRole').addEventListener('click', () => this.openForm());
+    document.getElementById('rvOne').onclick = () => this.show(false);
+    document.getElementById('rvAll').onclick = () => this.show(true);
+    this.show(this.comparing);
+  },
+
+  show(comparing) {
+    this.comparing = comparing;
+    document.getElementById('rvOne').setAttribute('aria-pressed', !comparing);
+    document.getElementById('rvAll').setAttribute('aria-pressed', comparing);
+    const view = document.getElementById('roleView');
+    if (comparing) { view.innerHTML = this.matrix(); return; }
+    const { roles } = UsersPage, own = roles.filter(r => r.custom);
+    if (!UsersPage.role(this.current)) this.current = roles[0].id;
+    const item = r => `<button class="role-item" data-role="${r.id}"><strong>${UI.esc(r.name)}</strong><span>${this.count(r)}</span></button>`;
+    view.innerHTML = `
+      <div class="role-panel">
+        <nav class="role-nav" aria-label="Roles">
+          <h3>Del sistema</h3>${roles.filter(r => !r.custom).map(item).join('')}
+          <h3>Propios</h3>${own.map(item).join('') || '<p class="field-hint">Todavía no hay. Crea uno o copia uno del sistema.</p>'}
+        </nav>
+        <div class="field role-select"><label for="rolePick">Rol</label><select id="rolePick">${roles.map(r => `<option value="${r.id}">${UI.esc(r.name)}</option>`).join('')}</select></div>
+        <section class="role-detail" id="roleDetail" aria-live="polite"></section>
+      </div>`;
+    view.querySelectorAll('.role-item').forEach(b => { b.onclick = () => this.open(b.dataset.role); });
+    document.getElementById('rolePick').onchange = e => this.open(e.target.value);
+    this.open(this.current);
+  },
+
+  count: r => r.users ? `${r.users} ${r.users === 1 ? 'cuenta' : 'cuentas'}` : 'Sin cuentas',
+
+  open(id) {
+    this.current = id;
+    const r = UsersPage.role(id), users = UsersPage.users.filter(u => u.role_id === id), total = UsersPage.groups.flatMap(g => g.permissions).length;
+    document.querySelectorAll('.role-item').forEach(b => b.setAttribute('aria-current', b.dataset.role === id));
+    document.getElementById('rolePick').value = id;
+    const line = (name, has) => `<li class="${has ? '' : 'off'}">${has ? Icons.check(15, 15) : '<i aria-hidden="true"></i>'}<span>${UI.esc(name)}${has ? '' : '<span class="sr-only"> (no incluido)</span>'}</span></li>`;
+    document.getElementById('roleDetail').innerHTML = `
+      <header class="role-head">
+        <div><h2>${UI.esc(r.name)}</h2><p>${UI.esc(r.hint) || 'Sin descripción'}</p></div>
+        <div class="role-tools">
+          ${r.custom ? `<button class="btn btn-secondary btn-sm" onclick="RolesPage.openForm('${id}')">${Icons.edit()} Editar</button>` : ''}
+          ${id === 'admin' ? '' : `<button class="btn btn-secondary btn-sm" onclick="RolesPage.openForm('${id}', true)">${UI.icon('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>', 14)} Copiar</button>`}
+          ${r.custom ? UI.iconButton(Icons.delete(), 'Eliminar', `RolesPage.remove('${id}')`) : ''}
+        </div>
+      </header>
+      <dl class="role-facts">
+        <div><dt>A quiénes ve</dt><dd>${r.allowed ? 'Solo los empleados de sus áreas' : 'Todos los empleados'}</dd></div>
+        <div><dt>Permisos</dt><dd>${r.permissions.length} de ${total}</dd></div>
+        <div><dt>Cuentas</dt><dd>${users.map(u => UI.esc(u.full_name) + (u.is_active ? '' : ' (suspendida)')).join(', ') || 'Ninguna'}</dd></div>
+      </dl>
+      <div class="role-perms">${UsersPage.groups.map(g => `<div><h3>${UI.esc(g.name)}</h3><ul>${g.permissions.map(p => line(p.name, r.permissions.includes(p.id))).join('')}</ul></div>`).join('')}
+        <div><h3>Administración</h3><ul>${line('Usuarios, roles, copias, correo y auditoría', id === 'admin')}</ul></div></div>
+      <p class="role-foot">${r.custom ? 'Al cambiar este rol se actualizan sus cuentas.' : 'Es un rol del sistema y no se modifica.'}${id === 'admin' ? '' : r.custom ? '' : ' Para ajustarlo, cópialo.'}${r.allowed ? ' No corrige la asistencia: la pide, y la aprueba quien puede corregirla.' : ''}</p>`;
+  },
+
+  matrix() {
+    const { roles, groups } = UsersPage, yes = `<span class="perm-yes">${Icons.check(16, 16)}<span class="sr-only">Sí</span></span>`, no = '<span class="perm-no" aria-label="No">–</span>';
+    const group = name => `<tr class="perm-group"><th colspan="${roles.length + 1}" scope="rowgroup">${UI.esc(name)}</th></tr>`;
+    const row = (name, has) => `<tr><td>${UI.esc(name)}</td>${roles.map(r => `<td>${has(r) ? yes : no}</td>`).join('')}</tr>`;
+    return `<div class="table-card perm-matrix"><div class="table-wrap"><table class="table-auto">
+      <thead><tr><th>Permiso</th>${roles.map(r => `<th>${UI.esc(r.name)}</th>`).join('')}</tr></thead>
+      <tbody>${groups.map(g => group(g.name) + g.permissions.map(p => row(p.name, r => r.permissions.includes(p.id))).join('')).join('')}
+        ${group('Administración')}${row('Usuarios, roles, copias, correo y auditoría', r => r.id === 'admin')}</tbody>
+    </table></div></div>`;
   },
 
   openForm(id = null, copy = false) {
@@ -105,6 +148,7 @@ const RolesPage = {
       const done = await (role ? API.put(`/api/auth/roles/${role.id}`, data) : API.post('/api/auth/roles', data));
       Toast.show(!role ? 'Rol creado. Ya se puede elegir en las cuentas' : done.updated ? `Rol guardado. ${done.updated === 1 ? 'Una cuenta actualizada' : `${done.updated} cuentas actualizadas`}` : 'Rol guardado', 'success');
       Modal.close();
+      if (!role) this.current = done.id;
       UsersScreen.reload();
     } catch (e) {
       button.classList.remove('btn-loading');
