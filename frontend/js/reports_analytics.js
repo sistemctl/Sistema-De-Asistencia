@@ -43,30 +43,21 @@ const ReportsAnalytics = {
 
   async loadAnalytics() {
     try {
-      const params = this.query();
-
+      const request = this._request = {}, asked = this.query();
+      const current = () => request === this._request && document.getElementById('anTasaAsistencia'); // no cambió de filtros ni de pantalla
       UI.need('chart').catch(() => {}); // se descarga mientras llegan los datos
-      const data = await API.get(`/api/reports/analytics?${params}`);
-      if (!data || !document.getElementById('anTasaAsistencia')) return; // ya está en otra pantalla
+      const best = this.loadBest(); // a la vez: el servidor hace un solo cálculo para todo
+      const data = await API.get(`/api/reports/analytics?${this.query({ compare: 'false' })}`);
+      if (!data || !current()) return;
 
+      this.paintTrends({});
       // Actualizar valores de los KPIs en la UI
       document.getElementById('anTasaAsistencia').textContent = UI.percent(data.kpis.punctuality_rate);
-      this.updateTrendBadge('anTasaAsistenciaTrend', data.kpis.punctuality_rate_trend, false, ' pts');
-      
       document.getElementById('anTotalTardanzas').textContent = Number(data.kpis.total_lates).toLocaleString('es');
-      this.updateTrendBadge('anTotalTardanzasTrend', data.kpis.total_lates_trend, true);
-      
       document.getElementById('anDiaCritico').textContent = data.kpis.critical_day;
-      
       document.getElementById('anTasaAusencia').textContent = UI.percent(data.kpis.absence_rate);
-      this.updateTrendBadge('anTasaAusenciaTrend', data.kpis.absence_rate_trend, true, ' pts');
-      
       document.getElementById('anHorasTrabajadas').textContent = `${Math.round(parseFloat(data.kpis.hours_worked)).toLocaleString('es')} h`;
-      this.updateTrendBadge('anHorasTrabajadasTrend', data.kpis.hours_worked_trend, false);
-      
       document.getElementById('anSalidasTempranas').textContent = data.kpis.early_exits;
-      this.updateTrendBadge('anSalidasTempranasTrend', data.kpis.early_exits_trend, true);
-
       document.getElementById('anDistribution').innerHTML = UI.shareBar([
         { label: 'A tiempo', value: data.distribution.ontime, color: 'ontime', onclick: "ReportsPage.showMetricDetails('punctuality')" },
         { label: 'Tardanza', value: data.distribution.late, color: 'late', onclick: "ReportsPage.showMetricDetails('lates')" },
@@ -76,11 +67,22 @@ const ReportsAnalytics = {
       ]);
 
       this.trend = data.trend;
-      await Promise.all([this.drawTrend(), this.loadBest()]);
+      // La comparación exige calcular también el período anterior: llega después y no retrasa las cifras
+      const compared = API.get(`/api/reports/analytics?${asked}`).then(all => all && current() && this.paintTrends(all.kpis)).catch(console.error);
+      await Promise.all([this.drawTrend(), best, compared]);
     } catch(e) {
       console.error(e);
       Toast.show('No se pudieron cargar las analíticas', 'error');
     }
+  },
+
+  /* El cambio frente al período anterior. Vacío: todavía viene en camino */
+  paintTrends(kpis) {
+    this.updateTrendBadge('anTasaAsistenciaTrend', kpis.punctuality_rate_trend, false, ' pts');
+    this.updateTrendBadge('anTotalTardanzasTrend', kpis.total_lates_trend, true);
+    this.updateTrendBadge('anTasaAusenciaTrend', kpis.absence_rate_trend, true, ' pts');
+    this.updateTrendBadge('anHorasTrabajadasTrend', kpis.hours_worked_trend, false);
+    this.updateTrendBadge('anSalidasTempranasTrend', kpis.early_exits_trend, true);
   },
 
   trendConfig() {
@@ -114,8 +116,7 @@ const ReportsAnalytics = {
     new Chart(document.getElementById('fullscreenChartCanvas'), this.trendConfig());
   },
 
-  // `after`: lo que debe terminar antes de pedir la tabla; mientras tanto se ve su espacio
-  async loadComparativeAnalytics(after) {
+  async loadComparativeAnalytics() {
     const container = document.getElementById('repAnalyticsTableContainer');
     if (!container) return;
 
@@ -150,8 +151,7 @@ const ReportsAnalytics = {
       </div>
     `;
 
-    await after;
-    if (!container.isConnected) return; // ya está en otra pantalla
+    const request = this._table = {};
     const { date_from, date_to } = ReportsPage.getDates('anDateRange');
 
     try {
@@ -177,6 +177,7 @@ const ReportsAnalytics = {
       }
 
       const results = await API.get(`/api/reports/analytics/batch?${params}`) || [];
+      if (request !== this._table || !container.isConnected) return; // cambió de filtros o de pantalla
 
       if (!results.length) {
         container.querySelector('tbody').innerHTML = `<tr><td colspan="5">${UI.empty('No hay datos para estos filtros')}</td></tr>`;
@@ -197,6 +198,7 @@ const ReportsAnalytics = {
       }).join('');
     } catch (e) {
       console.error('Error al generar la tabla comparativa', e);
+      if (request !== this._table) return;
       container.querySelector('tbody').innerHTML = `<tr><td colspan="5">${UI.empty('No se pudo cargar la comparación', 'Inténtalo de nuevo en un momento.')}</td></tr>`;
     }
   },
@@ -236,8 +238,11 @@ const ReportsAnalytics = {
   updateTrendBadge(elementId, trend, lowerIsBetter = false, unit = '') {
     const el = document.getElementById(elementId);
     if (!el) return;
-    el.style.display = trend === undefined || trend === null ? 'none' : '';
-    el.textContent = `${trend > 0 ? '+' : ''}${Number(trend || 0).toLocaleString('es')}${unit}`;
+    // Sin definir: viene en camino y se guarda su espacio, para que la pantalla no salte al llegar
+    const waiting = trend === undefined;
+    el.style.visibility = waiting ? 'hidden' : '';
+    el.style.display = trend === null ? 'none' : '';
+    el.textContent = waiting ? `+00,0${unit}` : `${trend > 0 ? '+' : ''}${Number(trend || 0).toLocaleString('es')}${unit}`;
     el.className = `trend-badge ${!trend ? 'trend-neutral' : (trend > 0) !== lowerIsBetter ? 'trend-up' : 'trend-down'}`;
   },
 

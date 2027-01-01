@@ -405,8 +405,8 @@ const ReportsPage = {
       if (filterVal === '') {
         if (dashboard) dashboard.style.display = 'block';
         if (compTable) compTable.style.display = 'block';
-        // Primero los indicadores: pedir los dos cálculos a la vez los hacía llegar tarde a ambos
-        await ReportsAnalytics.loadComparativeAnalytics(ReportsAnalytics.loadAnalytics());
+        // A la vez: las dos usan el mismo cálculo y el servidor lo hace una sola vez
+        await Promise.all([ReportsAnalytics.loadAnalytics(), ReportsAnalytics.loadComparativeAnalytics()]);
       } else {
         if (dashboard) dashboard.style.display = 'block';
         if (compTable) compTable.style.display = 'none';

@@ -377,6 +377,7 @@ def get_analytics(
     department_id: Optional[int] = Query(None),
     position_id: Optional[int] = Query(None),
     schedule_id: Optional[int] = Query(None),
+    compare: bool = Query(True, description="Comparar con el período anterior. Sin comparar tarda la mitad"),
     db: Session = Depends(get_db),
     _=Depends(can_view),
 ):
@@ -388,10 +389,10 @@ def get_analytics(
     if not date_to:
         date_to = get_local_now().date()
     asked = (date_from, date_to, search or "", department_id, position_id, schedule_id)
-    return report_cache.remember(db, ("analytics", this_minute(), *asked), lambda: _analytics(db, *asked))
+    return report_cache.remember(db, ("analytics", this_minute(), compare, *asked), lambda: _analytics(db, *asked, compare))
 
 
-def _analytics(db: Session, date_from: date, date_to: date, search: str, department_id: Optional[int], position_id: Optional[int], schedule_id: Optional[int]) -> dict:
+def _analytics(db: Session, date_from: date, date_to: date, search: str, department_id: Optional[int], position_id: Optional[int], schedule_id: Optional[int], compare: bool = True) -> dict:
     from datetime import datetime, timedelta
     from backend.models import Employee
 
@@ -457,7 +458,7 @@ def _analytics(db: Session, date_from: date, date_to: date, search: str, departm
         schedule_id=schedule_id
     )
 
-    previous_results = process_attendance_report(
+    previous_results = [] if not compare else process_attendance_report(
         db,
         date_from=prev_date_from,
         date_to=prev_date_to,
@@ -536,14 +537,14 @@ def _analytics(db: Session, date_from: date, date_to: date, search: str, departm
     prev = compute_kpi_metrics(previous_results)
 
     def points(key):
-        return None if None in (curr[key], prev[key]) else round(curr[key] - prev[key], 1)
+        return None if not compare or None in (curr[key], prev[key]) else round(curr[key] - prev[key], 1)
 
     punctuality_rate_trend = points("punctuality_rate")
-    total_lates_trend = curr["total_lates"] - prev["total_lates"]
+    total_lates_trend = points("total_lates")
     absence_rate_trend = points("absence_rate")
-    hours_worked_trend = round(curr["total_hours_worked"] - prev["total_hours_worked"], 1)
-    early_exits_trend = curr["total_early_exits"] - prev["total_early_exits"]
-    avg_entry_time_trend = curr["avg_entry_seconds"] - prev["avg_entry_seconds"]
+    hours_worked_trend = points("total_hours_worked")
+    early_exits_trend = points("total_early_exits")
+    avg_entry_time_trend = points("avg_entry_seconds")
 
     ontime_entries = sum(1 for r in current_results if r["is_present"] and not r["is_late"])
     late_entries = sum(1 for r in current_results if r["is_present"] and r["is_late"])

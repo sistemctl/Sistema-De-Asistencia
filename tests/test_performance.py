@@ -2,6 +2,7 @@
 
 Usa una base y fotos temporales. Uso: venv/bin/python tests/test_performance.py
 """
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import io
 import os
@@ -158,6 +159,17 @@ first, second = asked(report), asked(report + "&page=2")
 ok("pasar de página no repite el cálculo", first[0] > 3 and second[0] == 0 and second[1]["items"] != first[1]["items"], (first[0], second[0]))
 again = asked(analytics), asked(analytics)
 ok("Analíticas aprovecha lo ya calculado y se guarda completa", 0 < again[0][0] < 24 and again[1][0] == 0 and again[0][1] == again[1][1], [a[0] for a in again])
+quick, full = asked(analytics + "&compare=false")[1], again[0][1]
+without_trends = lambda d: {**d, "kpis": {k: v for k, v in d["kpis"].items() if not k.endswith("_trend")}}  # noqa: E731
+ok("sin comparar da las mismas cifras", without_trends(quick) == without_trends(full))
+ok("y no inventa la comparación", all(v is None for k, v in quick["kpis"].items() if k.endswith("_trend")) and full["kpis"]["total_lates_trend"] is not None, quick["kpis"])
+report_cache.clear()
+calculated, every_day = [], attendance_processor._every_day
+attendance_processor._every_day = lambda *a: calculated.append(1) or every_day(*a)
+with ThreadPoolExecutor(3) as pool:
+    codes = list(pool.map(lambda a: web.get(a).status_code, (analytics + "&compare=false", f"/api/reports/analytics/batch?entity_type=general&{month}", f"/api/reports/analytics/details?type=punctuality&{month}")))
+attendance_processor._every_day = every_day
+ok("las tres partes de Analíticas, pedidas a la vez, hacen un solo cálculo", codes == [200] * 3 and len(calculated) == 1, (codes, len(calculated)))
 worker = first[1]["items"][0]["employee_id"]
 events = lambda: next(r["total_raw_events"] for r in asked(f"{report}&page_size=200")[1]["items"] if r["employee_id"] == worker and r["date"] == str(TODAY.date()))  # noqa: E731
 before = events()

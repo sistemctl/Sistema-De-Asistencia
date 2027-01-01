@@ -17,7 +17,7 @@ SECONDS = 30
 MAX_ROWS = 80_000  # en total: unos siete meses de todo el personal, cerca de 130 MB
 # Se escriben todo el tiempo y no cambian ningún cálculo
 UNRELATED = {"sync_logs", "device_config", "audit_logs", "access_records", "users", "employee_device_sync", "device_pending_deletions",
-             "device_finger_deletions", "device_access_people", "device_access_departments", "user_areas", "correction_requests", "custom_roles"}
+             "device_finger_deletions", "device_access_people", "device_access_departments", "device_access_positions", "user_areas", "correction_requests", "custom_roles"}
 _TABLE = re.compile(r'\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:public\.)?"?(\w+)', re.I)
 
 _lock = threading.Lock()
