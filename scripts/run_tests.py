@@ -59,7 +59,10 @@ def main():
             bad, checks = bad + wrong, checks + good
             print(f"{'FALLA' if wrong else 'ok   '} {job[0].stem.removeprefix('test_')}{' · ' + job[1] if len(job) > 1 else ''} ({good} comprobaciones, {seconds:.0f} s)", flush=True)
             if wrong:
-                print("\n".join("      " + x for x in ([x for x in lines if x.startswith("FALLA ")] or lines[-15:])), flush=True)
+                why = [x for x in lines if x.startswith("FALLA ")] or lines[-15:]
+                print("\n".join("      " + x for x in why), flush=True)
+                if os.environ.get("GITHUB_ACTIONS"):  # así el motivo se ve en la página de GitHub sin abrir el registro
+                    print(f"::error title={' '.join([job[0].stem, *job[1:]])}::" + "%0A".join(why).replace("\r", "")[:3000], flush=True)
     print(f"\n{'Todo bien' if not bad else f'Pruebas con fallas: {bad}'}. Comprobaciones correctas: {checks}.")
     sys.exit(bool(bad))
 
