@@ -86,7 +86,7 @@ def run_tests():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Gestor administrativo del Sistema de Asistencia Hikvision DS-K1T323MBWX.",
+        description="Gestor administrativo de ValeryTurnos.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Comandos disponibles:

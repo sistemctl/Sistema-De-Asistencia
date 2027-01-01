@@ -76,7 +76,7 @@ for path in ("/uploads/faces/123.jpg", "/uploads/thumbs/123.jpg", "/uploads/face
 ok("no revela si una foto existe", stranger.get("/uploads/faces/123.jpg").status_code == stranger.get("/uploads/faces/999.jpg").status_code == 401)
 ok("las marcas en vivo no se pueden escuchar", live(stranger) is None)
 ok("la documentación técnica no es pública", all(stranger.get(p).status_code == 404 for p in ("/docs", "/redoc", "/openapi.json")))
-OPEN = {"/api/auth/login", "/api/auth/logout", "/api/settings/public", "/api/health"}
+OPEN = {"/api/auth/login", "/api/auth/logout", "/api/settings/public", "/api/settings/privacy", "/api/health"}
 closed = [(m, path) for path, r in api_routes() if path.startswith("/api") and path not in OPEN for m in r.methods]
 exposed = [(m, path) for m, path in closed if stranger.request(m, re.sub(r"\{[^}]+\}", "1", path)).status_code != 401]
 ok("todo lo demás de /api exige iniciar sesión", not exposed and len(closed) > 120, (len(closed), exposed))

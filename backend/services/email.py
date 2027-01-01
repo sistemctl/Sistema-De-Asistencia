@@ -58,9 +58,9 @@ def send_test_email(config: SystemConfig, test_recipient: str):
         <body style="font-family: Arial, sans-serif; background-color: #f8fafc; padding: 20px; color: #1e293b;">
             <div style="max-width: 600px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
                 <h2 style="color: #4f46e5; margin-bottom: 20px;">Prueba de correo exitosa</h2>
-                <p>Este es un correo electrónico de prueba enviado desde tu <strong>{config.system_name}</strong> para verificar la configuración de notificaciones.</p>
+                <p>Este es un correo electrónico de prueba enviado desde <strong>{config.system_name}</strong> para verificar la configuración de notificaciones.</p>
                 <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
-                <p style="font-size: 0.85em; color: #64748b;">Enviado automáticamente por el Sistema de Asistencia de Personal.</p>
+                <p style="font-size: 0.85em; color: #64748b;">Enviado automáticamente por {config.system_name}.</p>
             </div>
         </body>
     </html>
@@ -321,7 +321,7 @@ def notify_grouped_absences(db: Session, absences: list, date_str: str):
                 </p>
 
                 <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
-                <p style="font-size: 0.85em; color: #64748b; text-align: center;">Este es un mensaje automático del Sistema de Asistencia de Personal.</p>
+                <p style="font-size: 0.85em; color: #64748b; text-align: center;">Este es un mensaje automático de {config.system_name}.</p>
             </div>
         </body>
     </html>

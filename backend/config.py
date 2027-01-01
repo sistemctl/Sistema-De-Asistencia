@@ -66,8 +66,10 @@ CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o
 API_DOCS = os.getenv("API_DOCS", "") == "1"
 
 # ── Aplicación ────────────────────────────────────────────────────────────────
-APP_NAME    = "Sistema de Asistencia — Hikvision DS-K1T323MBWX"
-APP_VERSION = "1.9.0"
+APP_NAME    = "ValeryTurnos"
+APP_VERSION = "3.0.0"
+APP_DATE    = "2027-01-01"  # de esta versión
+APP_SINCE   = 2026          # primer año, para el aviso de derechos
 TIMEZONE    = os.getenv("TIMEZONE", "America/Bogota")
 
 # ── Copias de Seguridad Automáticas ───────────────────────────────────────────

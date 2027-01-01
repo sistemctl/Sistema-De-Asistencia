@@ -7,7 +7,9 @@ from pydantic import BaseModel, Field
 
 from backend.database import get_db
 from backend.auth import get_current_user, require, require_admin
+from backend.config import APP_NAME, APP_VERSION
 from backend.models import SystemConfig, User
+from backend.services import legal
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -108,6 +110,13 @@ class SettingsPatchSchema(BaseModel):
     night_start: Optional[str] = Field(None, pattern=CLOCK)
     night_end: Optional[str] = Field(None, pattern=CLOCK)
     weekly_hours: Optional[int] = Field(None, ge=1, le=84)
+    rights_holder: Optional[str] = Field(None, max_length=150)
+    legal_name: Optional[str] = Field(None, max_length=150)
+    tax_id: Optional[str] = Field(None, max_length=30)
+    privacy_contact: Optional[str] = Field(None, max_length=150)
+    privacy_policy_url: Optional[str] = Field(None, max_length=300)
+    support_contact: Optional[str] = Field(None, max_length=150)
+    privacy_published: Optional[bool] = None
     smtp_host: Optional[str] = None
     smtp_port: Optional[int] = None
     smtp_username: Optional[str] = None
@@ -147,7 +156,7 @@ def get_public_settings(db: Session = Depends(get_db)):
     config = db.query(SystemConfig).first()
     if not config:
         return {
-            "system_name": "Control de Asistencia",
+            "system_name": APP_NAME,
             "company_name": "Hikvision DS-K1T323MBWX",
             "logo_path": None,
             "primary_color": "#1e3a5f",
@@ -159,8 +168,10 @@ def get_public_settings(db: Session = Depends(get_db)):
             "theme_preset": "default",
             "card_style": "glass",
             "enable_mesh_bg": True,
+            **legal.public(None),
         }
     return {
+        **legal.public(config),
         "system_name": config.system_name,
         "company_name": config.company_name,
         "logo_path": config.logo_path,
@@ -175,6 +186,17 @@ def get_public_settings(db: Session = Depends(get_db)):
         "enable_mesh_bg": getattr(config, "enable_mesh_bg", True) if getattr(config, "enable_mesh_bg", True) is not None else True,
     }
 
+@router.get("/privacy")
+def read_privacy(db: Session = Depends(get_db)):
+    """El aviso de privacidad, sin iniciar sesión: los empleados no tienen cuenta."""
+    return legal.notice(db.query(SystemConfig).first())
+
+
+@router.get("/about")
+def read_about(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    return legal.about(db.query(SystemConfig).first())
+
+
 # Lo único que cambia quien tiene el permiso de reglas sin ser administrador. El correo decide a quién llegan los reportes, y la
 # limpieza borra historial: eso es del administrador.
 RULES = {
@@ -188,7 +210,7 @@ TECHNICAL = ("smtp_", "email_", "backup_", "cleanup_", "retention_", "alert_")  
 
 @router.get("")
 def read_settings(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    found = get_settings(db)
+    found = {**get_settings(db), **legal.values(db.query(SystemConfig).first()), "app": f"{APP_NAME} {APP_VERSION}"}
     return found if user.role == "admin" else {key: value for key, value in found.items() if not key.startswith(TECHNICAL)}
 
 
@@ -196,7 +218,7 @@ def get_settings(db: Session) -> dict:
     config = db.query(SystemConfig).first()
     if not config:
         return {
-            "system_name": "Control de Asistencia",
+            "system_name": APP_NAME,
             "company_name": "Hikvision DS-K1T323MBWX",
             "logo_path": None,
             "primary_color": "#1e3a5f",
@@ -434,6 +456,7 @@ def patch_settings(
             del update_dict[field]
     if update_dict.get("night_start", config.night_start) == update_dict.get("night_end", config.night_end):
         raise HTTPException(status_code=400, detail="La noche no puede empezar y terminar a la misma hora.")
+    legal_change = legal.apply(config, update_dict)
     for field, value in update_dict.items():
         if field == "smtp_password":
             if value and value != '••••••••' and value.strip() != '':
@@ -449,7 +472,7 @@ def patch_settings(
     configure_scheduler_jobs(db)
 
     from backend.services.audit import log_action
-    log_action(db, current_user.id, "UPDATE", "SystemConfig", str(config.id), "Configuración parcial del sistema actualizada")
+    log_action(db, current_user.id, "UPDATE", "SystemConfig", str(config.id), legal_change or "Configuración parcial del sistema actualizada")
 
     return {"status": "success", "message": "Configuración actualizada correctamente."}
 

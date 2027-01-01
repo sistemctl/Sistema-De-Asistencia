@@ -33,6 +33,7 @@ const UI = {
     lunch: ['/js/attendance_lunch.js'],
     users: ['/js/users.js', '/js/roles.js'],
     corrections: ['/js/corrections.js'],
+    legal: ['/js/legal.js'],
     plan: ['/static/schedules_plan.css', '/js/schedules_plan.js'], // pantalla que se abre poco: no pesa en la primera carga
   },
   _loading: {},

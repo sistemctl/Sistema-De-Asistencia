@@ -9,6 +9,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import relationship
 
+from backend.config import APP_NAME
 from backend.database import Base
 from backend.permissions import BY_AREA, NAMES, by_area, complete, role_name
 
@@ -349,12 +350,22 @@ class SystemConfig(Base):
     __tablename__ = "system_config"
 
     id = Column(Integer, primary_key=True, index=True)
-    system_name = Column(String(100), default="Control de Asistencia")
+    system_name = Column(String(100), default=APP_NAME)
     company_name = Column(String(100), default="Hikvision DS-K1T323MBWX")
     logo_path = Column(String(500), nullable=True)
     primary_color = Column(String(30), default="#1e3a5f")
     accent_color = Column(String(30), default="#00e676")
     
+    # Información legal: backend/services/legal.py
+    rights_holder = Column(String(150), nullable=True)
+    legal_name = Column(String(150), nullable=True)      # responsable de los datos personales
+    tax_id = Column(String(30), nullable=True)
+    privacy_contact = Column(String(150), nullable=True)
+    privacy_policy_url = Column(String(300), nullable=True)
+    support_contact = Column(String(150), nullable=True)
+    privacy_published = Column(Boolean, default=False, server_default=false(), nullable=False)
+    privacy_since = Column(Date, nullable=True)          # desde cuándo rige el texto publicado
+
     # Datos de retención y limpieza (Mantenimiento)
     cleanup_enabled = Column(Boolean, default=False)
     cleanup_time = Column(String(10), default="02:00")

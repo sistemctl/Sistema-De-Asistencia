@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-  <title>Iniciar sesión — Sistema de Asistencia</title>
+  <title>Iniciar sesión — ValeryTurnos</title>
   <link id="favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#ffffff" />
@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/static/main.css" />
   <style>
     /* Una tarjeta al centro: el formulario y, al lado, la animación de js/login_scene.js */
-    .login { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+    .login { min-height: 100vh; min-height: 100dvh; display: grid; align-content: center; justify-items: center; gap: 18px; padding: 24px; }
     .login-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .86fr); width: 100%; max-width: 860px; min-height: 520px; border: 1px solid var(--border-light); border-radius: 16px; overflow: hidden; background: var(--surface-1);
       box-shadow: 0 1px 2px rgba(15, 27, 46, .05), 0 16px 40px -16px rgba(15, 27, 46, .18); }
 
@@ -41,6 +41,11 @@
 
     .login-error { margin-bottom: 16px; padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(var(--danger-rgb), .09); color: var(--danger); font-size: .875rem; font-weight: 500; }
     .login-help { margin-top: 20px; font-size: .8125rem; line-height: 1.45; color: var(--text-3); }
+
+    .login-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; font-size: .75rem; line-height: 1.5; text-align: center; color: var(--text-3); }
+    .login-foot[hidden], .login-foot [hidden] { display: none; }
+    .login-foot a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+    .login-foot a:hover { color: var(--text-1); }
 
     /* Lo que hace el sistema, en un ejemplo: la terminal reconoce y la marcación queda en el reloj de 24 horas */
     .login-scene { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 16px; padding: 26px 28px; border-left: 1px solid var(--border-light); color: var(--text-1);
@@ -71,7 +76,7 @@
 
     /* Celular acostado */
     @media (max-height: 560px) and (min-width: 721px) {
-      .login { padding: 8px; }
+      .login { padding: 8px; gap: 8px; }
       .login-card { min-height: 0; }
       .login-panel { padding: 10px 28px; }
       .login-brand { min-height: 30px; margin-bottom: 10px; }
@@ -85,7 +90,9 @@
 
     /* Celular: una franja baja con la hora y la animación, y debajo el formulario */
     @media (max-width: 720px) {
-      .login { padding: 0; place-items: stretch; background: var(--surface-1); }
+      .login { padding: 0; align-content: stretch; justify-items: stretch; grid-template-rows: 1fr auto; gap: 0; background: var(--surface-1); }
+      .login-foot { padding: 0 24px calc(20px + env(safe-area-inset-bottom)); flex-direction: column; align-items: center; }
+      .login-foot a { padding: 8px; }
       .login-card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; max-width: none; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
       .login-scene, [data-scheme="dark"] .login-scene { order: -1; grid-template: 112px / minmax(0, 1fr) 112px; gap: 16px; border: 0; border-bottom: 1px solid var(--border-light); padding: calc(18px + env(safe-area-inset-top)) 24px 18px; }
       .login-now { flex-direction: column; align-items: flex-start; align-self: center; justify-content: center; flex-wrap: nowrap; gap: 4px; font-size: .875rem; }
@@ -121,8 +128,8 @@
         <span class="login-company" id="loginCompanyName"></span>
       </div>
 
-      <h1 id="loginMainTitle">Control de Asistencia</h1>
-      <p class="login-intro">Ingresa con tu usuario para continuar.</p>
+      <h1 id="loginMainTitle">ValeryTurnos</h1>
+      <p class="login-intro">Control de asistencia y turnos. Ingresa con tu usuario.</p>
 
       <form id="loginForm">
         <div class="login-error" id="loginError" role="alert" hidden></div>
@@ -159,6 +166,7 @@
     </button>
   </section>
 </div>
+<footer class="login-foot" id="loginFoot" hidden><span id="loginRights"></span><span id="loginSupport" hidden>Soporte: <span></span></span><a id="loginPrivacy" href="/privacidad" hidden>Aviso de privacidad</a></footer>
 </main>
 
 <script src="/js/login_scene.js"></script>
@@ -217,6 +225,15 @@
     img.src = path; // si falla, queda el ícono
   }
 
+  /* Derechos, soporte y privacidad. La versión no va aquí: esta página la ve cualquiera */
+  function showFoot(data) {
+    if (!data.copyright) return;
+    $('loginRights').textContent = data.copyright;
+    if (data.support_contact) { $('loginSupport').lastChild.textContent = data.support_contact; $('loginSupport').hidden = false; }
+    $('loginPrivacy').hidden = !data.has_privacy;
+    $('loginFoot').hidden = false;
+  }
+
   (async () => {
     try {
       const res = await fetch('/api/settings/public');
@@ -227,6 +244,7 @@
         $('loginMainTitle').textContent = data.system_name;
       }
       $('loginCompanyName').textContent = data.company_name || '';
+      showFoot(data);
       if (data.logo_path) showLogo(data.logo_path);
       Theme.applySettings(data);
       Theme.favicon(data.logo_path, data.primary_color, data.system_name);

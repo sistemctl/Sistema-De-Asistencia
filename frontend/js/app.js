@@ -84,6 +84,8 @@ window.addEventListener('hashchange', () => {
   }
 });
 
+document.getElementById('aboutBtn').addEventListener('click', () => UI.need('legal').then(() => Legal.about()).catch(e => Toast.show(UI.esc(e.message), 'error')));
+
 // ── Logout ───────────────────────────────────────────────────────────────────
 document.getElementById('logoutBtn').addEventListener('click', () => {
   Modal.confirm(
@@ -186,7 +188,7 @@ async function loadSystemBranding() {
     window.currentBrandingData = data;
     
     // Actualizar nombre de la pestaña/título
-    document.title = data.system_name || 'Sistema de Asistencia';
+    document.title = data.system_name || 'ValeryTurnos';
     
     // Actualizar textos en sidebar
     const sysNameEl = document.getElementById('sidebarSystemName');
@@ -203,6 +205,8 @@ async function loadSystemBranding() {
       if (data.logo_path) logoImg.src = data.logo_path;
       document.getElementById('sidebarLogoContainer')?.classList.toggle('has-logo', !!data.logo_path);
     }
+
+    document.getElementById('aboutBtn').textContent = data.app;
 
     Theme.applySettings(data);
     Theme.favicon(data.logo_path, data.primary_color, data.system_name);

@@ -117,6 +117,10 @@ if FRONTEND_DIR.exists():
     def serve_app():
         return serve_page("app.html")
 
+    @app.get("/privacidad", include_in_schema=False)
+    def serve_privacy():
+        return FileResponse(str(FRONTEND_DIR / "privacy.html"), headers={"Cache-Control": NEVER})
+
     @app.get("/favicon.svg", include_in_schema=False)
     def serve_favicon_svg():
         return FileResponse(str(FRONTEND_DIR / "favicon.svg"), media_type="image/svg+xml")
@@ -139,4 +143,4 @@ if FRONTEND_DIR.exists():
 
 @app.get("/api/health")
 def health_check():
-    return {"status": "ok", "app": APP_NAME, "version": APP_VERSION}
+    return {"status": "ok"}  # la versión y las terminales que se usan solo se dicen con la sesión iniciada

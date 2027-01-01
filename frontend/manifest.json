@@ -1,7 +1,7 @@
 {
-  "name": "Sistema de Asistencia DS-K1T323MBWX",
-  "short_name": "Asistencia",
-  "description": "Sistema biométrico de control de asistencia de personal",
+  "name": "ValeryTurnos",
+  "short_name": "ValeryTurnos",
+  "description": "Control de asistencia y turnos",
   "start_url": "/app",
   "display": "standalone",
   "background_color": "#f8fafc",

@@ -99,6 +99,7 @@ const SystemScreen = tabbedPage('system', () => [
     ['backup_settings', 'Copias de seguridad', c => SystemConfigPage.open('backup_settings', c)],
     ['scheduler_settings', 'Tareas programadas', c => SystemConfigPage.open('scheduler_settings', c)],
     ['maintenance', 'Retención de datos', c => SystemConfigPage.open('maintenance', c)],
+    ['legal', 'Información legal', lazy('legal', c => SystemConfigPage.renderForm(c, Legal.form))],
     ['audit', 'Auditoría', () => AuditPage.render('tabContent')],
   ] : []),
 ]);

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Aviso de privacidad — ValeryTurnos</title>
+  <link id="favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/static/main.css" />
+  <style>
+    html, body { height: auto; overflow: auto; }
+    .privacy { max-width: 720px; margin: 0 auto; padding: 40px 24px calc(40px + env(safe-area-inset-bottom)); }
+    .privacy h1 { margin: 2px 0 20px; font-size: 1.375rem; font-weight: 600; letter-spacing: -.014em; }
+    .privacy-name { font-size: .875rem; color: var(--text-3); }
+    .privacy-card { padding: 20px 28px 24px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-1); }
+    .privacy-back { display: inline-block; margin-top: 20px; font-size: .875rem; }
+    @media (max-width: 720px) { .privacy { padding: 24px 16px; } .privacy-card { padding: 16px 18px 18px; } }
+  </style>
+</head>
+<body>
+<main class="privacy">
+  <p class="privacy-name" id="pvName">ValeryTurnos</p>
+  <h1>Aviso de privacidad</h1>
+  <div class="privacy-card privacy-text" id="pvText"><p>Cargando…</p></div>
+  <a class="privacy-back" href="/">Volver al inicio de sesión</a>
+</main>
+<script src="/js/legal.js"></script>
+<script>
+  (async () => {
+    const box = document.getElementById('pvText');
+    try {
+      const res = await fetch('/api/settings/privacy'), data = await res.json();
+      if (!res.ok) throw new Error(data.detail);
+      document.getElementById('pvName').textContent = data.system_name;
+      box.innerHTML = Legal.notice(data);
+    } catch (e) {
+      box.innerHTML = '<p></p>';
+      box.firstChild.textContent = e instanceof TypeError ? 'No hay conexión con el servidor. Inténtalo de nuevo.' : e.message;
+    }
+  })();
+</script>
+</body>
+</html>

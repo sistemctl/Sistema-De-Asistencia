@@ -68,6 +68,8 @@ def _prepare_tables():
     run_user_employee_migration(engine)
     from migrations.migration_custom_roles import run_migration as run_custom_roles_migration
     run_custom_roles_migration(engine)
+    from migrations.migration_legal_info import run_migration as run_legal_info_migration
+    run_legal_info_migration(engine)
     from migrations.migration_attendance_index import run_migration as run_index_migration
     try:
         run_index_migration(engine)
@@ -118,7 +120,7 @@ def _seed_initial_data():
     from backend.models import User, DeviceConfig, Department, SystemConfig
     from backend.auth import get_password_hash
     from backend.config import (
-        DEFAULT_ADMIN_USERNAME, INITIAL_PASSWORD_FILE,
+        APP_NAME, DEFAULT_ADMIN_USERNAME, INITIAL_PASSWORD_FILE,
         DEVICE_IP, DEVICE_PORT, DEVICE_USERNAME, DEVICE_PASSWORD,
         SYNC_INTERVAL_MINUTES,
     )
@@ -158,7 +160,7 @@ def _seed_initial_data():
         # Configuración del sistema por defecto
         if not db.query(SystemConfig).first():
             db.add(SystemConfig(
-                system_name="Control de Asistencia",
+                system_name=APP_NAME,
                 company_name="Hikvision DS-K1T323MBWX",
                 primary_color="#4f46e5",
                 accent_color="#7c3aed",

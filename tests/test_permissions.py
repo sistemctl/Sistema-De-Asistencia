@@ -12,10 +12,10 @@ from migrations.migration_permissions import BEFORE, run_migration, translate
 
 D.Base.metadata.create_all(D.engine)
 print("── Cada ruta dice qué permiso pide ──")
-PUBLIC = {"/api/auth/login", "/api/auth/logout", "/api/settings/public", "/api/health"}
-# Solo piden iniciar sesión: la propia cuenta, los totales de Inicio, si las terminales están en línea, la configuración sin datos técnicos y los festivos.
+PUBLIC = {"/api/auth/login", "/api/auth/logout", "/api/settings/public", "/api/settings/privacy", "/api/health"}
+# Solo piden iniciar sesión: la propia cuenta, los totales de Inicio, si las terminales están en línea, la configuración sin datos técnicos, «Acerca de» y los festivos.
 # Antes de agregar una aquí: ¿de verdad puede verla cualquier cuenta?
-ANYONE = {"GET /api/auth/me", "PUT /api/auth/users/{user_id}", "GET /api/dashboard/kpis", "GET /api/dashboard/weekly", "GET /api/device/status", "GET /api/settings", "GET /api/holidays"}
+ANYONE = {"GET /api/auth/me", "PUT /api/auth/users/{user_id}", "GET /api/dashboard/kpis", "GET /api/dashboard/weekly", "GET /api/device/status", "GET /api/settings", "GET /api/settings/about", "GET /api/holidays"}
 
 
 def asked(dependant):

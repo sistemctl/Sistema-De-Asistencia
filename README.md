@@ -1,6 +1,6 @@
-# 📋 Sistema de Control de Asistencia — Hikvision DS‑K1T323MBWX **v2.5.0**
+# ValeryTurnos **v3.0.0**
 
-Este es un sistema completo para el control y registro de asistencia usando el terminal biométrico facial **Hikvision DS‑K1T323MBWX**. Está desarrollado con **FastAPI** en el backend, **PostgreSQL** como base de datos y un frontend moderno con **HTML/CSS/JS** en Glassmorphism Premium.
+Control de asistencia y turnos. Es un sistema completo para el control y registro de asistencia usando el terminal biométrico facial **Hikvision DS‑K1T323MBWX**. Está desarrollado con **FastAPI** en el backend, **PostgreSQL** como base de datos y un frontend moderno con **HTML/CSS/JS** en Glassmorphism Premium.
 
 ### 🌟 Novedades de la Versión 2.5.0
 * **Rediseño del Módulo de Dispositivos:** Reestructuración de la interfaz del dispositivo dividiéndola en pestañas (Red y Conexión, Control Remoto, Ajustes de Seguridad e Historial de Sincronización) para una experiencia más limpia. Se eliminaron configuraciones redundantes (reglas de asistencia, sincronización periódica) centralizándolas en Ajustes del Sistema.

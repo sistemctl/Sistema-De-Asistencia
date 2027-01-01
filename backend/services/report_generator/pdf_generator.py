@@ -44,7 +44,7 @@ def _get_system_config() -> dict:
     try:
         cfg = db.query(SystemConfig).first()
         return {
-            "system_name": (cfg and cfg.system_name) or "Control de Asistencia",
+            "system_name": (cfg and cfg.system_name) or "ValeryTurnos",
             "company_name": (cfg and cfg.company_name) or "",
             "logo_path": cfg and cfg.logo_path,
             "primary_color": (cfg and cfg.primary_color) or "#1e3a5f",
