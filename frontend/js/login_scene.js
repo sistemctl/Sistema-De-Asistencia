@@ -2,7 +2,7 @@
    y cada lectura queda como una marcación en el reloj de 24 horas. Es un ejemplo: no usa datos de ningún empleado. */
 
 const LoginScene = (() => {
-  const COUNT = 1300, ZOOM = 1.2, AMBER = '246,168,60', CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const COUNT = 1300, ZOOM = 1.1, AMBER = '246,168,60', CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const DAY = [
     { time: '07:28', shape: 'face', name: 'Entrada' },
     { time: '12:03', shape: 'finger', name: 'Salida a almuerzo' },
@@ -129,10 +129,10 @@ const LoginScene = (() => {
 
   function drawDial() { // una raya cada 15 minutos; la medianoche arriba
     dial.innerHTML = Array.from({ length: 96 }, (_, i) => {
-      const [x1, y1] = at(i / 96, 196), [x2, y2] = at(i / 96, i % 4 ? 188 : 181);
+      const [x1, y1] = at(i / 96, 196), [x2, y2] = at(i / 96, i % 4 ? 187 : 179);
       return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
-    }).join('') + [0, 6, 12, 18].map(h => { const [x, y] = at(h / 24, 164); return `<text x="${x}" y="${y}">${h}</text>`; }).join('')
-      + DAY.map(d => { const [x, y] = at(share(d.time), 192); return `<circle cx="${x}" cy="${y}" r="6.5"/>`; }).join('');
+    }).join('')
+      + DAY.map(d => { const [x, y] = at(share(d.time), 192); return `<circle cx="${x}" cy="${y}" r="8"/>`; }).join('');
     list.innerHTML = DAY.map(d => `<li><time>${d.time}</time><span>${d.name}</span></li>`).join('');
   }
 
@@ -145,7 +145,7 @@ const LoginScene = (() => {
       line.classList.toggle('on', !!span);
     });
     dial.querySelectorAll('circle').forEach((c, i) => c.classList.toggle('on', i < n));
-    list.querySelectorAll('li').forEach((li, i) => { li.classList.toggle('on', i < n); li.classList.toggle('now', i === n - 1 && n < DAY.length); });
+    list.querySelectorAll('li').forEach((li, i) => { li.classList.toggle('on', i < n); li.classList.toggle('now', i === n - 1); });
   }
 
   /* ── Puntos ── */
