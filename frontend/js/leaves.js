@@ -58,7 +58,7 @@ const LeavesPage = {
         <div class="filter-actions hide-mobile">
           <button class="btn btn-secondary" id="btnResetFilters" data-clear hidden>Limpiar</button>
         </div>
-        ${canEdit ? `<button class="btn btn-primary filter-end" id="btnNewLeave">${Icons.plus()} Registrar novedad</button>` : ''}
+        ${canEdit ? `<button class="btn btn-primary filter-end" id="btnNewLeave">${Icons.plus()} Registrar novedad</button>` : Auth.can('corrections.request') ? `<button class="btn btn-primary filter-end" onclick="askCorrection({ kind: 'leave' })">${Icons.plus()} Pedir novedad</button>` : ''}
       </div>
 
       <div class="table-card">
@@ -131,7 +131,7 @@ const LeavesPage = {
             <td class="cell-date hide-mobile">${this.period(l)}${l.start_date <= today && l.end_date >= today ? '<div class="cell-note">En curso</div>' : ''}</td>
             <td class="num cell-date hide-mobile">${this.daysText(this.days(l))}</td>
             <td class="cell-muted cell-clip hide-mobile" title="${UI.esc(l.description || '')}">${l.description ? UI.esc(l.description) : '—'}</td>
-            ${canEdit ? `<td class="cell-actions">${UI.rowActions(`LeavesPage.openForm(${l.id})`, `LeavesPage.deleteLeave(${l.id})`)}</td>` : ''}
+            ${canEdit ? `<td class="cell-actions">${Auth.fixes(l.employee_id, 'leaves.edit') ? UI.rowActions(`LeavesPage.openForm(${l.id})`, `LeavesPage.deleteLeave(${l.id})`) : ''}</td>` : ''}
           </tr>`;
       }).join('');
     } catch (e) {

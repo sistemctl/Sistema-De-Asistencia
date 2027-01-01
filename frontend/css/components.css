@@ -307,7 +307,7 @@ button.share-row:hover { background: var(--surface-2); }
 .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 
 /* ── Pestañas ─────────────────────────────────────────────────── */
-.tabs-container { display: flex; gap: 22px; margin-bottom: 20px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.tabs-container { display: flex; gap: 18px; margin-bottom: 20px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
 .tab-btn {
   flex-shrink: 0;
   border-bottom: 2px solid transparent;
@@ -322,7 +322,7 @@ button.share-row:hover { background: var(--surface-2); }
 .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
 .tab-btn:focus-visible { outline-offset: -3px; }
 /* Acción principal junto a las pestañas */
-.tabs-action { display: flex; gap: 8px; margin-left: auto; padding-bottom: 8px; flex-shrink: 0; }
+.tabs-action { display: flex; gap: 8px; margin-left: auto; padding-bottom: 8px; flex-shrink: 0; position: sticky; right: 0; background: var(--bg-base); }
 .tabs-action:empty { display: none; }
 .only-mobile { display: none; }
 @media (max-width: 800px) { .tabs-action { display: none; } .only-mobile { display: inline-flex; } }

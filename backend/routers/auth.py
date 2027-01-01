@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from backend.auth import authenticate_user, session_token, get_current_user, get_password_hash, require_admin
 from backend.config import ACCESS_TOKEN_EXPIRE_HOURS
 from backend.database import get_db
-from backend.models import Department, User
+from backend.models import Department, Employee, User
 from backend.permissions import GROUPS, ROLES, by_area, names
 from backend.schemas import LoginRequest, Token, UserCreate, UserOut, UserUpdate
 
@@ -85,6 +85,18 @@ def _set_access(db: Session, user: User, role: str, permissions, areas):
         raise HTTPException(status_code=400, detail="Elige al menos un área para esta cuenta")
 
 
+def _set_employee(db: Session, user: User, employee_id: int):
+    """Une la cuenta con su ficha de empleado. Con 0 queda sin ficha."""
+    employee = db.get(Employee, employee_id) if employee_id else None
+    if employee_id and not employee:
+        raise HTTPException(status_code=400, detail="Ese empleado ya no existe. Recarga la página.")
+    user.employee = employee
+
+
+def _employee_name(user: User) -> str:
+    return f"{user.employee.full_name} ({user.employee.employee_code})" if user.employee else "ninguna"
+
+
 def _area_names(user: User) -> str:
     return ", ".join(d.name for d in user.departments) or "ninguna"
 
@@ -104,11 +116,12 @@ def create_user(data: UserCreate, db: Session = Depends(get_db), current_user: U
     user = User(username=data.username, hashed_password=get_password_hash(data.password), full_name=data.full_name,
                 force_password_change=data.force_password_change)
     _set_access(db, user, data.role, data.permissions, data.areas or [])
+    _set_employee(db, user, data.employee_id or 0)
     db.add(user)
     db.commit()
     db.refresh(user)
     granted = "todos los permisos" if user.role == "admin" else names(user.permissions) or "ningún permiso"
-    log_action(db, current_user.id, "CREATE", "User", str(user.id), f"Cuenta creada: {user.full_name} ({user.username}), {user.role_name}, con {granted}{f'. Áreas: {_area_names(user)}' if by_area(user.role) else ''}")
+    log_action(db, current_user.id, "CREATE", "User", str(user.id), f"Cuenta creada: {user.full_name} ({user.username}), {user.role_name}, con {granted}{f'. Áreas: {_area_names(user)}' if by_area(user.role) else ''}{f'. Ficha de empleado: {_employee_name(user)}' if user.employee else ''}")
     return user
 
 
@@ -116,7 +129,7 @@ def create_user(data: UserCreate, db: Session = Depends(get_db), current_user: U
 def update_user(user_id: int, data: UserUpdate, request: Request, response: Response, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Un administrador cambia cualquier cuenta. Los demás, solo su nombre y su contraseña."""
     own, is_admin = user_id == current_user.id, current_user.role == "admin"
-    if not is_admin and (not own or any(value is not None for value in (data.role, data.is_active, data.permissions, data.areas))):
+    if not is_admin and (not own or any(value is not None for value in (data.role, data.is_active, data.permissions, data.areas, data.employee_id))):
         raise HTTPException(status_code=403, detail="Solo un administrador puede hacer esto")
     user = db.get(User, user_id)
     if not user:
@@ -124,6 +137,8 @@ def update_user(user_id: int, data: UserUpdate, request: Request, response: Resp
     if own and (data.role not in (None, "admin") and is_admin or data.is_active is False):
         # Quien hace el cambio es un administrador activo: así siempre queda al menos uno
         raise HTTPException(status_code=400, detail="No puedes quitarte el rol de administrador ni suspender tu propia cuenta. Pídeselo a otro administrador.")
+    if own and user.employee_id and data.employee_id not in (None, user.employee_id):
+        raise HTTPException(status_code=400, detail="No puedes cambiar tu propia ficha de empleado. Pídeselo a otro administrador.")
     if data.password is not None:
         _check_password(data.password)
 
@@ -131,6 +146,10 @@ def update_user(user_id: int, data: UserUpdate, request: Request, response: Resp
     if data.full_name is not None and data.full_name != user.full_name:
         changes.append(f"nombre de «{user.full_name}» a «{data.full_name}»")
         user.full_name = data.full_name
+    if data.employee_id is not None and data.employee_id != (user.employee_id or 0):
+        linked = _employee_name(user)
+        _set_employee(db, user, data.employee_id)
+        changes.append(f"ficha de empleado: {_employee_name(user)} (antes, {linked})")
     before, role, areas = set(user.permissions), user.role_name, _area_names(user)
     if any(value is not None for value in (data.role, data.permissions, data.areas)):
         _set_access(db, user, data.role or user.role, data.permissions, data.areas)

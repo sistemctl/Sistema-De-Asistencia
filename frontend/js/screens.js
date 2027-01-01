@@ -56,14 +56,18 @@ const lazy = (name, draw) => async content => {
   placeMainActions();
 };
 
+/* Abre la solicitud de corrección con lo que ya se sabe de esa fila */
+const askCorrection = about => UI.need('corrections').then(() => Corrections.ask(about)).catch(e => Toast.show(UI.esc(e.message), 'error'));
+
 const AttendanceScreen = tabbedPage('attendance', () => [
   ['records', 'Control diario', c => AttendancePage.renderRecords(c)],
   ['review', 'Jornadas por revisar', c => ReviewPage.render(c)],
-  ['lunch', 'Control del almuerzo', lazy('lunch', c => LunchPage.render(c))],
+  ['lunch', 'Almuerzo', lazy('lunch', c => LunchPage.render(c))],
   ['recent', 'Últimas marcaciones', c => AttendancePage.renderRecent(c)],
+  ['corrections', 'Correcciones', lazy('corrections', c => Corrections.render(c))],
   ['rejected', 'Marcaciones observadas', c => RejectedPage.render(c)],
 ], {
-  action: () => Auth.can('attendance.edit') && `<button class="btn btn-primary" onclick="AttendancePage.openManualPunchModal()">${Icons.plus()} Registrar marcación</button>`,
+  action: () => AttendanceScreen.current === 'corrections' ? '' : Auth.can('attendance.edit') && `<button class="btn btn-primary" onclick="AttendancePage.openManualPunchModal()">${Icons.plus()} Registrar marcación</button>` || Auth.can('corrections.request') && `<button class="btn btn-primary" onclick="askCorrection()">${Icons.plus()} Pedir corrección</button>`,
 });
 
 const SchedulesScreen = tabbedPage('schedules', () => [

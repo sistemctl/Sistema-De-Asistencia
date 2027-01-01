@@ -522,6 +522,24 @@ def _serialize(r: AttendanceRecord) -> dict:
     }
 
 
+def _save_justification(db: Session, data: AttendanceJustificationCreate, document_path: str = None) -> tuple:
+    """Crea o cambia la justificación del día sin confirmar el guardado. Devuelve la justificación, lo que va a la auditoría y el comprobante que ya no se usa."""
+    emp = db.query(Employee).filter(Employee.id == data.employee_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Empleado no encontrado")
+    just = db.query(AttendanceJustification).filter(AttendanceJustification.employee_id == emp.id, AttendanceJustification.date == data.date).first()
+    action, unused = "UPDATE" if just else "CREATE", None
+    if not just:
+        just = AttendanceJustification(employee_id=emp.id, date=data.date)
+        db.add(just)
+    just.justification_type, just.reason, just.override_status = data.justification_type, data.reason, data.override_status
+    if document_path:
+        unused = just.document_path if just.document_path != document_path else None  # con el mismo nombre ya quedó reemplazado
+        just.document_path = document_path
+    db.flush()
+    return just, (action, "AttendanceJustification", str(just.id), f"Justificada ausencia o tardanza de {emp.full_name} el día {data.date}"), unused
+
+
 @router.post("/justify", response_model=AttendanceJustificationOut, status_code=201)
 async def create_or_update_justification(
     employee_id: int = Form(...),
@@ -533,77 +551,31 @@ async def create_or_update_justification(
     db: Session = Depends(get_db),
     current_user=Depends(require_manage_attendance)
 ):
-    # Check if employee exists
-    emp = db.query(Employee).filter(Employee.id == employee_id).first()
-    if not emp:
-        raise HTTPException(status_code=404, detail="Empleado no encontrado")
-
-    # Find existing justification for employee and date
-    just = db.query(AttendanceJustification).filter(
-        AttendanceJustification.employee_id == employee_id,
-        AttendanceJustification.date == date
-    ).first()
-
-    # Create justifications directory
     from backend.config import BASE_DIR
-    just_dir = BASE_DIR / "uploads" / "justifications"
-    just_dir.mkdir(parents=True, exist_ok=True)
-
-    document_path = None
+    folder, contents, document_path = BASE_DIR / "uploads" / "justifications", None, None
     if file and file.filename:
-        # Validate size (max 5MB)
         contents = await file.read()
         if len(contents) > 5 * 1024 * 1024:
             raise HTTPException(status_code=400, detail="El archivo excede el tamaño máximo permitido de 5MB")
-
-        # Validate extension
         suffix = Path(file.filename).suffix.lower()
         if suffix not in [".pdf", ".jpg", ".jpeg", ".png"]:
             raise HTTPException(status_code=400, detail="Formato de archivo no permitido. Solo se aceptan PDFs e imágenes (JPG, PNG)")
+        document_path = f"justifications/just_{employee_id}_{date}{suffix}"
 
-        # Unique file name
-        filename = f"just_{employee_id}_{date}{suffix}"
-        file_path = just_dir / filename
-        
-        # Save file to disk
-        with open(file_path, "wb") as f:
-            f.write(contents)
-            
-        document_path = f"justifications/{filename}"
-
-    if just:
-        just.justification_type = justification_type
-        just.reason = reason
-        just.override_status = override_status
-        if document_path:
-            # Delete old file
-            if just.document_path:
-                old_file_path = BASE_DIR / "uploads" / just.document_path
-                if old_file_path.exists():
-                    try:
-                        old_file_path.unlink()
-                    except Exception as e:
-                        import logging
-                        logging.getLogger(__name__).error(f"Error al eliminar justificante anterior: {e}")
-            just.document_path = document_path
-    else:
-        just = AttendanceJustification(
-            employee_id=employee_id,
-            date=date,
-            justification_type=justification_type,
-            reason=reason,
-            override_status=override_status,
-            document_path=document_path
-        )
-        db.add(just)
-
+    just, entry, unused = _save_justification(db, AttendanceJustificationCreate(
+        employee_id=employee_id, date=date, justification_type=justification_type, reason=reason, override_status=override_status), document_path)
+    if contents is not None:  # el archivo se escribe cuando ya se sabe que se puede guardar
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / Path(document_path).name).write_bytes(contents)
     db.commit()
     db.refresh(just)
-
-    from backend.services.audit import log_action
-    action_type = "UPDATE" if just.id else "CREATE"
-    log_action(db, current_user.id, action_type, "AttendanceJustification", str(just.id), f"Justificada ausencia o tardanza de {emp.full_name} el día {date}")
-
+    if unused:
+        try:
+            (BASE_DIR / "uploads" / unused).unlink(missing_ok=True)
+        except OSError as e:
+            import logging
+            logging.getLogger(__name__).error(f"Error al eliminar justificante anterior: {e}")
+    log_action(db, current_user.id, *entry)
     return just
 
 
@@ -617,23 +589,15 @@ def delete_justification(
     if not just:
         raise HTTPException(status_code=404, detail="Justificación no encontrada")
 
-    # Delete file from disk if exists
-    if just.document_path:
-        from backend.config import BASE_DIR
-        file_path = BASE_DIR / "uploads" / just.document_path
-        if file_path.exists():
-            try:
-                file_path.unlink()
-            except Exception as e:
-                import logging
-                logging.getLogger(__name__).error(f"Error al eliminar archivo físico de justificación {justification_id}: {e}")
-
-    # Log audit action
-    emp = just.employee
-    emp_name = emp.full_name if emp else "Desconocido"
-    from backend.services.audit import log_action
-    log_action(db, current_user.id, "DELETE", "AttendanceJustification", str(justification_id), f"Eliminada justificación para {emp_name} el día {just.date}")
-
+    text, document = f"Eliminada justificación para {just.employee.full_name if just.employee else 'Desconocido'} el día {just.date}", just.document_path
     db.delete(just)
     db.commit()
+    log_action(db, current_user.id, "DELETE", "AttendanceJustification", str(justification_id), text)
+    if document:
+        from backend.config import BASE_DIR
+        try:
+            (BASE_DIR / "uploads" / document).unlink(missing_ok=True)
+        except OSError as e:
+            import logging
+            logging.getLogger(__name__).error(f"Error al eliminar archivo físico de justificación {justification_id}: {e}")
 

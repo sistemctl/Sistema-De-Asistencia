@@ -84,6 +84,10 @@ const Auth = {
   /* Permisos de backend/permissions.py. El servidor vuelve a comprobarlos en cada pedido */
   can: permission => !!Auth.user()?.permissions?.includes(permission),
 
+  /* Si corrige directamente la asistencia de ese empleado. La de su propia ficha, no: la pide y otra cuenta la aprueba */
+  fixes: (employeeId, permission = 'attendance.edit') => Auth.can(permission) && Auth.user().employee_id !== employeeId,
+  asks: (employeeId, permission) => Auth.can('corrections.request') && !Auth.fixes(employeeId, permission),
+
   /* Nombres de las áreas de la cuenta, o null si ve a todos los empleados */
   areas: () => Auth.user()?.areas?.map(a => a.name) ?? null,
 
@@ -96,7 +100,7 @@ const Auth = {
 
   /* Trae los permisos actuales de la cuenta: pudieron cambiar con la sesión abierta. Responde si cambiaron */
   async refresh() {
-    const key = u => JSON.stringify([u?.role, u?.role_name, u?.permissions, u?.areas ?? null]), before = key(Auth.user());
+    const key = u => JSON.stringify([u?.role, u?.role_name, u?.permissions, u?.areas ?? null, u?.employee_id ?? null]), before = key(Auth.user());
     const user = await API.get('/api/auth/me');
     if (!user) return false;
     localStorage.setItem('user', JSON.stringify(user));

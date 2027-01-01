@@ -284,7 +284,7 @@ button.cal-chip:hover { background: var(--surface-3); }
 .door-people > p { margin: 0 0 10px; font-size: .875rem; }
 .door-added strong { color: var(--success); }
 .door-removed strong { color: var(--danger); }
-.door-foot { margin-top: 12px; }
+.door-foot { margin-top: 12px; font-size: .8125rem; }
 .report-remove { margin-top: 10px; }
 .sheet-devices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .list-note { margin-bottom: 10px; font-size: .875rem; }
@@ -382,6 +382,7 @@ button.cal-chip:hover { background: var(--surface-3); }
 .lunch-view { display: flex; margin: 14px 0 10px; }
 .mark-missing { color: var(--warning); font-size: .8125rem; font-weight: 600; }
 .review-actions { white-space: nowrap; }
+.review-actions .btn + .btn { margin-left: 6px; }
 .mark-note { max-width: 290px; white-space: normal; }
 .mark-input { width: 70px; min-height: 32px; padding: 3px 6px; border: 1px solid var(--warning); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text-1); font: inherit; font-size: .875rem; }
 @media (min-width: 801px) { .mark-input::-webkit-calendar-picker-indicator { display: none; } }
@@ -395,4 +396,4 @@ button.cal-chip:hover { background: var(--surface-3); }
   .save-bar span { flex-basis: 100%; }
   .mark-input { width: 112px; min-height: 44px; font-size: 1rem; }
 }
-@media (max-width: 800px) { .line-list .review-actions { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 10px; text-align: left; } .line-list .review-actions:empty { display: none; } }
+@media (max-width: 800px) { .line-list .review-actions { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 10px; text-align: left; } .line-list .review-actions .btn + .btn { margin-left: 0; } .line-list .review-actions:empty { display: none; } }

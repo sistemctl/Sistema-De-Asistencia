@@ -37,7 +37,7 @@ const ReviewPage = {
         <button class="btn btn-secondary" onclick="ReviewPage.discard()">Descartar</button>
         <button class="btn btn-primary" id="rvSaveAll" onclick="ReviewPage.saveAll()">Guardar correcciones</button>
       </div>
-      <p class="cell-muted door-foot" id="rvFoot">Las horas de estas jornadas no se suman hasta corregirlas. Escribe la hora que falta en cada fila y guarda todas juntas; quedan como marcaciones manuales y en la auditoría, con tu usuario. La hora habitual es una ayuda para preguntar al empleado: registra solo la hora real.</p>`;
+      <p class="cell-muted door-foot" id="rvFoot">${Auth.can('attendance.edit') ? `Las horas de estas jornadas no se suman hasta corregirlas. Escribe la hora que falta en cada fila y guarda todas juntas; quedan como marcaciones manuales y en la auditoría, con tu usuario. La hora habitual es una ayuda para preguntar al empleado: registra solo la hora real.` : 'Las horas de estas jornadas no se suman hasta corregirlas.'}</p>`;
     const table = document.getElementById('rvTable');
     table.oninput = e => this.typed(e.target);
     // Enter pasa a la siguiente hora por llenar, como en Excel
@@ -174,23 +174,34 @@ const ReviewPage = {
       document.getElementById('rvHead').textContent = confirmed ? 'Confirmación' : 'Motivo';
       document.getElementById('rvSummary').textContent = !data.total ? '' : confirmed ? `${n} ${data.total === 1 ? 'turno confirmado' : 'turnos confirmados'}.`
         : `${n} ${data.total === 1 ? 'jornada por revisar' : 'jornadas por revisar'} de ${data.employees.toLocaleString('es-CO')} ${data.employees === 1 ? 'empleado' : 'empleados'}.`;
-      const canEdit = Auth.can('attendance.edit');
-      body.innerHTML = data.items.map((r, i) => `
+      body.innerHTML = data.items.map((r, i) => {
+        const canEdit = Auth.fixes(r.employee_id);
+        return `
         <tr>
           <td><strong>${UI.esc(UI.name(r.employee_name))}</strong><div class="cell-note">${UI.esc(r.employee_code)}${r.department && r.department !== '-' ? ` · ${UI.esc(r.department)}` : ''}</div></td>
           <td class="cell-date">${UI.shortDate(r.date)}</td>
           <td>${this.marks(r, i, canEdit && !confirmed)}</td>
           <td>${confirmed ? `${UI.esc(r.user || 'Usuario eliminado')}<div class="cell-note">${UI.dateTime(r.created_at)}</div>`
             : `${UI.esc(r.text)}<div class="cell-note">${UI.esc(this.hint(r))}${r.justified ? ' · Día justificado' : ''}</div>`}</td>
-          <td class="cell-actions review-actions">${!canEdit ? '' : confirmed ? `<button class="btn btn-secondary btn-sm" onclick="ReviewPage.undo(${i})">Anular</button>`
+          <td class="cell-actions review-actions">${!canEdit ? confirmed || !Auth.asks(r.employee_id) ? '' : `<button class="btn btn-secondary btn-sm" onclick="ReviewPage.ask(${i})">Pedir corrección</button>` : confirmed ? `<button class="btn btn-secondary btn-sm" onclick="ReviewPage.undo(${i})">Anular</button>`
             : `${r.reason === 'unclear' && r.flexible ? `<button class="btn btn-secondary btn-sm" aria-pressed="${!!this.fixes[this.key(r)]?.confirm}" onclick="ReviewPage.confirm(${i}, this)">Confirmar turno</button>` : ''}
                <button class="btn btn-secondary btn-sm" onclick="ReviewPage.fix(${i})">${r.missing.length ? 'Otra fecha u hora' : 'Registrar marcación'}</button>`}</td>
-        </tr>`).join('') || `<tr><td colspan="5">${confirmed ? UI.empty('Sin turnos confirmados', 'Prueba con otras fechas.') : UI.empty('Sin jornadas por revisar', 'Prueba con otras fechas o borra los filtros.')}</td></tr>`;
+        </tr>`;
+      }).join('') || `<tr><td colspan="5">${confirmed ? UI.empty('Sin turnos confirmados', 'Prueba con otras fechas.') : UI.empty('Sin jornadas por revisar', 'Prueba con otras fechas o borra los filtros.')}</td></tr>`;
       this.paintBar();
       document.getElementById('rvPag').innerHTML = data.pages > 1 ? UI.pagination(data, 'ReviewPage.go') : '';
     } catch (e) {
       Toast.show(UI.esc(e.message), 'error');
     }
+  },
+
+  /* Lo mismo que se registraría aquí, pero para que otra cuenta lo apruebe */
+  ask(i, r = this.items[i]) {
+    const about = { kind: 'mark', employee_id: r.employee_id, name: r.employee_name, hint: this.hint(r) }, day = new Date(r.date + 'T00:00:00');
+    if (r.usual) day.setDate(day.getDate() + r.usual.next_day - r.usual.previous_day);
+    const choices = this.choices(r);
+    if (r.reason !== 'unclear' || !r.flexible) return askCorrection({ ...about, choices, date: UI.isoDate(day), type: choices[0].type });
+    return askCorrection({ ...about, start: r.start, end: r.end });
   },
 
   length: r => Math.floor((new Date(r.end) - new Date(r.start)) / 60000),

@@ -16,7 +16,7 @@ const AttendancePage = {
         <div class="filter-actions">
           <button class="btn btn-secondary hide-mobile" data-clear hidden onclick="AttendancePage.clearFilters()">Limpiar</button>
           <button class="btn-icon tall hide-mobile" id="btnFilter" title="Actualizar" aria-label="Actualizar">${Icons.refresh()}</button>
-          ${Auth.can('attendance.edit') ? `<button class="btn btn-primary only-mobile" onclick="AttendancePage.openManualPunchModal()">Registrar marcación</button>` : ''}
+          ${Auth.can('attendance.edit') ? `<button class="btn btn-primary only-mobile" onclick="AttendancePage.openManualPunchModal()">Registrar marcación</button>` : Auth.can('corrections.request') ? '<button class="btn btn-primary only-mobile" onclick="askCorrection()">Pedir corrección</button>' : ''}
         </div>
       </div>
 
@@ -111,7 +111,7 @@ const AttendancePage = {
   },
 
   justificationCell(r, name) {
-    const j = r.justification, canEdit = Auth.can('attendance.edit');
+    const j = r.justification, canEdit = Auth.fixes(r.employee_id);
     if (j) {
       return `<div style="display:flex;align-items:center;gap:6px">
         <${canEdit ? `button type="button" onclick="AttendancePage.openJustifyModal(${r.employee_id}, '${r.date}', ${name}, '${j.justification_type}')"` : 'span'} class="badge badge-purple" title="${UI.esc(j.reason)}">Justificado</${canEdit ? 'button' : 'span'}>
@@ -120,8 +120,10 @@ const AttendancePage = {
       </div>`;
     }
     if (r.after_shift) return '<span class="cell-muted">—</span>';
-    if (canEdit && (!r.is_present || r.is_late || r.missing_punches)) {
-      return `<button class="btn btn-secondary btn-sm" onclick="AttendancePage.openJustifyModal(${r.employee_id}, '${r.date}', ${name}, '${!r.is_present ? 'absence' : 'lateness'}')">Justificar</button>`;
+    const type = !r.is_present ? 'absence' : 'lateness', due = !r.is_present || r.is_late || r.missing_punches;
+    if (due && Auth.asks(r.employee_id)) return `<button class="btn btn-secondary btn-sm" onclick="askCorrection({ kind: 'justification', employee_id: ${r.employee_id}, name: ${name}, date: '${r.date}', type: '${type}' })">Pedir justificación</button>`;
+    if (canEdit && due) {
+      return `<button class="btn btn-secondary btn-sm" onclick="AttendancePage.openJustifyModal(${r.employee_id}, '${r.date}', ${name}, '${type}')">Justificar</button>`;
     }
     return '<span class="cell-muted">—</span>';
   },
@@ -189,7 +191,7 @@ const AttendancePage = {
         </dl>
         <div class="sheet-actions">
           ${Auth.can('reports.view') ? `<button class="btn btn-primary" onclick="Modal.close(); ReportsPage.openForEmployee(${emp.id})">Ver reporte detallado</button>` : ''}
-          ${Auth.can('leaves.edit') ? `<button class="btn btn-secondary" onclick="LeavesPage.openForEmployee(${emp.id})">Registrar novedad</button>` : ''}
+          ${Auth.fixes(emp.id, 'leaves.edit') ? `<button class="btn btn-secondary" onclick="LeavesPage.openForEmployee(${emp.id})">Registrar novedad</button>` : Auth.asks(emp.id, 'leaves.edit') ? `<button class="btn btn-secondary" onclick="askCorrection({ employee_id: ${emp.id}, name: ${UI.arg(emp.full_name)} })">Pedir corrección</button>` : ''}
           ${Auth.can('schedules.view') ? `<button class="btn btn-secondary" onclick="SchedulesPage.openForEmployee(${UI.arg(emp.full_name)})">Ver horario de la semana</button>` : ''}
         </div>
       `, '<button class="btn btn-secondary" onclick="Modal.close()">Cerrar</button>');

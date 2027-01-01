@@ -11,7 +11,8 @@ GROUPS = {
     },
     "Asistencia": {
         "attendance.view": ("Ver la asistencia", ("employees.view",)),
-        "attendance.edit": ("Corregir y justificar la asistencia", ("attendance.view",)),
+        "corrections.request": ("Pedir correcciones", ("attendance.view",)),
+        "attendance.edit": ("Corregir y justificar la asistencia", ("corrections.request",)),  # y aprobar lo que otros piden
         "leaves.view": ("Ver novedades", ("employees.view",)),
         "leaves.edit": ("Registrar novedades", ("leaves.view",)),
     },
@@ -48,14 +49,14 @@ def complete(keys) -> list:
 
 # Lo que se le puede dar a una cuenta limitada por áreas. Lo demás es de toda la clínica (terminales, puertas, reglas),
 # o permitiría corregir la propia asistencia o pasar empleados de un área a otra
-BY_AREA = complete(["schedules.edit", "reports.view", "payroll.view", "doors.view"])
+BY_AREA = complete(["schedules.edit", "corrections.request", "reports.view", "payroll.view", "doors.view"])
 
 # Lo que trae marcado cada rol. Después se ajusta en cada cuenta, salvo el administrador, que siempre puede todo.
 ROLES = {
     "admin": dict(name="Administrador", hint="Tiene acceso a todo, incluidas las cuentas, las copias y la auditoría.", permissions=list(NAMES)),
     "hr_admin": dict(name="Talento Humano", hint="Gestiona empleados, turnos, asistencia, novedades y nómina.", permissions=complete(
         ["employees.edit", "attendance.edit", "leaves.edit", "schedules.edit", "reports.view", "payroll.view", "doors.view", "devices.sync"])),
-    "area_head": dict(name="Jefe de área", hint="Programa los turnos y ve la asistencia de sus áreas.", permissions=complete(["schedules.edit", "reports.view"]), allowed=BY_AREA),
+    "area_head": dict(name="Jefe de área", hint="Programa los turnos, ve la asistencia de sus áreas y pide correcciones.", permissions=complete(["schedules.edit", "corrections.request", "reports.view"]), allowed=BY_AREA),
     "viewer": dict(name="Consulta", hint="Ve empleados, turnos, asistencia y reportes, sin cambiar nada.", permissions=complete(["schedules.view", "reports.view"])),
     "support": dict(name="Soporte técnico", hint="Configura las terminales y enrola al personal, sin ver su asistencia.", permissions=complete(["employees.enroll", "devices.edit"])),
 }

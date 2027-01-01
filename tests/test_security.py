@@ -134,7 +134,7 @@ boss.delete(f"/api/auth/users/{made['id']}")
 logs = [(l["action"], l["details"]) for l in boss.get("/api/audit?entity=User").json()["items"]][::-1]
 ok("cada cambio de acceso queda en la auditoría, sin la contraseña", logs[-3:] == [
     ("CREATE", "Cuenta creada: Cuenta Nueva (nueva), Consulta, con Ver empleados, Ver novedades"),
-    ("UPDATE", "Cuenta de Cuenta Nueva (nueva): rol de «Consulta» a «Talento Humano»; se le dio: Ver la asistencia, Corregir y justificar la asistencia; se le quitó: Ver novedades; cuenta suspendida; contraseña cambiada"),
+    ("UPDATE", "Cuenta de Cuenta Nueva (nueva): rol de «Consulta» a «Talento Humano»; se le dio: Ver la asistencia, Pedir correcciones, Corregir y justificar la asistencia; se le quitó: Ver novedades; cuenta suspendida; contraseña cambiada"),
     ("DELETE", "Cuenta eliminada: Cuenta Nueva (nueva), Talento Humano")] and "1*" not in str(logs), logs)
 ok("se ve el último ingreso de cada cuenta", {u["username"]: bool(u["last_login"]) for u in boss.get("/api/auth/users").json()}["retirado"] is False and all(u["last_login"] for u in boss.get("/api/auth/users").json() if u["username"] == "jefe"))
 

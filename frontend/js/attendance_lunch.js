@@ -82,13 +82,14 @@ const LunchPage = {
 
   dayRow(r, i) {
     const time = iso => iso ? `<span class="cell-time">${iso.slice(11, 16)}</span>` : '<span class="cell-muted">—</span>';
-    const canEdit = Auth.can('attendance.edit') && ['missing', 'waiting', 'unclear'].includes(r.state);
+    const pending = ['missing', 'waiting', 'unclear'].includes(r.state);
     return `<tr>
       <td>${this.person(r)}</td>
       <td class="cell-date">${UI.shortDate(r.date)}</td>
       <td><span class="only-mobile cell-muted">Salida </span>${time(r.out)}<span class="cell-muted" aria-label="a"> → </span><span class="only-mobile cell-muted">Regreso </span>${r.back ? time(r.back) : '<span class="mark-missing">sin marcación</span>'}<div class="cell-note">Debe regresar a las ${UI.esc(r.due)}</div></td>
       <td><span class="badge badge-${this.colors[r.state]}">${UI.esc(r.label)}</span>${r.late ? ` <strong>${this.late(r.late)}</strong>` : ''}${r.note ? `<div class="cell-note">${UI.esc(r.note)}</div>` : ''}</td>
-      <td class="cell-actions review-actions">${canEdit ? `<button class="btn btn-secondary btn-sm" onclick="LunchPage.fix(${i})">Registrar marcación</button>` : ''}</td>
+      <td class="cell-actions review-actions">${!pending ? '' : Auth.fixes(r.employee_id) ? `<button class="btn btn-secondary btn-sm" onclick="LunchPage.fix(${i})">Registrar marcación</button>`
+        : Auth.asks(r.employee_id) ? `<button class="btn btn-secondary btn-sm" onclick="askCorrection({ kind: 'mark', employee_id: ${r.employee_id}, name: ${UI.arg(r.employee_name)}, date: '${r.date}', type: '${r.out ? 'entry' : 'exit'}' })">Pedir corrección</button>` : ''}</td>
     </tr>`;
   },
 

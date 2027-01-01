@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from backend.auth import can, get_current_user, require
 from backend.database import get_db
 from backend.models import AttendanceRecord, Employee, EmployeeLeave
+from backend.services import corrections
 from backend.services.assets import photo_ref
 from backend.services.attendance_processor import GROUPS, LEAVES, event_kind, group_days, late_text
 from backend.services.devices import active_devices, names_if_several
@@ -113,6 +114,7 @@ def get_attention(db: Session = Depends(get_db), user=Depends(require("employees
         missing=dict(zip(("department", "position", "schedule", "photo"), row)),
         silent=_silent(db).count() if can(user, "attendance.view") else 0,
         silent_days=SILENT_DAYS,
+        corrections=corrections.to_decide(db, user).count() if can(user, "corrections.request") else 0,
         offline=[d.name or "Terminal" for d in active_devices(db) if not d.is_online],
     )
 

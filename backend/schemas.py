@@ -33,6 +33,15 @@ class AreaOut(BaseModel):
         from_attributes = True
 
 
+class UserEmployee(BaseModel):
+    id: int
+    employee_code: str
+    full_name: str
+
+    class Config:
+        from_attributes = True
+
+
 class UserOut(BaseModel):
     id: int
     username: str
@@ -44,6 +53,8 @@ class UserOut(BaseModel):
     role_name: str
     permissions: List[str]
     areas: Optional[List[AreaOut]] = None  # sin ellas ve a todos los empleados
+    employee_id: Optional[int] = None
+    employee: Optional[UserEmployee] = None
 
     class Config:
         from_attributes = True
@@ -56,6 +67,7 @@ class UserCreate(BaseModel):
     force_password_change: bool = False
     permissions: Optional[Permissions] = None  # sin ellos, los de su rol
     areas: Optional[List[int]] = None
+    employee_id: Optional[int] = None
 
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
@@ -65,6 +77,7 @@ class UserUpdate(BaseModel):
     force_password_change: Optional[bool] = None
     permissions: Optional[Permissions] = None
     areas: Optional[List[int]] = None
+    employee_id: Optional[int] = None  # 0 la deja sin ficha de empleado
 
 
 

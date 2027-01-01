@@ -12,7 +12,7 @@ require_view_schedules = require("schedules.view")
 from backend.database import get_db
 from backend.models import Department, EmployeeDailySchedule, Schedule, Employee
 from backend.schemas import DailyScheduleOut, DailyScheduleGenerateInput, DailyScheduleAssignInput
-from backend.services import employee_data, shift_plan
+from backend.services import area_scope, employee_data, shift_plan
 from backend.services.audit import log_action
 
 MAX_DAYS = 366
@@ -94,6 +94,7 @@ def generate_daily_schedules(
     if not valid_emp_ids:
         raise HTTPException(status_code=404, detail="Ninguno de los empleados elegidos existe")
 
+    area_scope.check_own(db, valid_emp_ids, data.start_date)
     for emp_id in data.employee_ids:
         if emp_id not in valid_emp_ids:
             continue

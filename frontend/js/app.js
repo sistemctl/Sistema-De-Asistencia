@@ -165,7 +165,7 @@ function loadUserInfo() {
   if (!user) return;
   document.getElementById('userName').textContent  = user.full_name;
   
-  document.getElementById('userRole').textContent  = Auth.areas() ? `${user.role_name}: ${Auth.areas().join(', ') || 'sin áreas asignadas'}` : user.role_name;
+  document.getElementById('userRole').textContent  = Auth.areas() ? `${user.role_name}: ${Auth.areas().length > 2 ? `${Auth.areas().length} áreas` : Auth.areas().join(', ') || 'sin áreas asignadas'}` : user.role_name;
   document.getElementById('userAvatar').textContent = user.full_name.charAt(0).toUpperCase();
 
   // «Accesos» espera a saber si hay una terminal de solo acceso: updateDeviceBadge

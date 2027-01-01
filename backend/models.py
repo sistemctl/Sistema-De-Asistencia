@@ -37,6 +37,8 @@ class User(Base):
 
     permissions_text = Column("permissions", Text, default="")  # los de backend/permissions.py, separados por comas
 
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)  # su ficha: nadie corrige su propia asistencia
+    employee = relationship("Employee")
     departments = relationship("Department", secondary=user_areas, order_by="Department.name")
 
     @property
@@ -485,6 +487,27 @@ class AttendanceJustification(Base):
     __table_args__ = (
         UniqueConstraint("employee_id", "date", name="uq_emp_justification_date"),
     )
+
+
+class CorrectionRequest(Base):
+    """Corrección de asistencia que alguien pide y otra cuenta aprueba. No cambia ningún cálculo hasta que se aprueba."""
+    __tablename__ = "correction_requests"
+
+    id = Column(Integer, primary_key=True)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(20), nullable=False)                 # los de KINDS, en backend/services/corrections.py
+    data = Column(Text, nullable=False)                       # lo que se registrará, en JSON
+    reason = Column(String(500), nullable=False)
+    status = Column(String(20), nullable=False, default="pending", index=True)  # 'pending', 'approved', 'rejected', 'cancelled'
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
+    decided_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    decided_at = Column(DateTime, nullable=True)
+    note = Column(String(500), nullable=True)                 # por qué se rechazó
+
+    employee = relationship("Employee")
+    user = relationship("User", foreign_keys=[user_id])
+    decider = relationship("User", foreign_keys=[decided_by])
 
 
 class AuditLog(Base):

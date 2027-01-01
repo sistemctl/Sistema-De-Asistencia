@@ -215,7 +215,7 @@ ok("no se guarda nada de otro empleado", attempt(lambda s: s.add(M.EmployeeLeave
 ok("ni con un cambio en bloque", attempt(lambda s: s.query(M.EmployeeLeave).delete()) == "pasó" and db.query(M.EmployeeLeave).count() == 3, db.query(M.EmployeeLeave).count())
 ok("ni datos de toda la clínica, uno a uno o en bloque", [attempt(lambda s: s.add(M.Holiday(date=DAY, name="x"))), attempt(lambda s: s.query(M.Schedule).update({"name": "x"})), attempt(lambda s: setattr(s.query(M.Employee).first(), "department_id", None))] == [403] * 3)
 ok("una consulta que no se puede limitar falla en vez de mostrar de más", attempt(lambda s: s.execute(text("SELECT * FROM employees"))) == attempt(lambda s: s.execute(select(M.Employee.__table__))) == "RuntimeError")
-ok("el límite alcanza a todas las tablas con datos de un empleado", {m.__tablename__ for m in area_scope._personal()} == {t.name for t in D.Base.metadata.sorted_tables if "employee_id" in t.c} and len(area_scope._personal()) >= 9)
+ok("el límite alcanza a todas las tablas con datos de un empleado", {m.__tablename__ for m in area_scope._personal()} == {t.name for t in D.Base.metadata.sorted_tables if "employee_id" in t.c and t.name != "users"} and len(area_scope._personal()) >= 9)
 with D.SessionLocal() as s:
     ok("las tareas del sistema no quedan limitadas", area_scope.of(s) is None and s.query(M.Employee).count() == 5)
 
@@ -227,7 +227,7 @@ ok("se crea con sus áreas y los permisos del rol", r.status_code == 201 and [a[
 ok("necesita al menos una, y que exista", [new("a1", role="area_head").status_code, new("a2", role="area_head", areas=[]).status_code, new("a3", role="area_head", areas=[999]).status_code] == [400] * 3 and "a1" not in boss.get("/api/auth/users").text)
 r = boss.put(f"/api/auth/users/{id('farma')}", json=dict(permissions=["employees.view", "devices.edit", "doors.open"]))
 ok("no acepta permisos sobre toda la clínica", r.status_code == 400 and "Configurar las terminales" in r.json()["detail"], r.text)
-ok("ni siquiera escritos directamente en la base", M.User(role="area_head", permissions=["devices.edit", "attendance.edit"]).permissions == ["employees.view", "attendance.view"])
+ok("ni siquiera escritos directamente en la base", M.User(role="area_head", permissions=["devices.edit", "attendance.edit"]).permissions == ["employees.view", "attendance.view", "corrections.request"])
 farma = enter("farma")
 ok("cada jefe ve solo lo suyo", "Zzajeno3" in farma.get("/api/employees").text and "Propia1" not in farma.get("/api/employees").text)
 boss.put(f"/api/auth/users/{id('farma')}", json=dict(areas=[urgent.id, other.id]))

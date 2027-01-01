@@ -83,6 +83,8 @@ for i, name in enumerate(first):
                              card_number=str(70000 + i) if i % 4 == 0 else None, is_active=i < 22, inactive_since=DAY - timedelta(days=12) if i == 22 else None))
 db.add_all(people)
 db.flush()
+chief.employee_id = people[1].id
+db.query(M.User).filter_by(username="gestor").one().employee_id = people[2].id
 for i, emp in enumerate(people):
     for cfg in readers:
         fakes[cfg.id].users[emp.employee_code] = dict(name=devices.device_code(emp) and emp.full_name, **(dict(card=emp.card_number) if emp.card_number else {}))

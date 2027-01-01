@@ -12,6 +12,7 @@ const AuditPage = {
     Employee: 'Empleados', AttendanceRecord: 'Marcaciones', AttendanceJustification: 'Justificaciones',
     Department: 'Departamentos', Position: 'Cargos', SystemConfig: 'Configuración', Device: 'Terminal biométrica',
     Database: 'Copias de seguridad', System: 'Retención de datos', Schedule: 'Horarios', DailySchedule: 'Turnos por día', User: 'Usuarios y permisos',
+    EmployeeLeave: 'Novedades', ShiftConfirmation: 'Turnos confirmados', CorrectionRequest: 'Correcciones pedidas',
   },
 
   async render(containerId = 'pageContent') {

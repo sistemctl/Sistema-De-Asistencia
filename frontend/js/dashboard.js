@@ -214,6 +214,7 @@ const DashboardPage = {
         add(a.missing[key], `<strong>${people(a.missing[key])}</strong> sin ${name}`, `EmployeesPage.openFiltered({ ${filter}: 'none', filterStatus: 'true' })`, 'Completar los datos en Empleados');
       }
     }
+    add(a.corrections, `<strong>${a.corrections} ${a.corrections === 1 ? 'corrección' : 'correcciones'}</strong> por aprobar`, "location.hash='attendance/corrections'", 'Aprobar o rechazar');
     add(a.silent, `<strong>${people(a.silent)}</strong> sin marcaciones en ${a.silent_days} días`, "DashboardPage.showPeople('silent')", Auth.can('employees.edit') ? 'Revisar y desactivar a quienes se retiraron' : 'Verificar si continúan vinculados');
     body.innerHTML = rows.length ? rows.join('') : UI.empty('Todo al día', 'No hay nada pendiente por resolver.');
   },

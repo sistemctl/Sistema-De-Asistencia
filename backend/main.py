@@ -15,7 +15,7 @@ from backend.database import init_db
 from backend.services.assets import NEVER, PACKED, ScreenFiles, Uploads, load_bundle
 from backend.services.web_security import SecurityHeaders
 from backend.services.scheduler import start_scheduler, stop_scheduler
-from backend.routers import auth, employees, attendance, access, device, dashboard, reports, schedules, settings, daily_schedules, holidays, leaves, audit, backup
+from backend.routers import auth, employees, attendance, access, device, dashboard, reports, schedules, settings, daily_schedules, holidays, leaves, corrections, audit, backup
 
 
 logging.basicConfig(
@@ -82,6 +82,7 @@ app.include_router(reports.router)
 app.include_router(settings.router)
 app.include_router(holidays.router)
 app.include_router(leaves.router)
+app.include_router(corrections.router)
 app.include_router(audit.router)
 app.include_router(backup.router)
 from backend.routers import ws

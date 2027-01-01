@@ -40,7 +40,7 @@ ok("cuentas, copias, auditoría, limpieza y correo son del administrador", all(f
     if re.search(r"/api/(audit|backup|auth/(users|roles)|settings/(manual|test|logo))", r) and r not in ANYONE) and needs["PUT /api/settings"] == {"admin"})
 changes = {r: f for r, f in needs.items() if not r.startswith("GET") and f and next(iter(f)).endswith(".view")}
 ok("ningún permiso de «ver» deja cambiar algo", not changes, changes)
-used = {p for file in Path("frontend/js").glob("*.js") for p in re.findall(r"Auth\.can\('([\w.]+)'\)|'(\w+\.(?:view|edit|sync|open|enroll))'", file.read_text("utf-8")) for p in p if p}
+used = {p for file in Path("frontend/js").glob("*.js") for p in re.findall(r"Auth\.can\('([\w.]+)'\)|'(\w+\.(?:view|edit|sync|open|enroll|request))'", file.read_text("utf-8")) for p in p if p}
 ok("las pantallas usan permisos que existen", used <= set(NAMES) and len(used) > 10, used - set(NAMES))
 
 print("── Roles ──")

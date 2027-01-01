@@ -11,6 +11,11 @@ const UsersPage = {
     if (!this.roles.length) Object.assign(this, await API.get('/api/auth/roles'));
   },
 
+  /* Su ficha: para que nadie corrija ni apruebe su propia asistencia */
+  async loadEmployees() {
+    this.employees ??= await UI.allEmployees('&is_active=true');
+  },
+
   async loadDepartments() {
     this.departments = await API.get('/api/employees/departments', true) || [];
   },
@@ -64,7 +69,7 @@ const UsersPage = {
           </tbody>
         </table>
       </div></div>
-      <p class="field-hint perm-note">Jefe de área solo ve a los empleados de las áreas que se le asignen. Por eso no puede corregir la asistencia, crear empleados ni usar las terminales.</p>`;
+      <p class="field-hint perm-note">Jefe de área solo ve a los empleados de las áreas que se le asignen. No corrige la asistencia: la pide, y quien tiene «Corregir y justificar la asistencia» la aprueba. Tampoco crea empleados ni usa las terminales.</p>`;
   },
 
   async loadTable() {
@@ -81,7 +86,8 @@ const UsersPage = {
             <td>
               <div class="cell-person">${avatarHtml(UI.esc(u.full_name))}
                 <span>${UI.esc(u.full_name)}${u.id === ownId ? ' <span class="cell-muted">(tú)</span>' : ''}
-                  <span class="cell-note only-mobile-block">${UI.esc(u.username)}</span></span>
+                  <span class="cell-note only-mobile-block">${UI.esc(u.username)}</span>
+                  <span class="cell-note">${u.employee ? `Ficha: código ${UI.esc(u.employee.employee_code)}` : 'Sin ficha de empleado'}</span></span>
               </div>
               <div class="only-mobile-block leave-mobile">${role} ${u.is_active ? '' : state}<div class="cell-note">Último ingreso: ${this.lastLogin(u)}</div></div>
             </td>
@@ -120,7 +126,8 @@ const UsersPage = {
     return '';
   },
 
-  openForm(id = null) {
+  async openForm(id = null) {
+    try { await this.loadEmployees(); } catch (e) { return Toast.show('No se pudo cargar la lista de empleados', 'error'); }
     const u = this.users.find(x => x.id === id);
     const own = !!u && u.id === Auth.user()?.id;
     const role = u?.role || 'viewer', granted = u?.permissions || this.role(role).permissions;
@@ -131,6 +138,9 @@ const UsersPage = {
         <div class="field"><label for="uUsername">Nombre de usuario</label><input id="uUsername" value="${UI.esc(u?.username)}" autocomplete="off" ${u ? 'disabled' : ''}>
           <div class="field-hint">${u ? 'No se puede cambiar.' : 'De 3 a 20 letras o números, sin espacios.'}</div></div>
       </div>
+      <div class="field"><label for="uEmployee">Ficha de empleado</label>
+        <select id="uEmployee" ${own && u.employee_id ? 'disabled' : ''}><option value="0">No es empleado o no se conoce</option>${this.employeeOptions(u)}</select>
+        <div class="field-hint">Con su ficha elegida, esta cuenta no puede corregir ni aprobar su propia asistencia.${own && u.employee_id ? ' La tuya la cambia otro administrador.' : ''}</div></div>
       ${u ? '' : this.passwordFields('uPassword', 'uPasswordConfirm', 'uForcePwd')}
       <div class="form-section">
         <h4>Rol y permisos</h4>
@@ -165,6 +175,12 @@ const UsersPage = {
     this.showRole(role, own);
   },
 
+  employeeOptions(u) {
+    const list = this.employees.map(e => ({ id: e.id, name: `${UI.name(`${e.first_name} ${e.last_name}`)} (${e.employee_code})` })).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    if (u?.employee && !list.some(e => e.id === u.employee_id)) list.unshift({ id: u.employee_id, name: `${UI.name(u.employee.full_name)} (${u.employee.employee_code})` }); // está inactivo
+    return UI.options(list, u?.employee_id);
+  },
+
   /* Marcar un permiso marca los que necesita; quitarlo quita los que dependen de él */
   follow(box) {
     const all = this.groups.flatMap(g => g.permissions), input = id => document.querySelector(`#uPerms [value="${id}"]`);
@@ -186,7 +202,7 @@ const UsersPage = {
 
   async saveUser(id) {
     const value = i => document.getElementById(i).value;
-    const data = { full_name: value('uFullName').trim(), role: value('uRole') };
+    const data = { full_name: value('uFullName').trim(), role: value('uRole'), employee_id: Number(value('uEmployee')) };
     data.permissions = [...document.querySelectorAll('#uPerms input:checked')].map(c => c.value);
     if (this.role(data.role).allowed) data.areas = [...document.querySelectorAll('#uAreas input:checked')].map(c => Number(c.value));
     if (!data.full_name) return Toast.show('Escribe el nombre completo', 'warning');
@@ -195,7 +211,7 @@ const UsersPage = {
     const original = this.users.find(x => x.id === id);
     if (original) {
       data.is_active = document.getElementById('uIsActive').checked;
-      Object.keys(data).forEach(k => { if (String(data[k]) === String(k === 'areas' ? original.areas?.map(a => a.id) : original[k])) delete data[k]; });
+      Object.keys(data).forEach(k => { if (String(data[k]) === String(k === 'areas' ? original.areas?.map(a => a.id) : k === 'employee_id' ? original[k] || 0 : original[k])) delete data[k]; });
       if (!Object.keys(data).length) return Modal.close();
     } else {
       data.username = value('uUsername').trim();
