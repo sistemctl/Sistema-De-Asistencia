@@ -77,7 +77,7 @@ ok("si el equipo cierra la cámara antes de que llegue, se vuelve a abrir", r.st
 HikvisionClient.FACE_SECONDS = 7
 one.camera = None
 r = api.post(f"{EMP}/device-capture/face", json=dict(device_id=1))
-ok("si nadie se acerca lo explica", r.status_code == 424 and "Nadie" in r.json()["detail"], r.text)
+ok("si nadie se acerca lo explica", r.status_code == 424 and "ningún rostro" in r.json()["detail"], r.text)
 two.online = False
 ok("equipo apagado: lo dice", api.post(f"{EMP}/device-capture/face", json=dict(device_id=2)).status_code == 503)
 two.online = True
@@ -159,7 +159,7 @@ S.sync_job()
 r = api.get("/api/attendance/rejected").json()
 rows = {i["employee_code"]: (i["device"], i["only_mark"]) for i in r["items"]}
 ok("lista solo las rechazadas y dice si es la única del día", rows == {"3001": ("Equipo 1", False), "3002": ("Equipo 2", True), "3004": ("Equipo 2", True)} and (r["total"], r["only_mark"]) == (3, 2), r)
-ok("explica el motivo", {i["employee_code"]: i["reason"] for i in r["items"]}["3001"] == "El equipo no comprobó que fuera un rostro real")
+ok("explica el motivo", {i["employee_code"]: i["reason"] for i in r["items"]}["3001"] == "No se verificó que fuera un rostro real")
 count = lambda **q: api.get("/api/attendance/rejected", params=q).json()["total"]
 day = str(yesterday.date())
 ok("filtra por equipo, persona, fecha y única del día", [count(device_id=1), count(device_id=2), count(search="nombre2 prueba"), count(search="3004"), count(date_from=day, date_to=day), count(date_to=str(yesterday.date() - timedelta(days=1))),

@@ -42,19 +42,19 @@ const SystemSettingsPage = {
     document.getElementById('tabContent').innerHTML = `
       <form class="rules" id="rulesForm">
         ${group('Marcaciones', '', [
-          row('Exigir marcación de entrada', 'Si la desactivas, un día sin marcaciones cuenta como asistido.', '', 'sysRequireCheckin'),
+          row('Exigir marcación de entrada', 'Si se desactiva, un día sin marcaciones se registra como asistido.', '', 'sysRequireCheckin'),
           row('Exigir marcación de salida', 'Si falta la salida, el día queda señalado con marcaciones incompletas.', '', 'sysRequireCheckout'),
-          row('Día sin ninguna marcación', 'Cómo se cuenta cuando la entrada es obligatoria.', status('sysNoCheckinStatus', 'Contar el día sin marcaciones como'), 'sysNoCheckinEnable'),
+          row('Día sin ninguna marcación', 'Estado que se asigna cuando la entrada es obligatoria.', status('sysNoCheckinStatus', 'Contar el día sin marcaciones como'), 'sysNoCheckinEnable'),
         ])}
-        ${group('Llegadas tarde', 'Los horarios de jornada partida pueden tener además su propia tolerancia, que se configura en cada horario.', [
-          row('Tardanza en reportes', 'Se cuenta como tarde al superar estos minutos después de la hora de entrada.', minutes('sysMarkLateLimit', 'Minutos para contar tardanza'), 'sysMarkLateEnable'),
-          row('Minutos de gracia en las marcas en vivo', 'Se usan al recibir cada marca y en los avisos de tardanza. No cambian los reportes.', '', 'sysToleranceEnable'),
+        ${group('Tardanzas', 'Los horarios de jornada partida pueden tener además su propia tolerancia, que se configura en cada horario.', [
+          row('Tardanza en reportes', 'Se registra tardanza al superar estos minutos después de la hora de entrada.', minutes('sysMarkLateLimit', 'Minutos para contar tardanza'), 'sysMarkLateEnable'),
+          row('Minutos de gracia en tiempo real', 'Se aplican al recibir cada marcación y en las notificaciones de tardanza. No modifican los reportes.', '', 'sysToleranceEnable'),
           row('Gracia en la entrada', '', minutes('sysEntryTolerance', 'Minutos de gracia en la entrada', 120)),
           row('Gracia en la salida', '', minutes('sysExitTolerance', 'Minutos de gracia en la salida', 120)),
         ])}
         ${group('Horario flexible', '', [
-          row('Reconocer por el nombre', 'Un horario con «flex» en su nombre se trata como flexible: la primera marca es la entrada y la última, la salida.', '', 'sysFlexibleShiftEnable'),
-          row('Hora máxima de entrada', 'Solo para marcaciones manuales en esos horarios: después de esta hora cuentan como tarde.', time('sysFlexibleShiftEnd', 'Hora máxima de entrada')),
+          row('Reconocer por el nombre', 'Un horario con «flex» en su nombre se trata como flexible: la primera marcación es la entrada y la última, la salida.', '', 'sysFlexibleShiftEnable'),
+          row('Hora máxima de entrada', 'Solo para marcaciones manuales en esos horarios: después de esta hora se registran con tardanza.', time('sysFlexibleShiftEnd', 'Hora máxima de entrada')),
         ])}
         ${group('Días laborables', 'Se usan en el reporte PDF de los empleados que no tienen horario asignado. En los demás se usan los días de su horario.', [
           `<div class="check-grid">${days.map((d, i) => `<label><input type="checkbox" class="sys-workday-check" value="${i + 1}"> ${d}</label>`).join('')}</div>`,
@@ -62,9 +62,9 @@ const SystemSettingsPage = {
         <details class="card rule-group">
           <summary>Opciones que todavía no se aplican <span class="badge badge-gray">Sin efecto</span></summary>
           <p>El sistema guarda estos valores, pero el cálculo de asistencia aún no los usa. Cambiarlos no modifica los reportes.</p>
-          ${row('Ausente por llegar muy tarde', '', minutes('sysMarkAbsentIfLateLimit', 'Minutos de retraso'), 'sysMarkAbsentIfLateEnable')}
+          ${row('Ausente por tardanza excesiva', '', minutes('sysMarkAbsentIfLateLimit', 'Minutos de retraso'), 'sysMarkAbsentIfLateEnable')}
           ${row('Margen de salida anticipada', '', minutes('sysMarkEarlyDepartureLimit', 'Minutos de anticipación'), 'sysMarkEarlyDepartureEnable')}
-          ${row('Ausente por salir muy temprano', '', minutes('sysMarkAbsentIfEarlyCheckoutLimit', 'Minutos de anticipación'), 'sysMarkAbsentIfEarlyCheckoutEnable')}
+          ${row('Ausente por salida anticipada', '', minutes('sysMarkAbsentIfEarlyCheckoutLimit', 'Minutos de anticipación'), 'sysMarkAbsentIfEarlyCheckoutEnable')}
           ${row('Día sin marcación de salida', '', status('sysNoCheckoutStatus', 'Contar el día sin salida como'), 'sysNoCheckoutEnable')}
           ${row('Hora inicial del horario flexible', '', time('sysFlexibleShiftStart', 'Hora inicial'))}
           ${row('Formato de hora', '', '<select class="form-control" id="sysTimeFormat" aria-label="Formato de hora"><option value="24h">24 horas (17:30)</option><option value="12h">12 horas (5:30 p. m.)</option></select>')}

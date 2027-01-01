@@ -52,7 +52,7 @@ def generate_excel_report(
     thin = Side(style="thin", color="CCCCCC")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
-    headers = ["#", "Empleado", "Código", "Departamento", "Fecha", "Hora", "Tipo", "Método Auth", "Tardanza"]
+    headers = ["#", "Empleado", "Código", "Departamento", "Fecha", "Hora", "Tipo", "Método de autenticación", "Tardanza"]
     ws.append(headers)
 
     for col_idx, _ in enumerate(headers, 1):
@@ -85,7 +85,7 @@ def generate_excel_report(
                 cell.font = Font(color="CC0000", bold=True)
 
     # Anchos de columna
-    col_widths = [5, 28, 12, 20, 14, 12, 10, 16, 10]
+    col_widths = [5, 28, 12, 20, 14, 12, 10, 26, 10]
     for i, width in enumerate(col_widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
 
@@ -152,7 +152,7 @@ def generate_consolidated_excel(
 
     wb = Workbook()
     ws = wb.active
-    ws.title = "Consolidado Diario"
+    ws.title = "Consolidado diario"
 
     # Estilos
     header_font = Font(bold=True, color="FFFFFF", size=11)
@@ -166,8 +166,8 @@ def generate_consolidated_excel(
         ("employee_code", "Código"),
         ("employee_name", "Empleado"),
         ("department", "Departamento"),
-        ("punches", "Hora Entrada"),
-        ("punches", "Hora Salida"),
+        ("punches", "Hora de entrada"),
+        ("punches", "Hora de salida"),
         ("schedule", "Horario"),
         ("status", "Tardanza")
     ]
@@ -223,9 +223,9 @@ def generate_consolidated_excel(
 
         row = []
         for col_key, col_header in active_cols:
-            if col_header == "Hora Entrada":
+            if col_header == "Hora de entrada":
                 row.append(full_row_data["punches_in"])
-            elif col_header == "Hora Salida":
+            elif col_header == "Hora de salida":
                 row.append(full_row_data["punches_out"])
             else:
                 row.append(full_row_data[col_key])
@@ -278,8 +278,8 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
             ("period", "Fecha"),
             ("schedule", "Horario"),
             ("punches", "Entrada"),
-            ("punches", "Salida Almuerzo"),
-            ("punches", "Retorno Almuerzo"),
+            ("punches", "Salida a almuerzo"),
+            ("punches", "Regreso de almuerzo"),
             ("punches", "Salida"),
             ("status", "Estado")
         ]
@@ -290,10 +290,10 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
             ("department", "Departamento"),
             ("period", "Período"),
             ("schedule", "Horario"),
-            ("status", "Asistente"),
-            ("status", "Incidencias Tardanza"),
-            ("status", "Punches Incompletos"),
-            ("punches", "Eventos Totales")
+            ("status", "Con asistencia"),
+            ("status", "Con tardanza"),
+            ("status", "Marcaciones incompletas"),
+            ("punches", "Total de marcaciones")
         ]
 
     active_cols = []
@@ -335,11 +335,11 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
             late_2 = s.get("late_entry_2_minutes", 0) if s.get("mark_late_entries") else 0
             missing_e1 = s.get("missing_entry_1", False) and not s.get("justification")
             if missing_e1:
-                entry_1 = "-\nSin marcar entrada"
+                entry_1 = "-\nSin marcación de entrada"
             elif late_1 and entry_1 != "-":
-                entry_1 = f"{entry_1}\nEntrada tardía +{late_1} min"
+                entry_1 = f"{entry_1}\nTardanza +{late_1} min"
             if late_2 and entry_2 != "-":
-                entry_2 = f"{entry_2}\nRegreso tardío +{late_2} min"
+                entry_2 = f"{entry_2}\nTardanza +{late_2} min"
 
             try:
                 formatted_date = datetime.strptime(s["date"], "%Y-%m-%d").strftime("%d/%m/%Y")
@@ -351,7 +351,7 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
                 "employee_code": s["employee_code"],
                 "department": s["department"],
                 "period": formatted_date,
-                "schedule": "Partido" if is_split else ("Continuo" if s["schedule_type"] == "continuous" else ("Flexible" if s["schedule_type"] == "flexible" else "Sin Horario")),
+                "schedule": "Jornada partida" if is_split else ("Jornada continua" if s["schedule_type"] == "continuous" else ("Flexible" if s["schedule_type"] == "flexible" else "Sin horario")),
                 "punches_e1": entry_1,
                 "punches_x1": exit_1,
                 "punches_e2": entry_2,
@@ -363,9 +363,9 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
             for col_key, col_header in active_cols:
                 if col_header == "Entrada":
                     row.append(full_row_data["punches_e1"])
-                elif col_header == "Salida Almuerzo":
+                elif col_header == "Salida a almuerzo":
                     row.append(full_row_data["punches_x1"])
-                elif col_header == "Retorno Almuerzo":
+                elif col_header == "Regreso de almuerzo":
                     row.append(full_row_data["punches_e2"])
                 elif col_header == "Salida":
                     row.append(full_row_data["punches_x2"])
@@ -384,7 +384,7 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
                 "employee_code": s["employee_code"],
                 "department": s["department"],
                 "period": period_str,
-                "schedule": "Partido" if s["schedule_type"] == "split" else ("Continuo" if s["schedule_type"] == "continuous" else ("Flexible" if s["schedule_type"] == "flexible" else "Sin Horario")),
+                "schedule": "Jornada partida" if s["schedule_type"] == "split" else ("Jornada continua" if s["schedule_type"] == "continuous" else ("Flexible" if s["schedule_type"] == "flexible" else "Sin horario")),
                 "status_p": "Sí" if s["is_present"] else "No",
                 "status_l": "Sí" if s["is_late"] else "No",
                 "status_m": "Sí" if s["missing_punches"] else "No",
@@ -393,11 +393,11 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
 
             row = []
             for col_key, col_header in active_cols:
-                if col_header == "Asistente":
+                if col_header == "Con asistencia":
                     row.append(full_row_data["status_p"])
-                elif col_header == "Incidencias Tardanza":
+                elif col_header == "Con tardanza":
                     row.append(full_row_data["status_l"])
-                elif col_header == "Punches Incompletos":
+                elif col_header == "Marcaciones incompletas":
                     row.append(full_row_data["status_m"])
                 else:
                     row.append(full_row_data[col_key])
@@ -408,17 +408,17 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
             cell.alignment = center
             cell.border = border
             header_name = headers[col_idx - 1]
-            if granularity == "daily" and header_name in ("Entrada", "Retorno Almuerzo") and "\n" in str(cell.value or ""):
+            if granularity == "daily" and header_name in ("Entrada", "Regreso de almuerzo") and "\n" in str(cell.value or ""):
                 cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-                is_missing = "Sin marcar" in str(cell.value)
+                is_missing = "Sin marcación" in str(cell.value)
                 cell.font = Font(color="B91C1C" if is_missing else "B45309", bold=True)
             if granularity == "daily" and header_name == "Estado":
                 color = {"absent": "B91C1C", "late": "B45309", "ontime": "15803D", "justified": "15803D"}.get(kind, "64748B")
                 cell.font = Font(color=color, bold=True)
             elif granularity != "daily":
-                if header_name == "Incidencias Tardanza" and s["is_late"]:
+                if header_name == "Con tardanza" and s["is_late"]:
                     cell.font = Font(color="FFB300", bold=True)
-                elif header_name == "Punches Incompletos" and s["missing_punches"]:
+                elif header_name == "Marcaciones incompletas" and s["missing_punches"]:
                     cell.font = Font(color="FFA000", bold=True)
 
         row_num += 1

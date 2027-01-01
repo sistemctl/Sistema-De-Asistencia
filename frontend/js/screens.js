@@ -46,16 +46,16 @@ function placeMainActions() {
 }
 
 const AttendanceScreen = tabbedPage('attendance', () => [
-  ['records', 'Registros diarios', c => AttendancePage.renderRecords(c)],
-  ['recent', 'Últimos movimientos', c => AttendancePage.renderRecent(c)],
-  ['rejected', 'Lecturas rechazadas', c => RejectedPage.render(c)],
+  ['records', 'Control diario', c => AttendancePage.renderRecords(c)],
+  ['recent', 'Últimas marcaciones', c => AttendancePage.renderRecent(c)],
+  ['rejected', 'Marcaciones observadas', c => RejectedPage.render(c)],
 ], {
   action: () => Auth.canManageEmployees() && `<button class="btn btn-primary" onclick="AttendancePage.openManualPunchModal()">${Icons.plus()} Registrar marcación</button>`,
 });
 
 const SchedulesScreen = tabbedPage('schedules', () => [
   ['catalog', 'Horarios', c => SchedulesPage.renderCatalog(c)],
-  ['matrix', 'Turnos por semana', c => SchedulesPage.renderWeeklyMatrix(c)],
+  ['matrix', 'Programación semanal', c => SchedulesPage.renderWeeklyMatrix(c)],
   ['calendar', 'Calendario', c => SchedulesPage.renderCalendar(c)],
   ['holidays', 'Festivos', () => HolidaysPage.render()],
 ]);
@@ -76,8 +76,8 @@ const SystemScreen = tabbedPage('system', () => [
     ['branding', 'Apariencia', c => SystemConfigPage.open('branding', c)],
     ['email_settings', 'Correo', c => SystemConfigPage.open('email_settings', c)],
     ['backup_settings', 'Copias de seguridad', c => SystemConfigPage.open('backup_settings', c)],
-    ['scheduler_settings', 'Tareas automáticas', c => SystemConfigPage.open('scheduler_settings', c)],
-    ['maintenance', 'Limpieza de datos', c => SystemConfigPage.open('maintenance', c)],
-    ['audit', 'Historial de cambios', () => AuditPage.render('tabContent')],
+    ['scheduler_settings', 'Tareas programadas', c => SystemConfigPage.open('scheduler_settings', c)],
+    ['maintenance', 'Retención de datos', c => SystemConfigPage.open('maintenance', c)],
+    ['audit', 'Auditoría', () => AuditPage.render('tabContent')],
   ] : []),
 ]);

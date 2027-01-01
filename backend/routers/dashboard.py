@@ -113,7 +113,7 @@ def get_attention(db: Session = Depends(get_db), _=Depends(require_see_people)):
         missing=dict(zip(("department", "position", "schedule", "photo"), row)),
         silent=_silent(db).count(),
         silent_days=SILENT_DAYS,
-        offline=[d.name or "Biométrico" for d in active_devices(db) if not d.is_online],
+        offline=[d.name or "Terminal" for d in active_devices(db) if not d.is_online],
     )
 
 

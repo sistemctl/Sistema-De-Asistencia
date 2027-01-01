@@ -91,7 +91,7 @@ ok("los grupos suman todo el personal", sum(d["groups"].values()) == d["total_em
 ok("han marcado: a tiempo y tarde", d["today_present"] == 3, d["today_present"])
 ok("cada número coincide con su lista", d["groups"] == {g: list(got.values()).count(g) for g in dashboard.GROUPS}, d["groups"])
 rows = {p["employee_code"]: p for g in dashboard.GROUPS for p in web.get(f"/api/dashboard/kpis/details?type={g}").json()}
-ok("la lista dice cuánto se retrasó y a qué hora debía entrar", (rows["tarde"]["delay"], rows["tarde"]["check_in"], rows["falta"]["shift_start"], rows["cambio"]["shift_start"]) == ("40 min tarde", "07:40", "07:00", "13:00"), rows["tarde"])
+ok("la lista dice cuánto se retrasó y a qué hora debía entrar", (rows["tarde"]["delay"], rows["tarde"]["check_in"], rows["falta"]["shift_start"], rows["cambio"]["shift_start"]) == ("40 min de tardanza", "07:40", "07:00", "13:00"), rows["tarde"])
 ok("y por qué no debía venir", [rows[n]["reason"] for n in ("vacaciones", "descanso", "justificada")] == ["Vacaciones", "Descanso", "Ausencia justificada"])
 
 print("── Pasa el día ──")

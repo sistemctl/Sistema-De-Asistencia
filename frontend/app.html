@@ -18,7 +18,7 @@
         console.error('[Error no controlado]', detail);
         if (typeof Toast === 'undefined' || Date.now() - last < 8000) return;
         last = Date.now();
-        Toast.show('Algo falló al mostrar esta pantalla. Recarga la página; si continúa, avisa al administrador.', 'error', 7000);
+        Toast.show('No se pudo mostrar esta pantalla. Recarga la página; si el error continúa, informa al administrador del sistema.', 'error', 7000);
       };
       window.addEventListener('error', e => {
         if (/ResizeObserver loop/.test(e.message || '')) return;
@@ -61,7 +61,7 @@
       </div>
       <div class="nav-section">
         <div class="nav-label">Sistema</div>
-        <a class="nav-item" href="#device" data-page="device" id="nav-device"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><circle cx="12" cy="9" r="3"></circle><path d="M8.5 17a3.5 3.5 0 0 1 7 0"></path></svg><span>Biométricos</span></a>
+        <a class="nav-item" href="#device" data-page="device" id="nav-device"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><circle cx="12" cy="9" r="3"></circle><path d="M8.5 17a3.5 3.5 0 0 1 7 0"></path></svg><span>Terminales biométricas</span></a>
         <a class="nav-item" href="#users" data-page="users" id="nav-users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="4"></circle><path d="M3 21v-1a6 6 0 0 1 6-6h2"></path><path d="M18 13l3.5 1.4v2.4c0 2.2-1.5 3.7-3.5 4.2-2-.5-3.5-2-3.5-4.2v-2.4z"></path></svg><span>Usuarios</span></a>
         <a class="nav-item" href="#system" data-page="system" id="nav-system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg><span>Configuración</span></a>
       </div>
@@ -91,12 +91,12 @@
       </button>
       <div class="topbar-left">
         <h1 class="topbar-title" id="topbarTitle">Inicio</h1>
-        <span class="topbar-subtitle" id="topbarSubtitle">Cómo va el día</span>
+        <span class="topbar-subtitle" id="topbarSubtitle">Resumen de la jornada</span>
       </div>
       <div class="topbar-right">
         <div class="device-badge" id="deviceBadge" role="status">
           <span class="status-dot"></span>
-          <span id="deviceBadgeText">Consultando dispositivo…</span>
+          <span id="deviceBadgeText">Consultando terminales…</span>
         </div>
         <div class="topbar-clock">
           <span class="topbar-clock-time" id="topbarClockTime">00:00:00</span>

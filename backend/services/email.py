@@ -52,13 +52,13 @@ def send_smtp_email(config: SystemConfig, subject: str, html_content: str, recip
         raise e
 
 def send_test_email(config: SystemConfig, test_recipient: str):
-    subject = f"Prueba de Conexión SMTP - {config.system_name}"
+    subject = f"Prueba de correo - {config.system_name}"
     html_content = f"""
     <html>
         <body style="font-family: Arial, sans-serif; background-color: #f8fafc; padding: 20px; color: #1e293b;">
             <div style="max-width: 600px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
-                <h2 style="color: #4f46e5; margin-bottom: 20px;">¡Prueba SMTP Exitosa! 🚀</h2>
-                <p>Este es un correo electrónico de prueba enviado desde tu <strong>{config.system_name}</strong> para verificar la configuración de alertas.</p>
+                <h2 style="color: #4f46e5; margin-bottom: 20px;">Prueba de correo exitosa</h2>
+                <p>Este es un correo electrónico de prueba enviado desde tu <strong>{config.system_name}</strong> para verificar la configuración de notificaciones.</p>
                 <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
                 <p style="font-size: 0.85em; color: #64748b;">Enviado automáticamente por el Sistema de Asistencia de Personal.</p>
             </div>
@@ -76,16 +76,16 @@ def notify_attendance_alert(db: Session, employee_name: str, record_time: str, s
     if not recipients:
         return
 
-    subject = f"⚠️ Alerta de Asistencia: {status} - {employee_name}"
+    subject = f"Notificación de asistencia: {status} - {employee_name}"
     
     html_content = f"""
     <html>
         <body style="font-family: Arial, sans-serif; background-color: #f8fafc; padding: 20px; color: #1e293b;">
             <div style="max-width: 600px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
                 <h2 style="color: #dc2626; margin-bottom: 20px; display: flex; align-items: center; gap: 8px;">
-                    ⚠️ Alerta de Incidencia
+                    Notificación de asistencia
                 </h2>
-                <p>Se ha registrado un evento inusual en el sistema de asistencia:</p>
+                <p>El sistema registró la siguiente novedad:</p>
                 
                 <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
                     <tr style="border-bottom: 1px solid #f1f5f9;">
@@ -107,7 +107,7 @@ def notify_attendance_alert(db: Session, employee_name: str, record_time: str, s
                 </table>
 
                 <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
-                <p style="font-size: 0.85em; color: #64748b; text-align: center;">Este es un mensaje automático de seguridad. No responda a este correo.</p>
+                <p style="font-size: 0.85em; color: #64748b; text-align: center;">Este es un mensaje automático. No respondas a este correo.</p>
             </div>
         </body>
     </html>
@@ -144,17 +144,17 @@ def notify_employee_lateness(db: Session, employee_name: str, employee_email: st
     if not employee_email:
         return
 
-    subject = f"Aviso de Llegada Tardía - {config.system_name}"
+    subject = f"Notificación de tardanza - {config.system_name}"
     
     html_content = f"""
     <html>
         <body style="font-family: Arial, sans-serif; background-color: #f8fafc; padding: 20px; color: #1e293b;">
             <div style="max-width: 600px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
                 <h2 style="color: #ea580c; margin-bottom: 20px;">Hola {employee_name},</h2>
-                <p>El sistema ha registrado tu entrada a las <strong>{record_time}</strong>.</p>
-                <p>Esto representa un aproximado de <strong>{minutes_late} minutos de retraso</strong> respecto a tu horario configurado.</p>
+                <p>El sistema registró tu entrada a las <strong>{record_time}</strong>.</p>
+                <p>Corresponde a una tardanza de <strong>{minutes_late} minutos</strong> respecto a tu horario.</p>
                 <p style="margin-top: 20px; padding: 15px; background-color: #fff7ed; border-left: 4px solid #f97316;">
-                    💡 <strong>Recomendación:</strong> Te sugerimos anticipar tu llegada para evitar que estas incidencias afecten tu registro de asistencia mensual.
+                    <strong>Recomendación:</strong> Te sugerimos anticipar tu llegada para evitar que estas incidencias afecten tu registro de asistencia mensual.
                 </p>
                 <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
                 <p style="font-size: 0.85em; color: #64748b; text-align: center;">Este es un mensaje automático generado por {config.system_name}.</p>
@@ -194,7 +194,7 @@ def notify_daily_report(db: Session, target_date: str, summaries: list):
     if not recipients:
         return
 
-    subject = f"📊 Reporte Diario de Asistencia - {target_date}"
+    subject = f"Reporte diario de asistencia - {target_date}"
     
     # Construir tabla
     rows = ""
@@ -220,7 +220,7 @@ def notify_daily_report(db: Session, target_date: str, summaries: list):
     <html>
         <body style="font-family: Arial, sans-serif; background-color: #f8fafc; padding: 20px; color: #1e293b;">
             <div style="max-width: 800px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; border: 1px solid #e2e8f0;">
-                <h2 style="color: #4f46e5; margin-bottom: 10px;">Reporte Diario de Asistencia</h2>
+                <h2 style="color: #4f46e5; margin-bottom: 10px;">Reporte diario de asistencia</h2>
                 <p style="color: #64748b; margin-bottom: 20px;">Resumen correspondiente al día: <strong>{target_date}</strong></p>
                 
                 <table style="width: 100%; border-collapse: collapse; text-align: left;">
@@ -228,7 +228,7 @@ def notify_daily_report(db: Session, target_date: str, summaries: list):
                         <tr style="background-color: #f1f5f9; border-bottom: 2px solid #cbd5e1;">
                             <th style="padding: 10px;">Empleado</th>
                             <th style="padding: 10px;">Estado</th>
-                            <th style="padding: 10px;">Hora Entrada</th>
+                            <th style="padding: 10px;">Hora de entrada</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -273,7 +273,7 @@ def notify_grouped_absences(db: Session, absences: list, date_str: str):
     if not recipients:
         return
 
-    subject = f"⚠️ Reporte Consolidado de Ausencias - {date_str} ({len(absences)} incidencias)"
+    subject = f"Reporte de ausencias - {date_str} ({len(absences)})"
     
     # Generar PDF
     from backend.services.report_generator.pdf_generator import generate_absences_pdf
@@ -299,7 +299,7 @@ def notify_grouped_absences(db: Session, absences: list, date_str: str):
     <html>
         <body style="font-family: Arial, sans-serif; background-color: #f8fafc; padding: 20px; color: #1e293b;">
             <div style="max-width: 700px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
-                <h2 style="color: #dc2626; margin-bottom: 10px;">⚠️ Resumen de Ausencias Detectadas</h2>
+                <h2 style="color: #dc2626; margin-bottom: 10px;">Resumen de ausencias</h2>
                 <p style="color: #64748b; margin-bottom: 20px;">Se adjunta el reporte oficial en PDF con las ausencias del día: <strong>{date_str}</strong>.</p>
                 
                 <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9em; margin-bottom: 20px;">
@@ -317,7 +317,7 @@ def notify_grouped_absences(db: Session, absences: list, date_str: str):
                 </table>
 
                 <p style="font-size: 0.9em; color: #475569; background-color: #f8fafc; padding: 12px; border-radius: 6px; border-left: 4px solid #3b82f6;">
-                    ℹ️ <strong>Información:</strong> Se ha generado un documento PDF consolidado con los detalles de cada incidencia y se ha adjuntado a este correo para evitar el envío de múltiples notificaciones individuales.
+                    <strong>Información:</strong> Se ha generado un documento PDF consolidado con los detalles de cada incidencia y se ha adjuntado a este correo para evitar el envío de múltiples notificaciones individuales.
                 </p>
 
                 <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;" />

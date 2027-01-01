@@ -198,7 +198,7 @@ def _clear_future_shifts(db: Session, employee_ids: list):
 def _history(db: Session, emp: Employee) -> str:
     """Lo que se perdería al eliminarlo. Vacío: se puede eliminar."""
     found = []
-    for model, one, many in ((AttendanceRecord, "marca", "marcas"), (AccessRecord, "acceso a puertas", "accesos a puertas"),
+    for model, one, many in ((AttendanceRecord, "marcación", "marcaciones"), (AccessRecord, "acceso a puertas", "accesos a puertas"),
                              (EmployeeLeave, "novedad", "novedades"), (AttendanceJustification, "justificación", "justificaciones")):
         n = db.query(model).filter(model.employee_id == emp.id).count()
         if n:
@@ -220,7 +220,7 @@ def _delete(db: Session, emp: Employee) -> str:
         db.commit()
     except IntegrityError:
         db.rollback()
-        return "marcas recientes"
+        return "marcaciones recientes"
     try:
         if photo:
             photo.unlink(missing_ok=True)
@@ -300,22 +300,22 @@ def _capture(db: Session, device_id: Optional[int], action):
     """Una captura en un equipo: la persona está frente a él. No retiene la base mientras se espera."""
     cfg = devices.get_device(db, device_id)
     if not cfg:
-        raise HTTPException(status_code=404, detail="Ese biométrico no existe")
+        raise HTTPException(status_code=404, detail="La terminal no existe")
     db.expunge(cfg)
     db.rollback()
     if cfg.id in _capturing:
-        raise HTTPException(status_code=409, detail=f"{devices.device_name(cfg)} ya está esperando a otra persona")
+        raise HTTPException(status_code=409, detail=f"{devices.device_name(cfg)} ya tiene otro enrolamiento en curso")
     _capturing.add(cfg.id)
     try:
         with devices.connect(cfg) as client:
             if not client.check_online():
-                raise HTTPException(status_code=503, detail=f"{devices.device_name(cfg)} está fuera de línea")
+                raise HTTPException(status_code=503, detail=f"{devices.device_name(cfg)} está sin conexión")
             return action(client)
     except HTTPException:
         raise
     except Exception as e:
         logger.warning(f"Captura en {devices.device_name(cfg)}: {e}")
-        raise HTTPException(status_code=424, detail=str(e) if type(e) is Exception else "El equipo dejó de responder. Inténtalo de nuevo.")
+        raise HTTPException(status_code=424, detail=str(e) if type(e) is Exception else "La terminal dejó de responder. Inténtalo de nuevo.")
     finally:
         _capturing.discard(cfg.id)
 
@@ -353,7 +353,7 @@ def create_employee(data: EmployeeCreate, db: Session = Depends(get_db), current
     fields = data.model_dump(exclude={"device_rules"})
     _check(db, fields)
     if data.device_rules and not _may_manage_devices(current_user):
-        raise HTTPException(status_code=403, detail="No tienes permiso para elegir en qué equipos queda")
+        raise HTTPException(status_code=403, detail="No tienes permiso para asignar terminales")
     if data.qr_enabled and not data.card_number:
         fields["card_number"] = _new_card(db)
 
@@ -386,11 +386,11 @@ def bulk_qr_generate(db: Session = Depends(get_db), current_user=Depends(require
         emp.qr_enabled, emp.card_number = True, _new_card(db)
         db.flush()
     db.commit()
-    log_action(db, current_user.id, "UPDATE", "Employee", "Bulk", f"Generados QRs masivamente para {len(employees)} empleados")
+    log_action(db, current_user.id, "UPDATE", "Employee", "Bulk", f"Credenciales QR generadas para {len(employees)} empleados")
     devices.queue_changes(db, employees)
     count = len(employees)
     return {"status": "success", "generated_count": count,
-            "message": f"Códigos QR generados para {count} empleados. Se están enviando a los biométricos." if count else "Todos los empleados activos ya tienen tarjeta o código."}
+            "message": f"Credenciales QR generadas para {count} empleados. Se están sincronizando con las terminales." if count else "Todos los empleados activos ya tienen tarjeta o credencial QR."}
 
 
 @router.post("/{emp_id}/regenerate-qr")
@@ -402,7 +402,7 @@ def regenerate_qr(emp_id: int, db: Session = Depends(get_db), current_user=Depen
     db.commit()
     log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"QR regenerado. Anterior: {old_card}, Nuevo: {emp.card_number}")
     devices.push_to_active(db, [emp])
-    return {"status": "success", "message": "Código QR regenerado exitosamente", "new_card_number": emp.card_number}
+    return {"status": "success", "message": "Credencial QR regenerada", "new_card_number": emp.card_number}
 
 
 class BulkUpdateInput(BaseModel):
@@ -422,7 +422,7 @@ def bulk_update_employees(
     current_user=Depends(require_admin)
 ):
     if not data.employee_ids:
-        raise HTTPException(status_code=400, detail="Debe seleccionar al menos un empleado")
+        raise HTTPException(status_code=400, detail="Selecciona al menos un empleado")
 
     fields = data.model_dump(exclude_unset=True, exclude={"employee_ids"})
     _check(db, fields)
@@ -520,7 +520,7 @@ def set_person_devices(emp_id: int, data: PersonDevices, db: Session = Depends(g
     except devices.DeviceError as e:
         raise HTTPException(status_code=409, detail=str(e))
     if changes:
-        log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"Equipos de {emp.employee_code} ({emp.full_name}). {'; '.join(changes)}")
+        log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"Terminales de {emp.employee_code} ({emp.full_name}). {'; '.join(changes)}")
     return devices.person_devices(db, emp)
 
 
@@ -577,7 +577,7 @@ async def upload_photo(
         raise HTTPException(status_code=400, detail=f"Se conserva la foto anterior: {' | '.join(problems)}")
     log_action(db, current_user.id, "UPDATE", "Employee", str(emp.id), f"Foto cambiada a {emp.employee_code} ({emp.full_name})")
     if problems:
-        raise HTTPException(status_code=400, detail=f"Fallo al sincronizar con el biométrico: {' | '.join(problems)}")
+        raise HTTPException(status_code=400, detail=f"No se pudo sincronizar con la terminal: {' | '.join(problems)}")
 
     return {"photo_path": photo_ref(emp.photo_path)}
 
@@ -603,9 +603,9 @@ def sync_employee_to_device(emp_id: int, db: Session = Depends(get_db), _=Depend
 
     results = devices.push_to_active(db, [emp])
     if not emp.is_active and all(r["ok"] for r in results):
-        raise HTTPException(status_code=409, detail=f"{emp.full_name} está inactivo: no se envía a los biométricos")
+        raise HTTPException(status_code=409, detail=f"{emp.full_name} está inactivo: no se sincroniza con las terminales")
     if not results:
-        raise HTTPException(status_code=503, detail="No hay biométricos activos")
+        raise HTTPException(status_code=503, detail="No hay terminales activas")
     if not any(r["ok"] for r in results):
         raise HTTPException(status_code=503, detail=" | ".join(f"{r['device']}: {r['error']}" for r in results))
     return {"ok": True, "device_user_id": emp.device_user_id,
@@ -664,23 +664,23 @@ def enroll_fingerprint(
     if not emp:
         raise HTTPException(status_code=404, detail="Empleado no encontrado")
     if not emp.is_active:
-        raise HTTPException(status_code=409, detail=f"{emp.full_name} está inactivo. Actívalo antes de registrar su huella.")
+        raise HTTPException(status_code=409, detail=f"{emp.full_name} está inactivo. Actívalo antes de enrolar su huella.")
     if body.finger_id < 1 or body.finger_id > 10:
         raise HTTPException(status_code=400, detail="El número de dedo debe estar entre 1 y 10")
     cfg = devices.get_device(db, body.device_id)
     if not cfg:
-        raise HTTPException(status_code=503, detail="No hay configuración de dispositivo")
+        raise HTTPException(status_code=503, detail="No hay terminales configuradas")
     if not devices.is_access(cfg) and not devices.is_allowed(db, cfg, emp):
         if body.device_id:
-            raise HTTPException(status_code=409, detail=f"{emp.full_name} no marca en {devices.device_name(cfg)}. Elige otro equipo o cámbialo en su ficha.")
+            raise HTTPException(status_code=409, detail=f"{emp.full_name} no marca en {devices.device_name(cfg)}. Selecciona otra terminal o cámbialo en su ficha.")
         cfg = next((d for d in devices.active_devices(db) if not devices.is_access(d) and devices.is_allowed(db, d, emp)), cfg)
 
     if devices.is_access(cfg):
-        raise HTTPException(status_code=400, detail="La huella se registra en un equipo de asistencia. Desde ahí se copia a las puertas donde tenga permiso.")
+        raise HTTPException(status_code=400, detail="La huella se enrola en una terminal de asistencia. Desde ahí se copia a las puertas autorizadas.")
 
     with devices.connect(cfg) as client:
         if not client.check_online():
-            raise HTTPException(status_code=503, detail=f"{devices.device_name(cfg)} está fuera de línea")
+            raise HTTPException(status_code=503, detail=f"{devices.device_name(cfg)} está sin conexión")
         try:
             # El usuario debe existir en el equipo antes de registrar su huella
             devices.push_employee(db, client, cfg, emp)
@@ -689,7 +689,7 @@ def enroll_fingerprint(
             _recheck(db, client, cfg, emp)
         except Exception as e:
             db.rollback()
-            raise HTTPException(status_code=424, detail=f"Error al enrolar huella: {str(e)}")
+            raise HTTPException(status_code=424, detail=f"No se pudo enrolar la huella: {str(e)}")
 
     def copy(client, other):
         devices.push_employee(db, client, other, emp)
@@ -722,7 +722,7 @@ def delete_fingerprint(
 
     done, failed = _on_other_devices(db, None, emp, lambda client, _cfg: client.delete_fingerprint(devices.device_code(emp), finger_id), blocked=True)
     if not done:
-        raise HTTPException(status_code=424, detail="No se pudo eliminar la huella en ningún biométrico")
+        raise HTTPException(status_code=424, detail="No se pudo eliminar la huella en ninguna terminal")
     # En los que no respondieron o están en pausa se borra cuando vuelvan. Sin esto, la copia entre equipos la devolvería
     present = {i for (i,) in db.query(EmployeeDeviceSync.device_id).filter_by(employee_id=emp.id)}
     for cfg in devices.all_devices(db):
@@ -745,11 +745,11 @@ def import_employees_from_device(db: Session = Depends(get_db), _=Depends(requir
 
     cfg = devices.get_device(db)
     if not cfg:
-        raise HTTPException(status_code=503, detail="No hay configuración de dispositivo")
+        raise HTTPException(status_code=503, detail="No hay terminales configuradas")
 
     client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
     if not client.check_online():
-        raise HTTPException(status_code=503, detail="Dispositivo fuera de línea")
+        raise HTTPException(status_code=503, detail="Terminal sin conexión")
 
     try:
         # Traer usuarios en páginas de 50 con manejo de reintentos por rate-limit y paginación real
@@ -773,7 +773,7 @@ def import_employees_from_device(db: Session = Depends(get_db), _=Depends(requir
                     time.sleep(1)
             
             if users_page is None:
-                raise HTTPException(status_code=424, detail="Fallo repetido al comunicarse con el biométrico")
+                raise HTTPException(status_code=424, detail="No se pudo establecer comunicación con la terminal")
                 
             if not users_page:
                 break
@@ -867,7 +867,7 @@ def import_employees_from_device(db: Session = Depends(get_db), _=Depends(requir
         }
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Error al importar desde el dispositivo: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"No se pudo importar desde la terminal: {str(e)}")
 
 
 def _send_summary(results: list[dict], total: int) -> dict:
@@ -883,18 +883,18 @@ def bulk_sync_employees(
     current_user=Depends(require_admin)
 ):
     if not data.employee_ids:
-        raise HTTPException(status_code=400, detail="Debe seleccionar al menos un empleado")
+        raise HTTPException(status_code=400, detail="Selecciona al menos un empleado")
 
     employees = db.query(Employee).filter(Employee.id.in_(data.employee_ids), Employee.is_active == True).all()  # noqa: E712
     if not employees:
-        raise HTTPException(status_code=409, detail="Los empleados elegidos están inactivos: no se envían a los biométricos")
+        raise HTTPException(status_code=409, detail="Los empleados seleccionados están inactivos: no se sincronizan con las terminales")
     results = devices.push_to_active(db, employees, photo=True, pause=0.2)
     if not any(r["online"] for r in results):
-        raise HTTPException(status_code=503, detail="Ningún biométrico responde. Los cambios se enviarán cuando vuelva la conexión.")
+        raise HTTPException(status_code=503, detail="Ninguna terminal responde. Los cambios se sincronizarán al recuperar la conexión.")
     summary = _send_summary(results, len(employees))
 
     names = ', '.join(f"{e.employee_code} ({e.full_name})" for e in employees)
-    log_action(db, current_user.id, "SYNC", "Employee", None, f"Sincronizados en lote {summary['synced']} empleados con los biométricos (Fallidos: {summary['failed']}): {names}")
+    log_action(db, current_user.id, "SYNC", "Employee", None, f"Sincronizados en lote {summary['synced']} empleados con las terminales (Fallidos: {summary['failed']}): {names}")
 
     return {"status": "success", **summary}
 
@@ -908,13 +908,13 @@ def export_all_to_device(
     employees = db.query(Employee).filter(Employee.is_active == True).all()  # noqa: E712
     results = devices.push_to_active(db, employees, photo=True, pause=0.2)
     if not any(r["online"] for r in results):
-        raise HTTPException(status_code=503, detail="Ningún biométrico responde")
+        raise HTTPException(status_code=503, detail="Ninguna terminal responde")
     summary = _send_summary(results, len(employees))
     photos = len({e.id for e in employees if e.photo_path} - {r["employee_id"] for r in results if r["photo_error"] or not r["ok"]})
 
     log_action(
         db, current_user.id, "SYNC", "Employee", None,
-        f"Exportación masiva a los biométricos: {summary['synced']}/{len(employees)} empleados, {photos} fotos (Fallidos: {summary['failed']})"
+        f"Sincronización masiva con las terminales: {summary['synced']}/{len(employees)} empleados, {photos} fotos (Fallidos: {summary['failed']})"
     )
 
     return {"status": "success", "total": len(employees), "photos": photos, **summary}
@@ -927,7 +927,7 @@ def bulk_delete_employees(
     current_user=Depends(require_admin)
 ):
     if not data.employee_ids:
-        raise HTTPException(status_code=400, detail="Debe seleccionar al menos un empleado")
+        raise HTTPException(status_code=400, detail="Selecciona al menos un empleado")
 
     employees = db.query(Employee).filter(Employee.id.in_(data.employee_ids)).all()
     if not employees:

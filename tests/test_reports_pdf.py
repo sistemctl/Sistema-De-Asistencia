@@ -122,9 +122,9 @@ ok("31 días caben en una hoja", text.count("\f") == 1 and "Página 1 de 1" in t
 ok("dice el período, la clínica y la persona", all(t in text for t in ("1 al 31 de agosto de 2026", "Clínica <Prueba> & Cía", "Oficina Prueba de la Cruz", "Enfermería", "UCI", "Oficina, 07:30 a 17:00")), text[:900])
 for label, want in {
     "lun 03": "lun 03 | 07:25 | 12:01 | 13:58 | 17:03 | 7 h 41 min | A tiempo",
-    "mar 04": "mar 04 | 07:41 · 11 min | 12:01 | 13:58 | 17:03 | 7 h 25 min | Tarde",
-    "mié 05": "mié 05 | 07:25 | 12:01 | 14:09 · 9 min | 17:03 | 7 h 30 min | Tarde",
-    "jue 06": "jue 06 | 07:25 | 12:01 | 13:58 | Falta la salida | 4 h 36 min | A tiempo",
+    "mar 04": "mar 04 | 07:41 · 11 min | 12:01 | 13:58 | 17:03 | 7 h 25 min | Tardanza",
+    "mié 05": "mié 05 | 07:25 | 12:01 | 14:09 · 9 min | 17:03 | 7 h 30 min | Tardanza",
+    "jue 06": "jue 06 | 07:25 | 12:01 | 13:58 | Sin salida | 4 h 36 min | A tiempo",
     "vie 07": "vie 07 | — | — | — | — | — | Festivo",
     "sáb 08": "sáb 08 | 08:00 | — | — | 12:00 | 4 h 00 min | Asistió",
     "dom 09": "dom 09 | — | — | — | — | — | Descanso",
@@ -138,22 +138,22 @@ days = P.process_attendance_report(db, FIRST, LAST, employee_id=office)
 count = P.day_counts(days)
 ok("festivo, descanso y vacaciones no son ausencia", figures(text) == ["18", "88,2 %", "2", "1", "0", "122 h 49 min"], [figures(text), count])
 ok("suma los minutos tarde", "20 min en total" in text)
-minutes = [int(h) * 60 + int(m) for h, m in re.findall(r"(\d+) h (\d\d) min +(?:A tiempo|Tarde|Asistió)", text)]
+minutes = [int(h) * 60 + int(m) for h, m in re.findall(r"(\d+) h (\d\d) min +(?:A tiempo|Tardanza|Asistió)", text)]
 ok("el total es la suma de las filas", row(text, "Total") == f"Total | {sum(minutes) // 60} h {sum(minutes) % 60:02d} min", [sum(minutes), row(text, "Total")])
-ok("la barra suma todos los días", sum(map(int, re.findall(r"(?:A tiempo|Asistió en descanso o festivo|Tarde|Ausente|Sin marcar|novedad): (\d+)", text))) == 31, text)
+ok("la barra suma todos los días", sum(map(int, re.findall(r"(?:A tiempo|Asistió en descanso o festivo|Tardanza|Ausente|Sin marcación|novedad): (\d+)", text))) == 31, text)
 
 print("── Otros horarios ──")
 text = read(pdf(straight))
-ok("tarde también sin regla propia del horario", row(text, "lun 03") == "lun 03 | 07:20 · 20 min | 15:02 | 7 h 42 min | Tarde", row(text, "lun 03"))
-ok("sin columnas de almuerzo", "Sale a almorzar" not in text and "Regresa" not in text)
+ok("tarde también sin regla propia del horario", row(text, "lun 03") == "lun 03 | 07:20 · 20 min | 15:02 | 7 h 42 min | Tardanza", row(text, "lun 03"))
+ok("sin columnas de almuerzo", "Salida a almuerzo" not in text and "Regreso de almuerzo" not in text)
 ok("con hora fija sí falta", row(text, "mié 05").endswith("Ausente") and figures(text)[3] == "18", figures(text))
 text = read(pdf(night))
-ok("turno de noche", row(text, "lun 03") == "lun 03 | 18:55 | 07:04 | 12 h 09 min | A tiempo" and row(text, "mié 05").startswith("mié 05 | Falta la entrada | 07:02"), [row(text, "lun 03"), row(text, "mié 05")])
+ok("turno de noche", row(text, "lun 03") == "lun 03 | 18:55 | 07:04 | 12 h 09 min | A tiempo" and row(text, "mié 05").startswith("mié 05 | Sin entrada | 07:02"), [row(text, "lun 03"), row(text, "mié 05")])
 ok("sin la entrada no afirma que llegó a tiempo", row(text, "mié 05").endswith("Asistió"), row(text, "mié 05"))
 text = read(pdf(free))
 ok("sin hora fija: sin marcar, no ausente", figures(text) == ["2", "—", "0", "0", "28", "2 h 30 min"] and "Ausente" not in text, figures(text))
 ok("y no se inventa la puntualidad", "Sin hora fija" in text and "100" not in text and "sin hora fija" in text)
-ok("una sola marca se avisa", row(text, "mar 04") == "mar 04 | 09:10 | Falta la salida | — | Asistió" and "En 1 día falta alguna marca" in text, row(text, "mar 04"))
+ok("una sola marca se avisa", row(text, "mar 04") == "mar 04 | 09:10 | Sin salida | — | Asistió" and "En 1 día falta alguna marcación" in text, row(text, "mar 04"))
 text = read(pdf(late_join))
 ok("un retirado aparece hasta su último día", row(text, "mié 12") != "NO ESTÁ" and row(text, "jue 13") == "NO ESTÁ")
 text = read(pdf(long_name))
@@ -168,10 +168,10 @@ for granularity in ("weekly", "monthly"):
     ok(f"{granularity}: no se sale de las fechas pedidas", all(FIRST <= datetime.strptime(d, "%d/%m/%Y").date() <= LAST for d in re.findall(r"\d\d/\d\d/\d{4}", text.split("Generado")[0])), text)
     ok(f"{granularity}: el total cuenta los días", granularity == "monthly" or row(text, "Total").startswith("Total | 18 |"), row(text, "Total"))
 text = read(pdf(office, columns=["period", "status"]))
-ok("solo las columnas elegidas", row(text, "mar 04") == "mar 04 | Tarde" and "Entrada" not in text, row(text, "mar 04"))
+ok("solo las columnas elegidas", row(text, "mar 04") == "mar 04 | Tardanza" and "Entrada" not in text, row(text, "mar 04"))
 ok("columnas que no existen en el PDF: sale completo", "Entrada" in read(pdf(office, columns=["employee_name"])))
 text = read(pdf(office, start=date(2026, 7, 20)))
-ok("dos meses: la fecha lleva el mes", "20 de julio al 31 de agosto de 2026" in text and row(text, "mar 04 ago").endswith("Tarde"), text[:500])
+ok("dos meses: la fecha lleva el mes", "20 de julio al 31 de agosto de 2026" in text and row(text, "mar 04 ago").endswith("Tardanza"), text[:500])
 ok("sin datos lo explica", "No hay registros" in read(generate_attendance_pdf([], "daily", period=(FIRST, LAST))))
 
 print("── Varias personas ──")
@@ -194,8 +194,8 @@ sheet = [r for r in load_workbook(io.BytesIO(api.get(f"/api/reports/report?{span
 states = [r[-1] for r in sheet]
 pages = [figures(p) for p in text.split("\f")[:-1]]
 ok("ausencias: tarjeta, lista, Excel y PDF", {card["distribution"]["absent"], len(absences), states.count("Ausente"), sum(int(p[3]) for p in pages)} == {total["absent"]}, [card["distribution"], len(absences), states.count("Ausente"), pages])
-ok("sin marcar: tarjeta, Excel y PDF", {card["distribution"]["unmarked"], states.count("Sin marcar"), sum(int(p[4]) for p in pages)} == {total["unmarked"]} and total["unmarked"] > 50, [card["distribution"], total])
-ok("tardanzas: tarjeta, Excel y PDF", {card["kpis"]["total_lates"], states.count("Tarde"), sum(int(p[2]) for p in pages)} == {3}, [card["kpis"], pages])
+ok("sin marcar: tarjeta, Excel y PDF", {card["distribution"]["unmarked"], states.count("Sin marcación"), sum(int(p[4]) for p in pages)} == {total["unmarked"]} and total["unmarked"] > 50, [card["distribution"], total])
+ok("tardanzas: tarjeta, Excel y PDF", {card["kpis"]["total_lates"], states.count("Tardanza"), sum(int(p[2]) for p in pages)} == {3}, [card["kpis"], pages])
 ok("la tasa de ausencias solo mira días con hora fija", card["kpis"]["absence_rate"] == f"{round(total['absent'] / total['fixed'] * 100, 1)}%", card["kpis"])
 people = {p["full_name"].split()[0]: p for p in api.get(f"/api/reports/analytics/details?type=punctuality&{span}").json()}
 ok("en la lista, quien no tiene hora fija no lleva porcentaje", people["LIBRE"]["rate"] == "—" and people["OFICINA"]["rate"] == "88.2%", people["LIBRE"])

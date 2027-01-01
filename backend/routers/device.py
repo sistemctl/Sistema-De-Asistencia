@@ -30,7 +30,7 @@ sync_allowed = check_permission_or("perm_manage_device", "perm_sync_device")
 def _get(db: Session, device_id: Optional[int]) -> DeviceConfig:
     cfg = devices.get_device(db, device_id)
     if not cfg:
-        raise HTTPException(status_code=404, detail="Ese biométrico no existe" if device_id else "No hay configuración de dispositivo")
+        raise HTTPException(status_code=404, detail="La terminal no existe" if device_id else "No hay terminales configuradas")
     return cfg
 
 
@@ -193,7 +193,7 @@ def _inspect(db: Session, cfg) -> dict:
     except devices.DeviceError as e:
         raise HTTPException(status_code=424, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=424, detail=f"El equipo respondió, pero no se pudo leer: {e}")
+        raise HTTPException(status_code=424, detail=f"La terminal respondió, pero no se pudo consultar: {e}")
 
 
 @router.get("/devices", response_model=list[DeviceConfigOut])
@@ -242,20 +242,20 @@ def activate_device(device_id: int, db: Session = Depends(get_db), user=Depends(
     """Empieza a descargar las marcas. Antes ajusta la hora y comprueba que nadie tenga un número ajeno."""
     cfg = _get(db, device_id)
     if cfg.is_active is not False:
-        return {"ok": True, "message": "El equipo ya estaba activo"}
+        return {"ok": True, "message": "La terminal ya estaba activa"}
     if devices.is_access(cfg) and not devices.allowed_ids(db, cfg):
-        raise HTTPException(status_code=409, detail="Primero elige quién entra por esta puerta.")
+        raise HTTPException(status_code=409, detail="Primero autoriza al personal de esta puerta.")
     report = _inspect(db, cfg)
     if report["conflicts"]:
         c = report["conflicts"][0]
         raise HTTPException(status_code=409, detail=(
-            f"{len(report['conflicts'])} números del equipo pertenecen a otra persona. Por ejemplo, el {c['code']} es "
-            f"{c['device_name']} en el equipo y {c['employee_name']} en el sistema. Corrígelo en el equipo antes de activarlo."))
+            f"Códigos de la terminal que pertenecen a otro empleado: {len(report['conflicts'])}. Por ejemplo, el {c['code']} es "
+            f"{c['device_name']} en la terminal y {c['employee_name']} en el sistema. Corrígelo en la terminal antes de activarla."))
     try:
         with devices.connect(cfg) as client:
             client.sync_time()
     except Exception as e:
-        raise HTTPException(status_code=424, detail=f"No se activó: la hora del equipo está mal y no se pudo ajustar ({e})")
+        raise HTTPException(status_code=424, detail=f"No se activó: la hora de la terminal es incorrecta y no se pudo ajustar ({e})")
 
     devices.register_present(db, cfg, report["matched_ids"])
     if not cfg.sync_from:
@@ -267,7 +267,7 @@ def activate_device(device_id: int, db: Session = Depends(get_db), user=Depends(
     if devices.is_access(cfg):
         # Retira a quien no tenga permiso y envía a quien falte
         devices.start_job(cfg.id, None, _log_send(cfg, user.id))
-    return {"ok": True, "message": "Equipo activado", "missing": report["missing"]}
+    return {"ok": True, "message": "Terminal activada", "missing": report["missing"]}
 
 
 @router.post("/devices/{device_id}/pause")
@@ -275,7 +275,7 @@ def pause_device(device_id: int, db: Session = Depends(get_db), user=Depends(man
     cfg = _get(db, device_id)
     others = [d for d in devices.active_devices(db) if d.id != cfg.id and not devices.is_access(d)]
     if not devices.is_access(cfg) and not others:
-        raise HTTPException(status_code=409, detail="Es el único equipo de asistencia activo. Activa otro antes de pausarlo.")
+        raise HTTPException(status_code=409, detail="Es la única terminal de asistencia activa. Activa otra antes de pausarla.")
     only_here = 0 if devices.is_access(cfg) else devices.only_here(db, cfg)
     cfg.is_active = False
     db.commit()
@@ -287,13 +287,13 @@ def pause_device(device_id: int, db: Session = Depends(get_db), user=Depends(man
 def delete_device(device_id: int, db: Session = Depends(get_db), user=Depends(manage)):
     cfg = _get(db, device_id)
     if cfg.id == devices.get_device(db).id:
-        raise HTTPException(status_code=409, detail="El equipo principal no se puede quitar")
+        raise HTTPException(status_code=409, detail="La terminal principal no se puede eliminar")
     if cfg.is_active is not False:
-        raise HTTPException(status_code=409, detail="Pausa el equipo antes de quitarlo")
+        raise HTTPException(status_code=409, detail="Pausa la terminal antes de eliminarla")
     if any(db.query(m.id).filter(m.device_id == cfg.id).first() for m in (AttendanceRecord, AccessRecord)):
-        raise HTTPException(status_code=409, detail="Este equipo ya tiene registros guardados. Déjalo en pausa.")
+        raise HTTPException(status_code=409, detail="Esta terminal ya tiene registros guardados. Déjala en pausa.")
     if devices.job_status(cfg.id)["status"] == "running":
-        raise HTTPException(status_code=409, detail="Hay un envío en curso en este equipo")
+        raise HTTPException(status_code=409, detail="Hay una sincronización en curso en esta terminal")
     name = devices.device_name(cfg)
     db.delete(cfg)
     db.commit()
@@ -310,7 +310,7 @@ def remove_unknown_users(device_id: int, data: UnknownUsers, db: Session = Depen
     cfg = _door(db, device_id)
     codes = set(data.codes)
     if db.query(Employee.id).filter(Employee.employee_code.in_(codes) | Employee.device_user_id.in_(codes)).first():
-        raise HTTPException(status_code=409, detail="Uno de esos números es de un empleado. Vuelve a revisar el equipo.")
+        raise HTTPException(status_code=409, detail="Uno de esos códigos pertenece a un empleado. Vuelve a verificar la terminal.")
     removed = []
     try:
         with devices.connect(cfg) as client:
@@ -332,7 +332,7 @@ def _log_send(cfg: DeviceConfig, user_id: int):
     def on_finish(job_db, job):
         removed = (f", {job['removed']} retirados" if job["removed"] else "") + (f", {job['blocked']} bloqueados" if job["blocked"] else "")
         log_action(job_db, user_id, "SYNC", "Device", str(device_id),
-                   f"Envío a {name}: {job['users']} empleados, {job['photos']} fotos, {job['fingerprints']} huellas{removed} (Fallidos: {job['failed']})")
+                   f"Sincronización con {name}: {job['users']} empleados, {job['photos']} fotos, {job['fingerprints']} huellas{removed} (Fallidos: {job['failed']})")
     return on_finish
 
 
@@ -347,7 +347,7 @@ class AccessRules(BaseModel):
 def _door(db: Session, device_id: int) -> DeviceConfig:
     cfg = _get(db, device_id)
     if not devices.is_access(cfg):
-        raise HTTPException(status_code=400, detail="Ese equipo es de asistencia: guarda a todo el personal")
+        raise HTTPException(status_code=400, detail="Esa terminal es de asistencia: registra a todo el personal")
     return cfg
 
 
@@ -379,11 +379,11 @@ def save_access(device_id: int, data: AccessRules, db: Session = Depends(get_db)
     cfg = _door(db, device_id)
     rules = {k: sorted(set(v)) for k, v in data.model_dump().items()}
     if set(rules["allowed_ids"]) & set(rules["blocked_ids"]):
-        raise HTTPException(status_code=400, detail="Una persona no puede tener permiso y bloqueo a la vez")
+        raise HTTPException(status_code=400, detail="Un empleado no puede tener permiso y bloqueo a la vez")
     active = cfg.is_active is not False
     result = _access_result(db, cfg, rules)
     if active and not result["people"]:
-        raise HTTPException(status_code=409, detail="Nadie podría entrar. Elige al menos un departamento o una persona, o pausa el equipo.")
+        raise HTTPException(status_code=409, detail="No habría personal autorizado. Selecciona al menos un departamento o un empleado, o pausa la terminal.")
 
     db.query(DeviceAccessDepartment).filter_by(device_id=cfg.id).delete()
     db.query(DeviceAccessPerson).filter_by(device_id=cfg.id).delete()
@@ -394,12 +394,12 @@ def save_access(device_id: int, data: AccessRules, db: Session = Depends(get_db)
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Un departamento o una persona ya no existe. Recarga la página.")
+        raise HTTPException(status_code=409, detail="Un departamento o un empleado ya no existe. Recarga la página.")
 
     def names(found):
-        return ", ".join(found) if found else "nadie"
+        return ", ".join(found) if found else "ninguno"
     log_action(db, user.id, "UPDATE", "Device", str(cfg.id),
-               f"Permisos de {devices.device_name(cfg)}: {len(result['people'])} personas. Agregados: {names(result['added'])}. Retirados: {names(result['removed'])}")
+               f"Permisos de {devices.device_name(cfg)}: {len(result['people'])} empleados. Agregados: {names(result['added'])}. Retirados: {names(result['removed'])}")
     if active and not devices.start_job(cfg.id, None, _log_send(cfg, user.id)):
         devices.request_full_job(cfg.id)
     return dict(result, applying=active)
@@ -417,7 +417,7 @@ def send_to_device(device_id: int, data: SendRequest, db: Session = Depends(get_
     """Envía en segundo plano solo lo que le falta al equipo: empleados, fotos y huellas."""
     cfg = _get(db, device_id)
     if not devices.start_job(device_id, data.employee_ids, _log_send(cfg, user.id), fingerprints=data.fingerprints):
-        raise HTTPException(status_code=409, detail="Ya hay un envío en curso en este equipo")
+        raise HTTPException(status_code=409, detail="Ya hay una sincronización en curso en esta terminal")
     return devices.job_status(device_id)
 
 
@@ -441,7 +441,7 @@ class SyncHistoricRequest(BaseModel):
 
 def _check_active(db: Session, device_id: Optional[int]):
     if device_id is not None and _get(db, device_id).is_active is False:
-        raise HTTPException(status_code=409, detail="El equipo está en pausa. Actívalo para descargar sus marcas.")
+        raise HTTPException(status_code=409, detail="La terminal está en pausa. Actívala para descargar sus marcaciones.")
 
 
 @router.post("/sync")
@@ -483,26 +483,26 @@ def _command(db: Session, device_id: Optional[int], user, action, audit: str, me
 
 @router.post("/reboot")
 def reboot_device(device_id: Optional[int] = None, db: Session = Depends(get_db), user=Depends(manage)):
-    return _command(db, device_id, user, lambda c: c.reboot_device(), "Reinicio remoto del dispositivo",
-                    "Comando de reinicio enviado correctamente.", "Error reiniciando")
+    return _command(db, device_id, user, lambda c: c.reboot_device(), "Reinicio remoto de la terminal",
+                    "Comando de reinicio enviado correctamente.", "No se pudo reiniciar la terminal")
 
 
 @router.post("/open-door")
 def open_door(device_id: Optional[int] = None, db: Session = Depends(get_db), user=Depends(manage)):
     return _command(db, device_id, user, lambda c: c.open_door(), "Apertura remota de puerta",
-                    "Comando de apertura enviado correctamente.", "Error abriendo puerta")
+                    "Comando de apertura enviado correctamente.", "No se pudo abrir la puerta")
 
 
 @router.post("/close-door")
 def close_door(device_id: Optional[int] = None, db: Session = Depends(get_db), user=Depends(manage)):
     return _command(db, device_id, user, lambda c: c.close_door(), "Cierre remoto de puerta",
-                    "Comando de cierre enviado correctamente.", "Error cerrando puerta")
+                    "Comando de cierre enviado correctamente.", "No se pudo cerrar la puerta")
 
 
 @router.post("/sync-time")
 def sync_device_time(device_id: Optional[int] = None, db: Session = Depends(get_db), user=Depends(manage)):
     return _command(db, device_id, user, lambda c: c.sync_time(), "Sincronización forzada de hora",
-                    "Hora sincronizada con éxito.", "Error sincronizando hora")
+                    "Hora sincronizada con éxito.", "No se pudo sincronizar la hora")
 
 
 @router.get("/security")
@@ -523,7 +523,7 @@ def get_security_settings(device_id: Optional[int] = None, db: Session = Depends
 def set_verify_mode(payload: dict, device_id: Optional[int] = None, db: Session = Depends(get_db), user=Depends(manage)):
     mode = payload.get("mode", "faceOnly")
     return _command(db, device_id, user, lambda c: c.set_verify_mode(mode), f"Modo de verificación cambiado a {mode}",
-                    f"Modo de verificación cambiado a {mode} exitosamente.", "Error configurando nivel de verificación")
+                    f"Modo de verificación cambiado a {mode} exitosamente.", "No se pudo cambiar el método de autenticación")
 
 
 @router.post("/security/volume")
@@ -531,4 +531,4 @@ def set_volume(payload: dict, device_id: Optional[int] = None, db: Session = Dep
     volume = payload.get("volume", 50)
     state = "activados" if volume > 0 else "silenciados"
     return _command(db, device_id, user, lambda c: c.set_voice_prompt(volume > 0), f"Avisos de voz {state}",
-                    f"Avisos de voz {state} con éxito.", "Error al configurar avisos de voz")
+                    f"Avisos de voz {state} con éxito.", "No se pudieron configurar los avisos de voz")

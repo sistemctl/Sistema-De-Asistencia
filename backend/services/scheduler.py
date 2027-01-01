@@ -231,12 +231,12 @@ def check_daily_absences():
                 emp_name = summary.get("employee_name", "Desconocido")
                 emp_code = summary.get("employee_code", "-")
                 dept_name = summary.get("department", "-")
-                details = f"El empleado no ha registrado entrada el día de hoy ({today.isoformat()})."
+                details = f"El empleado no tiene marcación de entrada hoy ({today.isoformat()})."
                 absences.append({
                     "employee_name": emp_name,
                     "employee_code": emp_code,
                     "department": dept_name,
-                    "status": "Ausencia Detectada",
+                    "status": "Ausencia",
                     "details": details
                 })
                 
@@ -461,7 +461,7 @@ def _check_clock(client: HikvisionClient, name: str):
     except Exception as e:
         logger.error(f"❌ No se pudo corregir la hora de {name}: {e}")
         if abs(drift) > 15 * 60:
-            raise Exception("La hora del equipo está mal y no se pudo corregir. No se descargan sus marcas para no guardarlas con fecha equivocada.")
+            raise Exception("La hora de la terminal es incorrecta y no se pudo corregir. Sus marcaciones no se descargan para evitar registrarlas con una fecha errónea.")
 
 
 def _sync_device(device_id: int):
@@ -484,11 +484,11 @@ def _sync_device(device_id: int):
         if not cfg.is_online:
             # La última descarga no avanza: cuando el equipo vuelva se piden las marcas de estas horas
             _healthy_until.pop(device_id, None)
-            _finish_log(db, log, "offline", error="El equipo no responde")
+            _finish_log(db, log, "offline", error="La terminal no responde")
             logger.info(f"📴 {name} sin conexión — sincronización omitida")
             if was_online:
                 notify_attendance_alert(
-                    db, "SISTEMA", str(cfg.last_check), "DISPOSITIVO FUERA DE LÍNEA",
+                    db, "SISTEMA", str(cfg.last_check), "Terminal sin conexión",
                     f"{name} ({cfg.ip_address}) ha dejado de responder a la sincronización en red local."
                 )
                 logger.warning(f"⚠️ {name} pasó a estado OFFLINE. Alerta enviada.")
@@ -544,7 +544,7 @@ def _historic_device(device_id: int, start_date_str: str = None, end_date_str: s
     try:
         client = HikvisionClient(cfg.ip_address, cfg.port, cfg.username, cfg.password)
         if not client.check_online():
-            raise Exception("Dispositivo fuera de línea")
+            raise Exception("Terminal sin conexión")
         _check_clock(client, devices.device_name(cfg))
 
         if start_date_str:
@@ -599,7 +599,7 @@ def _historic_device(device_id: int, start_date_str: str = None, end_date_str: s
                         time.sleep(1)
                         
                 if events_page is None:
-                    raise Exception("Error de comunicación con el biométrico después de 3 intentos.")
+                    raise Exception("No se pudo establecer comunicación con la terminal después de 3 intentos.")
                 if not events_page:
                     break
                     

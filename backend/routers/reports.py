@@ -90,7 +90,7 @@ def get_attendance_report(
         import csv
         output = io.StringIO()
         writer = csv.writer(output, delimiter=";", quoting=csv.QUOTE_MINIMAL)
-        headers = ["Empleado", "Código", "Fecha", "Tipo Horario", "Entrada 1", "Salida 1", "Entrada 2", "Salida 2", "Presente", "Tardanza", "Horas Trabajadas"]
+        headers = ["Empleado", "Código", "Fecha", "Tipo de jornada", "Entrada 1", "Salida 1", "Entrada 2", "Salida 2", "Presente", "Tardanza", "Horas trabajadas"]
         writer.writerow(headers)
         for r in results:
             writer.writerow([
@@ -945,7 +945,7 @@ def get_analytics_details(
                     "full_name": s["employee_name"],
                     "department": s["department"],
                     "date": s["date"],
-                    "detail": "Inasistencia Injustificada"
+                    "detail": "Ausencia injustificada"
                 })
         result.sort(key=lambda x: x["date"], reverse=True)
         return result

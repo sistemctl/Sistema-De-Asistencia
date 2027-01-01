@@ -441,7 +441,7 @@ def late_minutes(s: Dict) -> tuple:
 
 def late_text(s: Dict) -> str:
     entry, lunch = late_minutes(s)
-    return f"{entry} min tarde" if entry else f"{lunch} min al volver del almuerzo" if lunch else "Tarde"
+    return f"{entry} min de tardanza" if entry else f"{lunch} min en el regreso de almuerzo" if lunch else "Tardanza"
 
 
 def is_absent(s: Dict) -> bool:
@@ -457,12 +457,12 @@ def day_status(s: Dict) -> tuple:
         return "leave", LEAVES.get(s["leave_type"], "Novedad")
     if s["is_present"]:
         if s["is_late"]:
-            return "late", "Tarde"
+            return "late", "Tardanza"
         return "ontime", "A tiempo" if s["fixed_hour"] and s["punches"]["entry_1"] else "Asistió"
     if s["is_holiday"]:
         return "off", "Festivo"
     if s["unmarked"]:
-        return "unmarked", "Sin marcar"
+        return "unmarked", "Sin marcación"
     if s["pending"]:
         return "pending", "Pendiente"
     return ("off", "Descanso") if s["is_off"] else ("absent", "Ausente")

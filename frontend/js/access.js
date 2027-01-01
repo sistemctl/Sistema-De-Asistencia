@@ -22,19 +22,19 @@ const DoorRules = {
     const without = staff(null);
     content.innerHTML = `
       <div class="list-head">
-        <p>Solo estas personas quedan guardadas en <strong>${UI.esc(device.name)}</strong> y pueden abrir la puerta, a cualquier hora.</p>
+        <p>Solo el personal autorizado se registra en <strong>${UI.esc(device.name)}</strong> y puede abrir la puerta, a cualquier hora.</p>
         <div class="list-head-actions"><button class="btn btn-primary" id="doorSave" disabled>Guardar permisos</button></div>
       </div>
-      ${without ? `<div class="notice">${without} ${without === 1 ? 'empleado activo no tiene' : 'empleados activos no tienen'} departamento, así que no ${without === 1 ? 'entra' : 'entran'} por esa vía. Asígnalo en <a href="#employees">Empleados</a> o dales un permiso individual aquí.</div>` : ''}
+      ${without ? `<div class="notice">${without} ${without === 1 ? 'empleado activo no tiene' : 'empleados activos no tienen'} departamento y no ${without === 1 ? 'recibe' : 'reciben'} autorización por esta vía. Asígnalo en <a href="#employees">Empleados</a> o registra aquí un permiso individual.</div>` : ''}
       <div class="grid-2 door-grid">
         <section class="card rule-group">
           <h3>Departamentos</h3>
-          <p>Entra todo su personal activo. Si alguien cambia de departamento, su permiso cambia solo.</p>
+          <p>Autoriza a todo su personal activo. El permiso se actualiza si el empleado cambia de departamento.</p>
           <div class="check-grid">${this.departments.map(d => `<label><input type="checkbox" value="${d.id}" data-dept ${this.rules.department_ids.includes(d.id) ? 'checked' : ''}><span>${UI.esc(d.name)} <span class="cell-muted">(${staff(d.id)})</span></span></label>`).join('')}</div>
         </section>
         <section class="card rule-group">
-          <h3>Excepciones por persona</h3>
-          <p>Un permiso deja entrar a alguien de otro departamento. Un bloqueo siempre gana.</p>
+          <h3>Excepciones por empleado</h3>
+          <p>El permiso autoriza a un empleado de otro departamento. El bloqueo siempre prevalece.</p>
           <div class="field"><label for="doorSearch">Empleado</label>${UI.picker('doorSearch', 'doorEmployee', this.employees)}</div>
           <div class="door-buttons">
             <button type="button" class="btn btn-secondary" onclick="DoorRules.add('allowed_ids')">Dar permiso</button>
@@ -99,23 +99,23 @@ const DoorRules = {
   paintPeople() {
     const { people, added, removed, to_withdraw: left } = this.result, pending = this.key() !== this.saved;
     const line = (title, names, cls) => names.length ? `<p class="${cls}"><strong>${title} (${names.length}):</strong> ${UI.esc(names.slice(0, 12).join(', '))}${names.length > 12 ? ` y ${names.length - 12} más` : ''}</p>` : '';
-    const state = p => pending ? '' : p.synced && !p.error ? '<span class="badge badge-green">En el equipo</span>'
-      : `<span class="badge badge-${p.synced ? 'yellow' : 'gray'}">${p.synced ? 'Revisar' : 'Falta enviar'}</span>${p.error ? `<div class="cell-note">${UI.esc(p.error)}</div>` : ''}`;
+    const state = p => pending ? '' : p.synced && !p.error ? '<span class="badge badge-green">Sincronizado</span>'
+      : `<span class="badge badge-${p.synced ? 'yellow' : 'gray'}">${p.synced ? 'Verificar' : 'Pendiente de sincronizar'}</span>${p.error ? `<div class="cell-note">${UI.esc(p.error)}</div>` : ''}`;
     document.getElementById('doorPeople').innerHTML = `
-      <h3>${people.length === 1 ? 'Entra 1 persona' : `Entran ${people.length} personas`}${pending ? ' <span class="badge badge-yellow">Sin guardar</span>' : ''}</h3>
+      <h3>${people.length === 1 ? '1 empleado autorizado' : `${people.length} empleados autorizados`}${pending ? ' <span class="badge badge-yellow">Sin guardar</span>' : ''}</h3>
       ${pending ? line('Se agregan', added, 'door-added') + line('Se retiran', removed, 'door-removed') : ''}
-      ${!pending && left.length ? `<div class="notice"><strong>Todavía pueden entrar sin permiso (${left.length}):</strong> ${UI.esc(left.slice(0, 12).join(', '))}${left.length > 12 ? '…' : ''}. ${this.device.is_active === false ? 'Se corrige al completar o activar el equipo.' : 'Se corrige cuando el equipo vuelva a responder.'}</div>` : ''}
+      ${!pending && left.length ? `<div class="notice"><strong>Conservan acceso sin autorización (${left.length}):</strong> ${UI.esc(left.slice(0, 12).join(', '))}${left.length > 12 ? '…' : ''}. ${this.device.is_active === false ? 'Se corrige al sincronizar o activar la terminal.' : 'Se corrige cuando la terminal recupere la conexión.'}</div>` : ''}
       ${people.length ? UI.table([
-        ['Persona', p => `<strong>${UI.esc(p.name)}</strong><div class="cell-note">${UI.esc(p.code)}${p.no_credential ? ' · Sin foto ni tarjeta: solo podrá entrar si tiene huella' : ''}</div>`],
+        ['Empleado', p => `<strong>${UI.esc(p.name)}</strong><div class="cell-note">${UI.esc(p.code)}${p.no_credential ? ' · Sin rostro ni tarjeta: solo podrá acceder si tiene huella' : ''}</div>`],
         ['Departamento', p => UI.esc(p.department || 'Sin departamento'), 'hide-mobile'],
-        ['Entra por', p => p.reason === 'Permiso individual' ? 'Permiso individual' : 'Departamento'],
+        ['Autorización', p => p.reason === 'Permiso individual' ? 'Permiso individual' : 'Departamento'],
         ...(pending ? [] : [['Estado', state]]),
-      ], people) : UI.empty('Nadie puede entrar todavía', 'Elige un departamento o da un permiso individual.')}`;
+      ], people) : UI.empty('Sin personal autorizado', 'Selecciona un departamento o asigna un permiso individual.')}`;
   },
 
   save() {
     const { people, added, removed } = this.result, paused = this.device.is_active === false;
-    const text = `Entrarán ${people.length} ${people.length === 1 ? 'persona' : 'personas'}. Se agregan ${added.length} y se retiran ${removed.length}. ${paused ? 'Se aplicará al completar o activar el equipo.' : 'Se aplica ahora mismo en la puerta.'}`;
+    const text = `${people.length} ${people.length === 1 ? 'empleado autorizado' : 'empleados autorizados'}. Se agregan ${added.length} y se retiran ${removed.length}. ${paused ? 'Se aplicará al sincronizar o activar la terminal.' : 'Se aplica de inmediato en la puerta.'}`;
     Modal.confirm(`Guardar permisos de ${UI.esc(this.device.name)}`, text, async () => {
       const save = document.getElementById('doorSave');
       try {
@@ -123,7 +123,7 @@ const DoorRules = {
         this.saved = this.key();
         save.disabled = true;
         this.paintPeople();
-        Toast.show(paused ? 'Permisos guardados' : 'Permisos guardados. Enviando a la puerta…', 'success');
+        Toast.show(paused ? 'Permisos guardados' : 'Permisos guardados. Sincronizando con la terminal…', 'success');
         if (!paused) this.follow();
       } catch (e) {
         Toast.show(UI.esc(e.message), 'error');
@@ -153,7 +153,7 @@ const AccessPage = {
     this.page = 1;
     document.getElementById('pageContent').innerHTML = `
       <div class="filter-bar">
-        <div class="field wide"><label for="acSearch">Persona</label><input type="text" id="acSearch" placeholder="Nombre o código"></div>
+        <div class="field wide"><label for="acSearch">Empleado</label><input type="text" id="acSearch" placeholder="Nombre o código"></div>
         ${UI.filterSheet(`
         ${UI.rangeField('acDates', 'last7')}
         <div class="field"><label for="acDoor">Puerta</label><select id="acDoor"><option value="">Todas</option></select></div>
@@ -163,12 +163,12 @@ const AccessPage = {
       </div>
       <div class="table-card">
         <div class="table-wrap"><table class="table-auto line-list">
-          <thead><tr><th>Persona</th><th class="hide-mobile">Departamento</th><th>Puerta</th><th>Fecha y hora</th><th>Medio</th></tr></thead>
+          <thead><tr><th>Empleado</th><th class="hide-mobile">Departamento</th><th>Puerta</th><th>Fecha y hora</th><th>Autenticación</th></tr></thead>
           <tbody id="acTable">${UI.skeletonRows(8, 5)}</tbody>
         </table></div>
         <div class="pagination" id="acPag"></div>
       </div>
-      <p class="cell-muted door-foot">Este historial solo dice quién abrió cada puerta. No cuenta para la asistencia, las tardanzas ni las horas.</p>`;
+      <p class="cell-muted door-foot">Este registro corresponde únicamente a los accesos por puerta. No se incluye en la asistencia, las tardanzas ni las horas trabajadas.</p>`;
     let timer;
     const reload = () => { this.page = 1; this.load(); };
     document.getElementById('acSearch').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(reload, 300); });
@@ -206,7 +206,7 @@ const AccessPage = {
         <tr>
           <td><strong>${UI.esc(UI.name(r.name) || 'No está en el sistema')}</strong><div class="cell-note">${UI.esc(r.code)}</div></td>
           <td class="hide-mobile">${UI.esc(r.department || '—')}</td>
-          <td>${UI.esc(r.door || 'Equipo quitado')}</td>
+          <td>${UI.esc(r.door || 'Terminal eliminada')}</td>
           <td class="cell-date">${UI.dateTime(r.event_time)}</td>
           <td class="line-end">${UI.method(r.auth_method)}</td>
         </tr>`).join('') || `<tr><td colspan="5">${UI.empty('Sin accesos', 'Prueba con otras fechas o borra los filtros.')}</td></tr>`;

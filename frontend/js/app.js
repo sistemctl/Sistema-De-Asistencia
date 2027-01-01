@@ -3,17 +3,17 @@
 Auth.guard();  // Redirige a login si no hay token
 
 const PAGES = {
-  dashboard:  { module: DashboardPage,  title: 'Inicio',      sub: 'Cómo va el día' },
+  dashboard:  { module: DashboardPage,  title: 'Inicio',      sub: 'Resumen de la jornada' },
   attendance: { module: AttendanceScreen, title: 'Asistencia', sub: 'Marcaciones y justificaciones' },
-  access:     { module: AccessPage,     title: 'Accesos',     sub: 'Quién abrió cada puerta' },
-  employees:  { module: EmployeesPage,  title: 'Empleados',   sub: 'Gestión de personal' },
+  access:     { module: AccessPage,     title: 'Accesos',     sub: 'Registro de accesos por puerta' },
+  employees:  { module: EmployeesPage,  title: 'Empleados',   sub: 'Gestión del personal' },
   leaves:     { module: LeavesPage,     title: 'Novedades',   sub: 'Gestión de incapacidades, vacaciones y licencias' },
   schedules:  { module: SchedulesScreen, title: 'Horarios',   sub: 'Horarios, turnos y festivos' },
-  areas:      { module: AreasScreen,    title: 'Departamentos y cargos', sub: 'Cómo está organizado el personal' },
+  areas:      { module: AreasScreen,    title: 'Departamentos y cargos', sub: 'Estructura organizacional' },
   reports:    { module: ReportsPage,    title: 'Reportes',    sub: 'Resumen, registros y exportación' },
-  device:     { module: DevicePage,     title: 'Biométricos', sub: 'Equipos y descarga de marcas' },
+  device:     { module: DevicePage,     title: 'Terminales biométricas', sub: 'Conexión, enrolamiento y sincronización' },
   system:     { module: SystemScreen,   title: 'Configuración', sub: 'Reglas, apariencia, correo y copias de seguridad' },
-  users:      { module: UsersScreen,    title: 'Usuarios',    sub: 'Quién puede entrar y qué puede hacer' },
+  users:      { module: UsersScreen,    title: 'Usuarios',    sub: 'Cuentas, roles y permisos' },
 };
 
 // Direcciones de versiones anteriores, que alguien pudo guardar en favoritos
@@ -92,7 +92,7 @@ window.addEventListener('hashchange', () => {
 // ── Logout ───────────────────────────────────────────────────────────────────
 document.getElementById('logoutBtn').addEventListener('click', () => {
   Modal.confirm(
-    '¿Cerrar Sesión?',
+    '¿Cerrar sesión?',
     '¿Estás seguro de que deseas salir del sistema? Tendrás que volver a ingresar tus credenciales para acceder.',
     () => Auth.logout(),
     'warning'
@@ -103,12 +103,12 @@ document.getElementById('logoutBtn').addEventListener('click', () => {
 const syncBtn = document.getElementById('syncBtn');
 if (syncBtn) {
   syncBtn.addEventListener('click', async () => {
-    syncBtn.disabled = true; syncBtn.textContent = '⟳ Syncing...';
+    syncBtn.disabled = true; syncBtn.textContent = 'Sincronizando…';
     try {
       await API.post('/api/device/sync', {});
       Toast.show('Sincronización iniciada', 'info');
     } catch(e) { Toast.show(e.message, 'error'); }
-    setTimeout(() => { syncBtn.disabled = false; syncBtn.textContent = '⟳ Sync'; }, 3000);
+    setTimeout(() => { syncBtn.disabled = false; syncBtn.textContent = 'Sincronizar'; }, 3000);
   });
 }
 
@@ -248,7 +248,7 @@ async function updateDeviceBadge() {
     const active = (s.devices || []).filter(d => d.is_active), online = active.filter(d => d.is_online).length;
     const good = active.length ? online === active.length : s.is_online;
     badge.classList.add(good ? 'online' : 'offline');
-    text.textContent = active.length > 1 ? `${online} de ${active.length} equipos en línea` : good ? 'Dispositivo en línea' : 'Dispositivo sin conexión';
+    text.textContent = active.length > 1 ? `${online} de ${active.length} terminales en línea` : good ? 'Terminal en línea' : 'Terminal sin conexión';
   } catch(e) { console.warn(e); }
 }
 
@@ -390,7 +390,7 @@ function initWebSocket() {
   try {
     const ws = new WebSocket(wsUrl);
     ws.onopen = () => {
-      console.log('⚡ Conexión WebSocket de eventos biométricos activa.');
+      console.log('Conexión en tiempo real activa.');
     };
     ws.onmessage = (event) => {
       try {
@@ -398,7 +398,7 @@ function initWebSocket() {
         if (msg.type === 'new_attendance') {
           const emp = UI.esc(UI.name(msg.data.employee_name) || 'Empleado');
           const time = msg.data.event_time ? new Date(msg.data.event_time).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : '';
-          Toast.show(`⚡ Marcación Registrada: ${emp} (${time})`, 'success');
+          Toast.show(`Marcación registrada: ${emp} (${time})`, 'success');
           if (window.location.hash === '#dashboard' || !window.location.hash) {
             if (typeof DashboardPage !== 'undefined' && DashboardPage.loadKPIs) {
               DashboardPage.loadKPIs();
@@ -440,20 +440,20 @@ devicePollInterval = setInterval(() => {
 const currentUser = Auth.user();
 if (currentUser && currentUser.force_password_change) {
   setTimeout(() => {
-    Modal.open('Cambio de Contraseña Obligatorio', `
+    Modal.open('Cambio de contraseña obligatorio', `
       <p style="color:var(--text-2);font-size:.875rem;margin-bottom:14px">Por razones de seguridad, debes actualizar tu contraseña antes de continuar.</p>
       <div class="field" style="margin-bottom:12px;">
-        <label>Nueva Contraseña</label>
+        <label>Nueva contraseña</label>
         <input id="forcedNewPassword" type="password" placeholder="Mínimo 8 caracteres (A-Z, a-z, 0-9, símbolos)" />
       </div>
       <div class="field">
-        <label>Confirmar Contraseña</label>
-        <input id="forcedConfirmPassword" type="password" placeholder="Repita la nueva contraseña" />
+        <label>Confirmar contraseña</label>
+        <input id="forcedConfirmPassword" type="password" placeholder="Repite la nueva contraseña" />
       </div>
       <div style="font-size:0.75rem; color:var(--text-3); margin-top: 8px;">
         La contraseña debe tener al menos 8 caracteres, incluyendo mayúsculas, minúsculas, números y caracteres especiales.
       </div>
-    `, `<button class="btn btn-primary" id="btnForcePwdSave" style="width:100%">Guardar Contraseña</button>`);
+    `, `<button class="btn btn-primary" id="btnForcePwdSave" style="width:100%">Guardar contraseña</button>`);
     
     const closeBtn = document.getElementById('modalClose');
     if (closeBtn) closeBtn.style.display = 'none';

@@ -103,7 +103,7 @@ def _seed_initial_data():
         device_cfg = db.query(DeviceConfig).order_by(DeviceConfig.id).first()
         if not device_cfg:
             db.add(DeviceConfig(
-                name="Biométrico 1",
+                name="Terminal 1",
                 ip_address=DEVICE_IP,
                 port=DEVICE_PORT,
                 username=DEVICE_USERNAME,

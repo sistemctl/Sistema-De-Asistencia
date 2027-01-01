@@ -59,8 +59,8 @@ const SystemConfigPage = {
   },
 
   emailProblem() {
-    if (!this.settings.email_notifications_enabled) return 'Los correos están desactivados: no se envía ningún aviso ni reporte.';
-    if (!this.settings.email_alerts_recipients) return 'No hay destinatarios: el reporte diario y los avisos no se envían a nadie.';
+    if (!this.settings.email_notifications_enabled) return 'Los correos están desactivados: no se envían notificaciones ni reportes.';
+    if (!this.settings.email_alerts_recipients) return 'Sin destinatarios: el reporte diario y las notificaciones no se envían.';
     return '';
   },
 
@@ -83,16 +83,16 @@ const SystemConfigPage = {
         const always = '<span class="badge badge-gray">Siempre</span>';
         return [
           UI.settingGroup('Correos del sistema', '', [
-            UI.settingRow('Enviar correos', 'Interruptor general. Apagado, no se envía ninguno.', '', 'sysEmailNotificationsEnabled'),
+            UI.settingRow('Enviar correos', 'Control general. Si se desactiva, no se envía ningún correo.', '', 'sysEmailNotificationsEnabled'),
             `<div class="field"><label for="sysEmailAlertsRecipients">Destinatarios</label>
               <input id="sysEmailAlertsRecipients" type="text" placeholder="persona1@empresa.com, persona2@empresa.com">
-              <div class="field-hint">Reciben el reporte diario y los avisos. Separa los correos con comas.</div></div>`,
+              <div class="field-hint">Reciben el reporte diario y las notificaciones. Separa los correos con comas.</div></div>`,
           ]),
-          UI.settingGroup('Qué se envía', '', [
-            UI.settingRow('Reporte diario', 'Asistencias, faltas y tardanzas del día. La hora se cambia en la pestaña Tareas.', '', 'sysAlertAdminDailyReport'),
-            UI.settingRow('Llegada tarde al empleado', 'Le escribe a quien llega tarde, si tiene correo registrado.', '', 'sysAlertEmployeeLateness'),
-            UI.settingRow('Ausencias del día', 'Lista de quienes no han marcado entrada.', always),
-            UI.settingRow('Biométrico sin conexión', 'Cuando el equipo deja de responder.', always),
+          UI.settingGroup('Notificaciones', '', [
+            UI.settingRow('Reporte diario', 'Asistencias, ausencias y tardanzas del día. La hora se configura en «Tareas programadas».', '', 'sysAlertAdminDailyReport'),
+            UI.settingRow('Notificación de tardanza al empleado', 'Se envía al empleado con tardanza, si tiene correo registrado.', '', 'sysAlertEmployeeLateness'),
+            UI.settingRow('Ausencias del día', 'Empleados sin marcación de entrada.', always),
+            UI.settingRow('Terminal sin conexión', 'Cuando la terminal deja de responder.', always),
           ]),
           UI.settingGroup('Cuenta que envía los correos', 'Con Gmail se necesita una contraseña de aplicación, no la de la cuenta.', [
             `<div class="form-row">
@@ -128,8 +128,8 @@ const SystemConfigPage = {
         `<div class="field"><label for="sysBackupDir">Carpeta del servidor</label>
           <div class="input-action"><input id="sysBackupDir" type="text" required>
             <button type="button" class="btn btn-secondary" onclick="SystemConfigPage.selectBackupDirectory()">Elegir carpeta</button></div>
-          <div class="field-hint">Mejor en otro disco: si falla el del sistema, la copia se salva.</div></div>`,
-        UI.settingRow('Conservar las copias', 'Las más antiguas se borran solas.', UI.unitInput('sysBackupRetentionDays', 'Días que se conservan las copias', 'días', 'min="1" max="365" required')),
+          <div class="field-hint">Se recomienda otro disco: si falla el del sistema, la copia se conserva.</div></div>`,
+        UI.settingRow('Conservar las copias', 'Las más antiguas se eliminan automáticamente.', UI.unitInput('sysBackupRetentionDays', 'Días que se conservan las copias', 'días', 'min="1" max="365" required')),
       ]),
       after: () => `
         <div class="rules rules-after">
@@ -158,9 +158,9 @@ const SystemConfigPage = {
     },
 
     maintenance: {
-      button: 'Guardar limpieza',
-      saved: 'Configuración de limpieza guardada',
-      extraButton: '<button type="button" class="btn btn-danger" id="btnManualCleanup" disabled onclick="SystemConfigPage.runManualCleanup()">Limpiar ahora</button>',
+      button: 'Guardar retención',
+      saved: 'Configuración de retención guardada',
+      extraButton: '<button type="button" class="btn btn-danger" id="btnManualCleanup" disabled onclick="SystemConfigPage.runManualCleanup()">Depurar ahora</button>',
       fields: {
         sysCleanupEnabled: ['cleanup_enabled', false],
         sysCleanupTime: ['cleanup_time', '02:00'],
@@ -175,12 +175,12 @@ const SystemConfigPage = {
       targets: [
         ['sysCleanupAttendanceEnabled', 'sysRetAttendance', 'Marcaciones de asistencia', 'attendance'],
         ['sysCleanupAuditEnabled', 'sysRetAudit', 'Historial de auditoría', 'audit_logs'],
-        ['sysCleanupSyncEnabled', 'sysRetSync', 'Historial de descargas del biométrico', 'sync_logs'],
+        ['sysCleanupSyncEnabled', 'sysRetSync', 'Historial de sincronización de las terminales', 'sync_logs'],
       ],
       html() {
-        return UI.settingGroup('Limpieza automática', 'Borra para siempre los registros antiguos, para que el sistema no crezca sin límite.', [
-          UI.settingRow('Limpiar todos los días', 'A la hora indicada.', UI.timeInput('sysCleanupTime', 'Hora de la limpieza'), 'sysCleanupEnabled'),
-        ]) + UI.settingGroup('Qué se borra y cuánto se conserva', 'Se aplica tanto a la limpieza automática como a «Limpiar ahora».', this.targets.map(([toggle, days, name]) =>
+        return UI.settingGroup('Depuración automática', 'Elimina de forma permanente los registros antiguos para controlar el tamaño de la base de datos.', [
+          UI.settingRow('Depuración diaria', 'A la hora indicada.', UI.timeInput('sysCleanupTime', 'Hora de la depuración'), 'sysCleanupEnabled'),
+        ]) + UI.settingGroup('Período de retención', 'Se aplica a la depuración automática y a «Depurar ahora».', this.targets.map(([toggle, days, name]) =>
           UI.settingRow(name, `<span id="${days}Hint"></span>`, UI.unitInput(days, `Días que se conserva: ${name}`, 'días', 'min="1" max="36500" required'), toggle)));
       },
       update() {
@@ -204,12 +204,12 @@ const SystemConfigPage = {
       html: () => `
         <div id="schedEmailNotice"></div>
         ${UI.settingGroup('Por correo', '', [
-          UI.settingRow('Aviso de ausencias', 'Lista de quienes no han marcado entrada a esa hora.', UI.timeInput('schedAbsencesTime', 'Hora del aviso de ausencias')),
-          UI.settingRow('Reporte diario', 'Asistencias, faltas y tardanzas del día.', UI.timeInput('schedReportTime', 'Hora del reporte diario'), 'schedReportEnabled'),
+          UI.settingRow('Notificación de ausencias', 'Empleados sin marcación de entrada a esa hora.', UI.timeInput('schedAbsencesTime', 'Hora de la notificación de ausencias')),
+          UI.settingRow('Reporte diario', 'Asistencias, ausencias y tardanzas del día.', UI.timeInput('schedReportTime', 'Hora del reporte diario'), 'schedReportEnabled'),
         ])}
         ${UI.settingGroup('Mantenimiento', '', [
-          UI.settingRow('Limpieza de datos', 'Borra registros antiguos. Lo que se conserva se elige en «Limpieza de datos».', UI.timeInput('schedCleanupTime', 'Hora de la limpieza'), 'schedCleanupEnabled'),
-          UI.settingRow('Ajuste de la hora del biométrico', 'Todos los días, hora fija.', '<span class="fixed-time">03:00</span>'),
+          UI.settingRow('Depuración de datos', 'Elimina registros antiguos. El período se configura en «Retención de datos».', UI.timeInput('schedCleanupTime', 'Hora de la depuración'), 'schedCleanupEnabled'),
+          UI.settingRow('Ajuste de la hora de las terminales', 'Todos los días, hora fija.', '<span class="fixed-time">03:00</span>'),
           UI.settingRow('Copia de seguridad', 'Todos los días, hora fija.', '<span class="fixed-time">04:00</span>'),
         ])}`,
       loaded() {
@@ -346,7 +346,7 @@ const SystemConfigPage = {
   // ── Limpieza ───────────────────────────────────────────────────────────────
   runManualCleanup() {
     // El servidor borra según lo guardado: con cambios pendientes se borraría algo distinto de lo que se ve
-    if (this.dirty) return Toast.show('Guarda los cambios antes de limpiar', 'warning');
+    if (this.dirty) return Toast.show('Guarda los cambios antes de depurar', 'warning');
     const { targets, fields } = this.forms.maintenance;
     const active = targets.filter(([toggle]) => this.settings[fields[toggle][0]]);
     if (!active.length) return Toast.show('No hay nada elegido para borrar', 'warning');
@@ -357,7 +357,7 @@ const SystemConfigPage = {
         button.classList.add('btn-loading');
         try {
           const { stats } = await API.post('/api/settings/manual-cleanup', {});
-          Modal.open('Limpieza terminada', `<dl class="data-list">${targets.map(([, , name, key]) =>
+          Modal.open('Depuración finalizada', `<dl class="data-list">${targets.map(([, , name, key]) =>
             `<div><dt>${name}</dt><dd>${Number(stats?.[key] || 0).toLocaleString('es-CO')} borrados</dd></div>`).join('')}</dl>`,
             '<button class="btn btn-primary" onclick="Modal.close()">Aceptar</button>');
         } catch (e) {

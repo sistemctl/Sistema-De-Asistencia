@@ -57,7 +57,7 @@ def get_device(db: Session, device_id: int = None) -> DeviceConfig | None:
 
 
 def device_name(cfg: DeviceConfig) -> str:
-    return cfg.name or f"Biométrico {cfg.id}"
+    return cfg.name or f"Terminal {cfg.id}"
 
 
 def names_if_several(db: Session) -> dict:
@@ -307,9 +307,9 @@ def _block(db: Session, client, cfg: DeviceConfig, emp: Employee) -> bool:
 def _withdraw(db: Session, client, cfg: DeviceConfig, emp: Employee) -> bool:
     """Retira de una puerta a un activo sin permiso, con su rostro y sus huellas. Si no se puede, queda pendiente: todavía podría entrar."""
     if not is_access(cfg):
-        raise DeviceError("De un equipo de asistencia no se retira a nadie")
+        raise DeviceError("De una terminal de asistencia no se retira a ningún empleado")
     if not emp.is_active:
-        raise DeviceError("A un inactivo se lo bloquea, no se lo borra del equipo")
+        raise DeviceError("A un empleado inactivo se le bloquea; no se elimina de la terminal")
     try:
         if client is None:
             raise DeviceError("sin conexión")
@@ -476,10 +476,10 @@ def save_person_rules(db: Session, emp: Employee, rules: dict[int, str], new=Fal
     for device_id, rule in rules.items():
         cfg = get_device(db, device_id)
         if not cfg:
-            raise DeviceError("Ese equipo ya no existe. Recarga la página.")
+            raise DeviceError("La terminal ya no existe. Recarga la página.")
         door = is_access(cfg)
         if not door and rule == "department":
-            raise DeviceError(f"{device_name(cfg)} es de asistencia: elige si marca ahí o no")
+            raise DeviceError(f"{device_name(cfg)} es de asistencia: indica si el empleado marca ahí o no")
         current = db.query(DeviceAccessPerson).filter_by(device_id=cfg.id, employee_id=emp.id).first()
         before = ("department" if door else "allow") if not current else "allow" if current.allowed else "block"
         if rule == before:
@@ -501,14 +501,14 @@ def save_person_rules(db: Session, emp: Employee, rules: dict[int, str], new=Fal
             db.add(DeviceAccessPerson(device_id=cfg.id, employee_id=emp.id, allowed=rule == "allow"))
         db.flush()
         if cfg.is_active is not False and not new and before == {emp.id} and not is_allowed(db, cfg, emp):
-            raise DeviceError(f"Nadie más puede entrar por {device_name(cfg)}. Autoriza antes a otra persona o pausa el equipo.")
+            raise DeviceError(f"Es el único empleado autorizado en {device_name(cfg)}. Autoriza antes a otro o pausa la terminal.")
         changes.append(f"{device_name(cfg)}: {dict(allow='permiso individual', block='bloqueo', department='según su departamento')[rule]}")
     if any(not is_access(cfg) for cfg in changed):
         attendance = [d for d in all_devices(db) if not is_access(d)]
         usable = [d for d in attendance if d.is_active is not False] or attendance
         excluded = {i for (i,) in db.query(DeviceAccessPerson.device_id).filter_by(employee_id=emp.id, allowed=False)}
         if all(d.id in excluded for d in usable):
-            raise DeviceError("Elige al menos un biométrico de asistencia que esté activo: si no, no podrá marcar.")
+            raise DeviceError("Selecciona al menos una terminal de asistencia activa. De lo contrario, no podrá marcar.")
     return changed, changes
 
 
@@ -595,11 +595,11 @@ def check_access(cfg):
         r = requests.get(f"http://{cfg.ip_address}:{cfg.port}/ISAPI/System/deviceInfo",
                          auth=HTTPDigestAuth(cfg.username, cfg.password), timeout=8)
     except requests.RequestException:
-        raise DeviceError("No hay respuesta en esa dirección. Revisa la IP y que el equipo esté encendido y en la red.")
+        raise DeviceError("No hay respuesta en esa dirección. Verifica la IP y que la terminal esté encendida y conectada a la red.")
     if r.status_code in (401, 403):
-        raise DeviceError("El equipo rechazó el usuario o la contraseña. Verifícalos antes de repetir: varios intentos fallidos lo bloquean.")
+        raise DeviceError("La terminal rechazó el usuario o la contraseña. Verifícalos antes de repetir: varios intentos fallidos la bloquean.")
     if not r.ok or b"DeviceInfo" not in r.content:
-        raise DeviceError("En esa dirección responde algo que no es un biométrico Hikvision compatible.")
+        raise DeviceError("El dispositivo de esa dirección no es una terminal Hikvision compatible.")
 
 
 def inspect_device(db: Session, cfg) -> dict:
@@ -719,9 +719,9 @@ def review_and_repair(db: Session, cfg: DeviceConfig) -> str:
     if cfg.copy_fingerprints:
         wanted.update(found["fingers_to_copy"])
     if not wanted:
-        return "nada por enviar"
+        return "sin pendientes"
     started = start_job(cfg.id, sorted(wanted), fingerprints=bool(cfg.copy_fingerprints), retry_photos=False)
-    return f"{len(wanted)} personas por completar" if started else "ya había un envío en curso"
+    return f"{len(wanted)} empleados por sincronizar" if started else "ya había una sincronización en curso"
 
 
 def register_present(db: Session, cfg: DeviceConfig, employee_ids: list[int]):
@@ -751,7 +751,7 @@ def start_job(device_id: int, employee_ids: list[int] = None, on_finish=None, fi
     with _jobs_lock:
         if _jobs.get(device_id, {}).get("status") == "running":
             return False
-        _jobs[device_id] = dict(status="running", step="Leyendo el equipo…", total=0, done=0, users=0, photos=0,
+        _jobs[device_id] = dict(status="running", step="Consultando la terminal…", total=0, done=0, users=0, photos=0,
                                 fingerprints=0, removed=0, blocked=0, failed=0, errors=[], stop=False, again=set())
     threading.Thread(target=run_job, args=(device_id, employee_ids, on_finish, fingerprints, retry_photos), daemon=True).start()
     return True
@@ -782,7 +782,7 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None, fing
         cfg = get_device(db, device_id)
         with connect(cfg) as client:
             if not client.check_online():
-                raise DeviceError("El equipo no responde.")
+                raise DeviceError("La terminal no responde.")
             present = {str(u.get("employeeNo")): u for u in client.search_users()}
 
             # Huellas: el sistema no las guarda, se copian de los otros equipos
@@ -802,11 +802,11 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None, fing
             if employee_ids:
                 query = query.filter(Employee.id.in_(employee_ids))
                 if not allowed.intersection(employee_ids):
-                    raise DeviceError("Esa persona no tiene permiso para esta puerta. Agrégala en «Quién entra»." if is_access(cfg)
-                                      else "Esa persona está inactiva o no marca en este equipo. Cámbialo en su ficha.")
+                    raise DeviceError("El empleado no tiene permiso para esta puerta. Agrégalo en «Personal autorizado»." if is_access(cfg)
+                                      else "El empleado está inactivo o no marca en esta terminal. Cámbialo en su ficha.")
             else:
                 # A quien no debe pasar se lo bloquea o retira antes de enviar a nadie
-                job["step"] = "Bloqueando a quienes no deben pasar…"
+                job["step"] = "Bloqueando empleados no autorizados…"
                 rows = {r.employee_id: r.blocked for r in db.query(EmployeeDeviceSync).filter_by(device_id=cfg.id)}
                 for emp in db.query(Employee).filter(Employee.id.not_in(allowed)).all():
                     user = present.get(device_code(emp))
@@ -827,7 +827,7 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None, fing
                 code, user, row = device_code(emp), present.get(device_code(emp)), _row(db, emp.id, cfg.id)
                 if user and not row and not same_person(user.get("name"), emp.full_name):
                     job["failed"] += 1
-                    job["errors"].append(f"{emp.full_name}: el número {code} pertenece a otra persona en el equipo")
+                    job["errors"].append(f"{emp.full_name}: el número {code} pertenece a otro empleado en la terminal")
                     continue
                 data = not user or client.is_expired(user) or bool(emp.card_number and not user.get("numOfCard")) or bool(row and not row.synced)
                 face = bool(photo_file(emp)) and (not (user and user.get("numOfFace")) or bool(row and not row.synced))
@@ -840,7 +840,7 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None, fing
                     mark(db, emp, cfg, True)
             db.commit()
 
-            job.update(total=len(plan), step="Enviando…")
+            job.update(total=len(plan), step="Sincronizando…")
             streak = 0
             for emp_id, data, face, finger in plan:
                 if job["stop"]:
@@ -886,7 +886,7 @@ def run_job(device_id: int, employee_ids: list[int] = None, on_finish=None, fing
                     job["errors"].append(f"{emp.full_name}: {'; '.join(problems)}")
                 job["done"] += 1
                 if streak >= 5:
-                    raise DeviceError("El equipo rechazó cinco envíos seguidos. Revisa la conexión y vuelve a intentarlo.")
+                    raise DeviceError("La terminal rechazó cinco envíos seguidos. Verifica la conexión e inténtalo de nuevo.")
                 time.sleep(0.2)  # Espaciar las peticiones: el equipo se protege si llegan muy seguidas
             job["step"] = "Comprobando…"
             try:

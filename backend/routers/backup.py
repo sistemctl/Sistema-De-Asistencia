@@ -65,7 +65,7 @@ def export_backup(
             headers={"Content-Disposition": f"attachment; filename={filename}"}
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error al generar backup: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"No se pudo generar la copia de seguridad: {str(e)}")
 
 @router.post("/restore")
 async def restore_backup(
@@ -162,7 +162,7 @@ async def restore_backup(
         
         return {"status": "success", "message": "Sistema restaurado correctamente (Base de datos e imágenes)."}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error al restaurar: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"No se pudo restaurar la copia de seguridad: {str(e)}")
     finally:
         # Volver a iniciar el planificador de tareas
         try:

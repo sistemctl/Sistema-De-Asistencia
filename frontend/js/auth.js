@@ -18,7 +18,7 @@ const API = {
         : d.type === 'string_too_long' ? `Usa máximo ${d.ctx.max_length} caracteres` : 'Este dato no es válido';
       detail = Object.values(fields)[0];
     }
-    return Object.assign(new Error(detail || 'No se pudo completar. Inténtalo de nuevo.'), { status: r.status, fields });
+    return Object.assign(new Error(detail || 'No se pudo completar la operación. Inténtalo de nuevo.'), { status: r.status, fields });
   },
 
   async get(path, cache = false) {

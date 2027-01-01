@@ -5,7 +5,7 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js')
       .then((registration) => {
-        console.log('ServiceWorker registration successful with scope: ', registration.scope);
+        console.log('Service worker registrado: ', registration.scope);
       })
       .catch((error) => {
         console.log('ServiceWorker registration failed: ', error);
@@ -44,5 +44,5 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 // Optionally, listen for the appinstalled event
 window.addEventListener('appinstalled', (evt) => {
-  console.log('App was installed successfully');
+  console.log('Aplicación instalada');
 });

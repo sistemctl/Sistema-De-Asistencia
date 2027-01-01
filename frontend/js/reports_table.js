@@ -39,7 +39,7 @@ const ReportsTable = {
       if (!thead) return;
       
       const heads = repGranularity === 'daily'
-        ? ['Empleado', 'Código', 'Departamento', 'Fecha', 'Jornada', 'Entrada', 'Sale a almorzar', 'Regresa', 'Salida', 'Estado']
+        ? ['Empleado', 'Código', 'Departamento', 'Fecha', 'Jornada', 'Entrada', 'Salida a almuerzo', 'Regreso de almuerzo', 'Salida', 'Estado']
         : ['Empleado', 'Código', 'Departamento', 'Período', 'Jornada', 'Asistió', 'Tardanzas', 'Incompletos', 'Marcaciones'];
       thead.innerHTML = `<tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr>`;
 

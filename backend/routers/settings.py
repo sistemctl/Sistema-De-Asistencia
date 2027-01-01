@@ -432,8 +432,8 @@ def manual_cleanup(
     try:
         deleted_stats = cleanup_old_data(db, config)
         from backend.services.audit import log_action
-        log_action(db, current_user.id, "DELETE", "System", "Cleanup", f"Limpieza manual ejecutada. Eliminados: {deleted_stats}")
-        return {"status": "success", "message": "Limpieza manual ejecutada correctamente.", "stats": deleted_stats}
+        log_action(db, current_user.id, "DELETE", "System", "Cleanup", f"Depuración manual ejecutada. Eliminados: {deleted_stats}")
+        return {"status": "success", "message": "Depuración manual ejecutada correctamente.", "stats": deleted_stats}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -456,7 +456,7 @@ def test_email(
         send_test_email(config, recipient)
         return {"status": "success", "message": f"Correo de prueba enviado con éxito a {recipient}"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error de envío SMTP: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"No se pudo enviar el correo: {str(e)}")
 
 @router.post("/logo")
 def upload_logo(

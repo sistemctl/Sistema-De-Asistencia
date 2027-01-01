@@ -69,9 +69,9 @@ const ReportsAnalytics = {
 
       document.getElementById('anDistribution').innerHTML = UI.shareBar([
         { label: 'A tiempo', value: data.distribution.ontime, color: 'ontime', onclick: "ReportsPage.showMetricDetails('punctuality')" },
-        { label: 'Tarde', value: data.distribution.late, color: 'late', onclick: "ReportsPage.showMetricDetails('lates')" },
+        { label: 'Tardanza', value: data.distribution.late, color: 'late', onclick: "ReportsPage.showMetricDetails('lates')" },
         { label: 'Ausente', value: data.distribution.absent, color: 'absent', onclick: "ReportsPage.showMetricDetails('absences')" },
-        { label: 'Sin marcar', value: data.distribution.unmarked, color: 'unmarked', hint: 'Sin hora fija de entrada' },
+        { label: 'Sin marcación', value: data.distribution.unmarked, color: 'unmarked', hint: 'Sin hora fija de entrada' },
         { label: 'Vacaciones y permisos', value: data.distribution.leaves, color: 'leave' },
       ]);
 
@@ -90,7 +90,7 @@ const ReportsAnalytics = {
     });
     return {
       type: 'line',
-      data: { labels: this.trend.labels, datasets: [line('A tiempo', this.trend.present, 'ontime'), line('Tarde', this.trend.late, 'late')] },
+      data: { labels: this.trend.labels, datasets: [line('A tiempo', this.trend.present, 'ontime'), line('Tardanza', this.trend.late, 'late')] },
       options: UI.chartOptions({ onClick: (e, active) => { if (active?.length) this.showDayDetails(this.trend.labels[active[0].index]); } }),
     };
   },
@@ -214,12 +214,12 @@ const ReportsAnalytics = {
   async showMetricDetails(type) {
     const { person, rate, delay } = this.columns;
     const views = {
-      punctuality: ['Puntualidad por empleado', [...person, ['Días', 'total_entries', 'num'], ['A tiempo', 'ontime_entries', 'num hide-mobile'], ['Tarde', 'late_entries', 'num'], rate]],
+      punctuality: ['Puntualidad por empleado', [...person, ['Días', 'total_entries', 'num'], ['A tiempo', 'ontime_entries', 'num hide-mobile'], ['Tardanzas', 'late_entries', 'num'], rate]],
       lates: ['Tardanzas', [...person, ['Fecha', r => `<span class="nowrap">${UI.shortDate(r.date)}</span>`], ['Hora prevista', 'schedule_time', 'num hide-mobile'], ['Entrada', 'entry_time', 'num'], delay]],
       avg_entry: ['Hora promedio de entrada', [...person, ['Hora prevista', 'schedule_time', 'num hide-mobile'], ['Promedio', 'avg_entry', 'num']]],
-      critical_day: ['Puntualidad por día de la semana', [['Día', 'day_name'], ['Días', 'total_entries', 'num'], ['A tiempo', 'ontime_entries', 'num hide-mobile'], ['Tarde', 'late_entries', 'num'], rate]],
+      critical_day: ['Puntualidad por día de la semana', [['Día', 'day_name'], ['Días', 'total_entries', 'num'], ['A tiempo', 'ontime_entries', 'num hide-mobile'], ['Tardanzas', 'late_entries', 'num'], rate]],
       hours_worked: ['Horas trabajadas', [...person, ['Días', 'days_worked', 'num hide-mobile'], ['Total', r => UI.hours(r.total_hours), 'num'], ['Promedio diario', r => UI.hours(r.avg_daily_hours), 'num']]],
-      early_exits: ['Salidas tempranas', [...person, ['Fecha', r => `<span class="nowrap">${UI.shortDate(r.date)}</span>`], ['Hora prevista', 'schedule_time', 'num hide-mobile'], ['Salida', 'exit_time', 'num']]],
+      early_exits: ['Salidas anticipadas', [...person, ['Fecha', r => `<span class="nowrap">${UI.shortDate(r.date)}</span>`], ['Hora prevista', 'schedule_time', 'num hide-mobile'], ['Salida', 'exit_time', 'num']]],
       absences: ['Ausencias', [...person, ['Fecha', r => `<span class="nowrap">${UI.shortDate(r.date)}</span>`], ['Detalle', 'detail']]],
     };
 

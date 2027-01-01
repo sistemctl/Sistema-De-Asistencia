@@ -82,7 +82,7 @@ const ReportsPage = {
             ${this.metric('punctuality', 'Puntualidad', 'anTasaAsistencia', 'de los días asistidos', true)}
             ${this.metric('lates', 'Tardanzas', 'anTotalTardanzas', 'entradas con retraso', true)}
             ${this.metric('absences', 'Ausencias', 'anTasaAusencia', 'sin justificar', true)}
-            ${this.metric('early_exits', 'Salidas tempranas', 'anSalidasTempranas', 'antes de la hora', true)}
+            ${this.metric('early_exits', 'Salidas anticipadas', 'anSalidasTempranas', 'antes de la hora', true)}
             ${this.metric('hours_worked', 'Horas trabajadas', 'anHorasTrabajadas', 'en total', true)}
             ${this.metric('critical_day', 'Día con más tardanzas', 'anDiaCritico', 'de la semana')}
           </div>
@@ -92,8 +92,8 @@ const ReportsPage = {
             <div class="card">
               <div class="panel-head">
                 <div>
-                  <h3 class="panel-title">Cómo se repartió la asistencia</h3>
-                  <div class="panel-sub">Días-persona del período</div>
+                  <h3 class="panel-title">Distribución de la asistencia</h3>
+                  <div class="panel-sub">Jornadas del período</div>
                 </div>
               </div>
               <div id="anDistribution"><div class="skeleton sk-kpi"></div></div>
@@ -106,7 +106,7 @@ const ReportsPage = {
                 </div>
                 <button class="btn btn-secondary btn-sm" onclick="ReportsAnalytics.openTrendFullscreen()">Ampliar</button>
               </div>
-              <div class="chart-container"><canvas id="anLineChart" role="img" aria-label="Entradas a tiempo y tarde por día"></canvas></div>
+              <div class="chart-container"><canvas id="anLineChart" role="img" aria-label="Entradas a tiempo y con tardanza por día"></canvas></div>
             </div>
           </div>
           <div class="card report-section" id="anBestCard">

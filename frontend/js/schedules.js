@@ -72,7 +72,7 @@ const SchedulesPage = {
               <div class="cell-note only-mobile-block">${this.formatWorkDays(s.work_days)}${flexible ? '' : `, ${s.work_start_time} a ${s.work_end_time}`}${split ? `<br>Almuerzo ${s.lunch_start_time} a ${s.lunch_end_time}` : ''}</div></td>
             <td class="cell-date hide-mobile">${this.formatWorkDays(s.work_days)}</td>
             ${flexible
-              ? '<td colspan="3" class="cell-muted hide-mobile">Sin horas fijas: cuentan la primera y la última marca</td>'
+              ? '<td colspan="3" class="cell-muted hide-mobile">Sin horas fijas: se toman la primera y la última marcación</td>'
               : `<td class="cell-time hide-mobile">${s.work_start_time}${split && s.entry_cutoff_time ? `<div class="cell-note">Límite ${s.entry_cutoff_time}</div>` : ''}</td>
                  <td class="cell-time cell-date hide-mobile">${split ? `${s.lunch_start_time} a ${s.lunch_end_time}` : none}</td>
                  <td class="cell-time hide-mobile">${s.work_end_time}${night ? '<div class="cell-note">Día siguiente</div>' : ''}</td>`}
@@ -300,7 +300,7 @@ const SchedulesPage = {
 
     Modal.open('Turno del día', `
       <p class="form-intro"><strong>${UI.esc(UI.name(e.full_name))}</strong><br>${new Date(date + 'T00:00:00').toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
-      ${leave ? '<p class="notice">Ese día tiene una novedad registrada, que cuenta por encima del turno.</p>' : ''}
+      ${leave ? '<p class="notice">Ese día tiene una novedad registrada, que prevalece sobre el turno.</p>' : ''}
       <div class="choices">
         ${option('default', 'Su horario habitual', usual)}
         ${option('off', 'Descanso')}
@@ -377,7 +377,7 @@ const SchedulesPage = {
         <div class="pick-list">
           ${employees.map(e => `<label class="gen-emp-label"><input type="checkbox" class="gen-emp-checkbox" value="${e.id}" onchange="SchedulesPage.countGen()"> <span>${UI.esc(UI.name(e.full_name))}</span> <small>${UI.esc(e.employee_code)}</small></label>`).join('')}
         </div>
-        <div class="pick-foot"><label><input type="checkbox" onchange="SchedulesPage.pickAllGen(this.checked)"> Elegir todos los que se ven</label><span id="genCount" aria-live="polite">0 elegidos</span></div>
+        <div class="pick-foot"><label><input type="checkbox" onchange="SchedulesPage.pickAllGen(this.checked)"> Seleccionar todos los visibles</label><span id="genCount" aria-live="polite">0 elegidos</span></div>
       </div>
       <div class="form-row">
         <div class="field"><label for="fGenStartDate">Desde</label><input type="date" id="fGenStartDate" value="${UI.isoDate()}"></div>
@@ -507,7 +507,7 @@ const SchedulesPage = {
         <span class="cal-chip split"><i></i>Jornada partida</span>
         <span class="cal-chip flexible"><i></i>Flexible</span>
         <span class="cal-chip leave"><i></i>Con novedad</span>
-        <span class="hint">Cuántas personas trabajan cada día en cada horario, con sus turnos y novedades. Toca una línea para ver quiénes son.</span>
+        <span class="hint">Empleados programados por día y horario, con sus turnos y novedades. Selecciona una línea para ver el detalle.</span>
       </div>`;
     API.get('/api/employees/departments', true).then(items => document.getElementById('calDeptFilter')?.insertAdjacentHTML('beforeend', UI.options(items || []))).catch(console.warn);
     await this.loadCalendar();
@@ -556,7 +556,7 @@ const SchedulesPage = {
           <section class="cal-day ${d.getMonth() === month.getMonth() ? '' : 'outside'} ${date === today ? 'today' : ''} ${feasts[date] ? 'holiday' : ''}" data-date="${date}" aria-label="${long}">
             <header><strong>${d.getDate()}</strong><span class="cal-week">${this.dayNames[(d.getDay() + 6) % 7]}</span>${feasts[date] ? `<small title="Festivo: ${UI.esc(feasts[date])}">${UI.esc(feasts[date])}</small>` : ''}</header>
             <div class="cal-chips">${groups.map(g => `<button type="button" class="cal-chip ${g.kind}" title="${UI.esc(g.name)}: ${g.people.length}" onclick="SchedulesPage.openDay('${date}', '${g.key}')"><i></i><span>${UI.esc(g.name)}</span><b>${g.people.length}</b></button>`).join('')
-              || '<span class="cell-note">Nadie trabaja</span>'}</div>
+              || '<span class="cell-note">Sin personal programado</span>'}</div>
           </section>`;
       }).join('');
       if (Sidebar.mobile.matches) grid.querySelector('.today:not(.outside)')?.scrollIntoView({ block: 'start' });
@@ -623,7 +623,7 @@ const SchedulesPage = {
       <div class="field">
         <label for="fSchedType">Tipo de jornada</label>
         <select id="fSchedType" onchange="SchedulesPage.onShiftTypeChange()">
-          ${kind('continuous', 'Continua: entra y sale una vez')}${kind('split', 'Partida: sale a almorzar y regresa')}${kind('flexible', 'Flexible: sin horas fijas')}
+          ${kind('continuous', 'Continua: una entrada y una salida')}${kind('split', 'Partida: con salida y regreso de almuerzo')}${kind('flexible', 'Flexible: sin horas fijas')}
         </select>
       </div>
       <div class="field">
@@ -642,22 +642,22 @@ const SchedulesPage = {
       </div>
       <div id="splitShiftFields">
         <div class="form-row">
-          <div class="field"><label for="fSchedLunchStart">Sale a almorzar</label><input id="fSchedLunchStart" type="time" value="${s?.lunch_start_time || '12:00'}" /></div>
-          <div class="field"><label for="fSchedLunchEnd">Regresa de almorzar</label><input id="fSchedLunchEnd" type="time" value="${s?.lunch_end_time || '14:00'}" /></div>
+          <div class="field"><label for="fSchedLunchStart">Salida a almuerzo</label><input id="fSchedLunchStart" type="time" value="${s?.lunch_start_time || '12:00'}" /></div>
+          <div class="field"><label for="fSchedLunchEnd">Regreso de almuerzo</label><input id="fSchedLunchEnd" type="time" value="${s?.lunch_end_time || '14:00'}" /></div>
         </div>
         <div class="field">
           <label for="fSchedEntryCutoff">Hora límite de entrada (opcional)</label>
           <input id="fSchedEntryCutoff" type="time" value="${s?.entry_cutoff_time || ''}" />
-          <div class="field-hint">Una marca antes de esta hora es la entrada; después se toma como salida a almorzar y el reporte dice «Sin marcar entrada». Vacía: se usa la mitad de la mañana.</div>
+          <div class="field-hint">Una marcación anterior a esta hora se toma como entrada; una posterior, como salida a almuerzo, y el reporte indica «Sin marcación de entrada». Si se deja vacía, se usa la mitad de la mañana.</div>
         </div>
         <label class="choice">
           <input id="fSchedMarkLate" type="checkbox" ${s?.mark_late_entries ? 'checked' : ''} onchange="document.getElementById('fSchedLateTolWrap').hidden = !this.checked" />
-          <span>Marcar tardanza en la entrada y en el regreso de almuerzo<small>El reporte PDF muestra los minutos de retraso y conserva la hora real de la marca.</small></span>
+          <span>Registrar tardanza en la entrada y en el regreso de almuerzo<small>El reporte PDF muestra los minutos de tardanza y conserva la hora real de la marcación.</small></span>
         </label>
         <div class="field" id="fSchedLateTolWrap" ${s?.mark_late_entries ? '' : 'hidden'}>
           <label for="fSchedLateTol">Tolerancia en minutos</label>
           <input id="fSchedLateTol" type="number" min="0" max="240" step="1" value="${s?.late_tolerance_minutes ?? 0}" />
-          <div class="field-hint">Con 0, un minuto tarde ya cuenta.</div>
+          <div class="field-hint">Con 0, un minuto de retraso ya se registra como tardanza.</div>
         </div>
       </div>`,
       `<button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
@@ -711,9 +711,9 @@ const SchedulesPage = {
     if (b.shift_type !== 'split') return ''; // la jornada continua puede terminar al día siguiente
     if (b.work_start_time > b.work_end_time) return 'La entrada debe ser antes de la salida';
     if (!b.lunch_start_time || !b.lunch_end_time) return 'Completa las horas de almuerzo';
-    if (b.lunch_start_time >= b.lunch_end_time) return 'El regreso de almuerzo debe ser después de la salida a almorzar';
+    if (b.lunch_start_time >= b.lunch_end_time) return 'El regreso de almuerzo debe ser posterior a la salida a almuerzo';
     if (b.lunch_start_time < b.work_start_time || b.lunch_end_time > b.work_end_time) return 'El almuerzo debe quedar dentro de la jornada';
-    if (b.entry_cutoff_time && (b.entry_cutoff_time <= b.work_start_time || b.entry_cutoff_time >= b.lunch_start_time)) return 'La hora límite debe estar entre la entrada y la salida a almorzar';
+    if (b.entry_cutoff_time && (b.entry_cutoff_time <= b.work_start_time || b.entry_cutoff_time >= b.lunch_start_time)) return 'La hora límite debe estar entre la entrada y la salida a almuerzo';
     if (b.late_tolerance_minutes < 0 || b.late_tolerance_minutes > 240) return 'La tolerancia debe estar entre 0 y 240 minutos';
     return '';
   },

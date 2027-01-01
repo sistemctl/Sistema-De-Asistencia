@@ -53,8 +53,8 @@ const AttendancePage = {
       <div class="card">
         <div class="panel-head">
           <div>
-            <h3 class="panel-title">Últimos movimientos</h3>
-            <div class="panel-sub">Marcaciones más recientes recibidas del lector</div>
+            <h3 class="panel-title">Últimas marcaciones</h3>
+            <div class="panel-sub">Marcaciones más recientes recibidas de las terminales</div>
           </div>
           <button class="btn btn-secondary btn-sm" onclick="AttendancePage.loadRecent()">Actualizar</button>
         </div>
@@ -146,7 +146,7 @@ const AttendancePage = {
             <div class="person-name">${UI.esc(UI.name(e.employee_name))}</div>
             <div class="person-meta">${UI.esc(e.department || 'Sin departamento')}</div>${UI.rejected(e.rejected)}
           </div>
-          ${e.event_type === 'entry' ? (e.is_late ? '<span class="badge badge-yellow">Entrada tarde</span>' : '<span class="badge badge-green">Entrada</span>') : '<span class="badge badge-gray">Salida</span>'}
+          ${e.event_type === 'entry' ? (e.is_late ? '<span class="badge badge-yellow">Entrada con tardanza</span>' : '<span class="badge badge-green">Entrada</span>') : '<span class="badge badge-gray">Salida</span>'}
           <div class="person-end">${new Date(e.event_time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}<div class="person-meta">${this.timeAgo(e.event_time)}</div></div>
         </div>`).join('');
     } catch(e) { console.warn(e); }
@@ -356,8 +356,8 @@ const AttendancePage = {
     const type = document.getElementById('manPunchType').value;
     const timeVal = document.getElementById('manPunchTime').value;
 
-    if (!employeeId) { Toast.show("Debe seleccionar un colaborador", "warning"); return; }
-    if (!timeVal) { Toast.show("Debe ingresar la fecha y hora", "warning"); return; }
+    if (!employeeId) { Toast.show("Selecciona un empleado", "warning"); return; }
+    if (!timeVal) { Toast.show("Indica la fecha y la hora", "warning"); return; }
 
     try {
       await API.post('/api/attendance/manual', {
@@ -399,7 +399,7 @@ const RejectedPage = {
         </table></div>
         <div class="pagination" id="rjPag"></div>
       </div>
-      <p class="cell-muted door-foot">La terminal leyó a la persona, pero no confirmó que fuera ella. Estas marcas siguen contando en la asistencia y en los reportes. «Única del día»: no hay otra marca que confirme que vino.</p>`;
+      <p class="cell-muted door-foot">La terminal identificó al empleado, pero no validó la lectura. Estas marcaciones se incluyen en la asistencia y en los reportes. «Única marcación del día»: no hay otra marcación que confirme la asistencia.</p>`;
     let timer;
     const reload = () => { this.page = 1; this.load(); };
     document.getElementById('rjSearch').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(reload, 300); });
@@ -408,7 +408,7 @@ const RejectedPage = {
     document.getElementById('rjExport').onclick = async e => {
       const button = e.currentTarget;
       button.classList.add('btn-loading');
-      try { await UI.download(`/api/attendance/rejected/excel?${this.params()}`, `lecturas_rechazadas_${UI.isoDate()}.xlsx`); } catch (err) { Toast.show(UI.esc(err.message), 'error'); }
+      try { await UI.download(`/api/attendance/rejected/excel?${this.params()}`, `marcaciones_observadas_${UI.isoDate()}.xlsx`); } catch (err) { Toast.show(UI.esc(err.message), 'error'); }
       button.classList.remove('btn-loading');
     };
     API.get('/api/device/status').then(s => document.getElementById('rjDevice')?.insertAdjacentHTML('beforeend', UI.options((s?.devices || []).filter(d => d.purpose !== 'access')))).catch(console.warn);
@@ -435,7 +435,7 @@ const RejectedPage = {
     try {
       const data = await API.get(`/api/attendance/rejected?${params}`), body = document.getElementById('rjTable');
       if (!body || !data || request !== this.request) return;
-      document.getElementById('rjSummary').textContent = data.total ? `${data.total.toLocaleString('es-CO')} ${data.total === 1 ? 'lectura rechazada' : 'lecturas rechazadas'}. En ${data.only_mark.toLocaleString('es-CO')}, la persona no tuvo ese día ninguna marca aceptada.` : '';
+      document.getElementById('rjSummary').textContent = data.total ? `${data.total.toLocaleString('es-CO')} ${data.total === 1 ? 'marcación observada' : 'marcaciones observadas'}. ${data.only_mark.toLocaleString('es-CO')} ${data.only_mark === 1 ? 'es la única marcación del empleado' : 'son la única marcación del empleado'} en el día.` : '';
       body.innerHTML = data.items.map(r => `
         <tr>
           <td><strong>${UI.esc(UI.name(r.employee_name))}</strong><div class="cell-note">${UI.esc(r.employee_code)}</div></td>
@@ -443,8 +443,8 @@ const RejectedPage = {
           <td>${UI.esc(r.device || '—')}</td>
           <td class="cell-date">${UI.dateTime(r.event_time)}</td>
           <td class="hide-mobile">${UI.esc(r.reason)}</td>
-          <td class="line-end">${r.only_mark ? '<span class="badge badge-yellow">Única del día</span>' : '<span class="cell-muted">Tiene otras marcas</span>'}</td>
-        </tr>`).join('') || `<tr><td colspan="6">${UI.empty('Sin lecturas rechazadas', 'Prueba con otras fechas o borra los filtros.')}</td></tr>`;
+          <td class="line-end">${r.only_mark ? '<span class="badge badge-yellow">Única marcación del día</span>' : '<span class="cell-muted">Con otras marcaciones</span>'}</td>
+        </tr>`).join('') || `<tr><td colspan="6">${UI.empty('Sin marcaciones observadas', 'Prueba con otras fechas o borra los filtros.')}</td></tr>`;
       document.getElementById('rjPag').innerHTML = data.pages > 1 ? UI.pagination(data, 'RejectedPage.go') : '';
     } catch (e) {
       Toast.show(UI.esc(e.message), 'error');

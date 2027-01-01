@@ -7,7 +7,7 @@ const EmployeesPage = {
   // En el celular la tabla no cabe: se empieza con las fichas
   currentView: localStorage.getItem('employees_view') || 'table',
 
-  columnNames: { code: 'Código', position: 'Cargo', dept: 'Departamento', schedule: 'Horario', device: 'Biométrico', creds: 'Rostro y tarjeta', status: 'Estado' },
+  columnNames: { code: 'Código', position: 'Cargo', dept: 'Departamento', schedule: 'Horario', device: 'Sincronización', creds: 'Credenciales', status: 'Estado' },
 
   async render() {
     const isAdmin = Auth.canManageEmployees();
@@ -59,7 +59,7 @@ const EmployeesPage = {
           <div class="bulk-bar" id="bulkActionsBar" hidden>
             <span class="bulk-group"><select class="form-control" id="bulkDeptSelect" aria-label="Departamento para los elegidos"></select><button class="btn btn-secondary btn-sm" onclick="EmployeesPage.applyBulkDept()">Asignar</button></span>
             <span class="bulk-group"><select class="form-control" id="bulkScheduleSelect" aria-label="Horario para los elegidos"></select><button class="btn btn-secondary btn-sm" onclick="EmployeesPage.applyBulkSchedule()">Asignar</button></span>
-            <button class="btn btn-secondary btn-sm" onclick="EmployeesPage.applyBulkSync()">Enviar al biométrico</button>
+            <button class="btn btn-secondary btn-sm" onclick="EmployeesPage.applyBulkSync()">Sincronizar</button>
             <button class="btn btn-danger btn-sm" onclick="EmployeesPage.applyBulkDelete()">Eliminar</button>
           </div>` : ''}
         <div id="employeesViewContainer"><div class="loading-overlay"><div class="spinner"></div></div></div>
@@ -115,9 +115,9 @@ const EmployeesPage = {
 
   moreActions(button) {
     UI.menu(button, [
-      { label: 'Traer del biométrico', hint: 'Agrega a quienes están en el equipo y no en el sistema', run: () => this.importFromDevice() },
-      { label: 'Enviar al biométrico', hint: 'Copia a todos los empleados activos y sus fotos', run: () => this.exportToDevice() },
-      { label: 'Generar códigos QR', hint: 'Para los activos sin tarjeta ni código', run: () => this.generateBulkQR() },
+      { label: 'Importar de la terminal', hint: 'Agrega los usuarios de la terminal que no están en el sistema', run: () => this.importFromDevice() },
+      { label: 'Sincronizar con las terminales', hint: 'Envía todos los empleados activos y sus fotos', run: () => this.exportToDevice() },
+      { label: 'Generar credenciales QR', hint: 'Para los empleados activos sin tarjeta ni credencial QR', run: () => this.generateBulkQR() },
     ]);
   },
 
@@ -125,10 +125,10 @@ const EmployeesPage = {
     const e = this.items.find(x => x.id === id);
     UI.menu(button, [
       { label: 'Ver ficha', run: () => this.showProfile(id) },
-      e.is_active && { label: 'Registrar en la terminal', hint: 'Rostro, huella o tarjeta', run: () => this.enroll(id) },
-      e.qr_enabled && { label: 'Imprimir carné', run: () => this.showBadge(id) },
-      e.is_active && { label: 'Enviar al biométrico', run: () => this.syncEmployeeToDevice(id) },
-      e.is_active && { label: 'Desactivar', hint: 'Deja de marcar y conserva su historial', run: () => this.deactivate(id, UI.name(e.full_name)) },
+      e.is_active && { label: 'Enrolar en la terminal', hint: 'Rostro, huella o tarjeta', run: () => this.enroll(id) },
+      e.qr_enabled && { label: 'Imprimir credencial', run: () => this.showBadge(id) },
+      e.is_active && { label: 'Sincronizar con las terminales', run: () => this.syncEmployeeToDevice(id) },
+      e.is_active && { label: 'Desactivar', hint: 'No podrá marcar; se conserva su historial', run: () => this.deactivate(id, UI.name(e.full_name)) },
       { label: 'Eliminar', danger: true, run: () => this.deleteEmployee(id) },
     ]);
   },
@@ -195,7 +195,7 @@ const EmployeesPage = {
     if (!this.items.length) {
       container.innerHTML = this.filtered
         ? UI.empty('Ningún empleado coincide con los filtros', '', '<button class="btn btn-secondary" onclick="document.getElementById(\'btnClearFilters\').click()">Quitar los filtros</button>')
-        : UI.empty('Aún no hay empleados', 'Crea el primero o tráelos del biométrico.', Auth.canManageEmployees() ? '<button class="btn btn-primary" onclick="EmployeesPage.openForm()">Nuevo empleado</button>' : '');
+        : UI.empty('Aún no hay empleados', 'Crea el primero o impórtalos de la terminal.', Auth.canManageEmployees() ? '<button class="btn btn-primary" onclick="EmployeesPage.openForm()">Nuevo empleado</button>' : '');
     } else {
       container.innerHTML = this.view() === 'table' ? this.tableHtml() : `<div class="employee-grid">${this.items.map(e => this.cardHtml(e)).join('')}</div>`;
     }
@@ -216,12 +216,12 @@ const EmployeesPage = {
 
   syncText(e, isAdmin) {
     const where = UI.esc((e.pending_devices || []).join(', '));
-    if (!e.is_active) return where ? `<span class="badge badge-red" title="Todavía puede usar ese equipo">Falta bloquear</span><div class="cell-note">${where}</div>` : '<span class="cell-muted">Bloqueado</span>';
-    if (e.open_devices?.length) return `<span class="badge badge-red" title="Todavía puede marcar o entrar ahí">Falta bloquear</span><div class="cell-note">${UI.esc(e.open_devices.join(', '))}</div>`;
-    if (e.synced_to_device && !where) return `<span class="sync-ok">${Icons.check()} Al día</span>`;
+    if (!e.is_active) return where ? `<span class="badge badge-red" title="Aún puede usar esa terminal">Bloqueo pendiente</span><div class="cell-note">${where}</div>` : '<span class="cell-muted">Bloqueado</span>';
+    if (e.open_devices?.length) return `<span class="badge badge-red" title="Aún puede marcar o acceder en esa terminal">Bloqueo pendiente</span><div class="cell-note">${UI.esc(e.open_devices.join(', '))}</div>`;
+    if (e.synced_to_device && !where) return `<span class="sync-ok">${Icons.check()} Sincronizado</span>`;
     return `${isAdmin
-      ? `<button type="button" class="btn btn-secondary btn-sm" id="sync-badge-${e.id}" onclick="EmployeesPage.syncEmployeeToDevice(${e.id})" title="No está en el biométrico, o tiene cambios sin enviar">Enviar</button>`
-      : '<span class="badge badge-yellow">Pendiente</span>'}${where ? `<div class="cell-note">Falta en ${where}</div>` : ''}`;
+      ? `<button type="button" class="btn btn-secondary btn-sm" id="sync-badge-${e.id}" onclick="EmployeesPage.syncEmployeeToDevice(${e.id})" title="No está en la terminal o tiene cambios pendientes">Sincronizar</button>`
+      : '<span class="badge badge-yellow">Pendiente</span>'}${where ? `<div class="cell-note">Pendiente en ${where}</div>` : ''}`;
   },
 
   credentials(e) {
@@ -352,26 +352,26 @@ const EmployeesPage = {
   async applyBulkSync() {
     const ids = this.getSelectedEmployeeIds();
     if (!ids.length) return;
-    Toast.show('Enviando empleados al biométrico…', 'info');
+    Toast.show('Sincronizando empleados con las terminales…', 'info');
     try {
       const res = await API.post('/api/employees/bulk-sync', { employee_ids: ids });
-      if (res.failed > 0) Toast.show(`Se enviaron ${res.synced}; fallaron ${res.failed}`, 'warning');
-      else Toast.show(`Empleados enviados: ${res.synced}`, 'success');
+      if (res.failed > 0) Toast.show(`Sincronizados: ${res.synced}. Con error: ${res.failed}`, 'warning');
+      else Toast.show(`Empleados sincronizados: ${res.synced}`, 'success');
       await this.loadTable();
     } catch (e) {
-      Toast.show(e.message || 'No se pudo enviar al biométrico', 'error');
+      Toast.show(e.message || 'No se pudo sincronizar con la terminal', 'error');
     }
   },
 
   applyBulkDelete() {
     const ids = this.getSelectedEmployeeIds();
     if (!ids.length) return;
-    Modal.confirm(`¿Eliminar ${ids.length} ${ids.length === 1 ? 'empleado' : 'empleados'}?`, 'Se borrarán del sistema y de los biométricos, junto con sus fotos. No se puede deshacer. Quienes tengan marcas u otro historial no se eliminan.', async () => {
+    Modal.confirm(`¿Eliminar ${ids.length} ${ids.length === 1 ? 'empleado' : 'empleados'}?`, 'Se eliminarán del sistema y de las terminales, junto con sus fotos. Esta acción no se puede deshacer. Los empleados con marcaciones u otro historial no se eliminan.', async () => {
       try {
         const { deleted_count: n, kept = [] } = await API.post('/api/employees/bulk-delete', { employee_ids: ids });
         if (n) Toast.show(`Empleados eliminados: ${n}`, 'success');
         if (kept.length) Modal.open(kept.length === 1 ? '1 empleado no se eliminó' : `${kept.length} empleados no se eliminaron`, `
-          <p class="form-intro">Tienen historial que se perdería. Si ya no trabajan, desactívalos desde «Más acciones» en la lista.</p>
+          <p class="form-intro">Tienen historial que se perdería. Si ya no están vinculados, desactívalos desde «Más acciones» en la lista.</p>
           ${UI.table([['Empleado', k => UI.esc(k.name)], ['Tiene', k => UI.esc(k.reason)]], kept)}`,
           '<button class="btn btn-primary" onclick="Modal.close()">Entendido</button>');
         await this.loadTable();
@@ -383,7 +383,7 @@ const EmployeesPage = {
 
   deleteEmployee(id) {
     const e = this.items.find(x => x.id === id);
-    Modal.confirm('¿Eliminar empleado?', `Se borrará a <strong>${UI.esc(UI.name(e?.full_name))}</strong> del sistema y de los biométricos. No se puede deshacer. Elimina solo a quien se creó por error: si dejó de trabajar, desactívalo.`, async () => {
+    Modal.confirm('¿Eliminar empleado?', `Se eliminará a <strong>${UI.esc(UI.name(e?.full_name))}</strong> del sistema y de las terminales. Esta acción no se puede deshacer. Elimina solo registros creados por error: si el empleado se retiró, desactívalo.`, async () => {
       try {
         await API.delete(`/api/employees/${id}`);
         Toast.show('Empleado eliminado', 'success');
@@ -396,7 +396,7 @@ const EmployeesPage = {
   },
 
   deactivate(id, name, reason = '') {
-    Modal.confirm(reason ? 'No se puede eliminar' : '¿Desactivar empleado?', `${reason ? `${reason}<br><br>` : ''}Al desactivar a <strong>${UI.esc(name)}</strong> ya no puede marcar ni abrir puertas. Su rostro y su huella siguen guardados en los biométricos, por si vuelve. Hoy queda como su último día; puedes cambiarlo al editar.`, async () => {
+    Modal.confirm(reason ? 'No se puede eliminar' : '¿Desactivar empleado?', `${reason ? `${reason}<br><br>` : ''}Al desactivar a <strong>${UI.esc(name)}</strong> ya no puede marcar ni abrir puertas. Su rostro y su huella se conservan en las terminales, por si se reincorpora. Hoy queda como su último día de trabajo; puedes cambiarlo al editar.`, async () => {
       try {
         this.savedMessage(await API.put(`/api/employees/${id}`, { is_active: false }), 'Empleado desactivado');
         this.loadTable();
@@ -409,8 +409,8 @@ const EmployeesPage = {
   /* Avisa si un equipo no respondió: quien ya no debe pasar todavía podría usarlo */
   savedMessage(e, text) {
     const open = e.open_devices || [], send = (e.pending_devices || []).filter(name => !open.includes(name));
-    const notes = [send.length && `Falta enviarlo a ${UI.esc(send.join(', '))}: se hará cuando el equipo responda`,
-      open.length && `Todavía puede usar ${UI.esc(open.join(', '))}: se bloqueará cuando el equipo responda`].filter(Boolean);
+    const notes = [send.length && `Sincronización pendiente en ${UI.esc(send.join(', '))}: se hará al recuperar la conexión`,
+      open.length && `Aún puede usar ${UI.esc(open.join(', '))}: se bloqueará al recuperar la conexión`].filter(Boolean);
     if (notes.length) Toast.show([text, ...notes].join('. '), 'warning', 7000);
     else Toast.show(text, 'success');
   },
@@ -435,11 +435,11 @@ const EmployeesPage = {
             <div class="sheet-tags">${this.status(emp)}<span class="cell-muted">Código <code>${UI.esc(emp.employee_code)}</code></span><span class="cell-muted">Horario: ${UI.esc(emp.schedule)}</span></div>
           </div>
         </div>
-        ${!emp.is_active ? '' : devices.length > 1 ? `<div class="sheet-devices">${devices.map(d => `<span class="badge badge-${!d.allowed && d.present && !d.blocked ? 'red' : d.allowed && d.synced ? 'green' : 'gray'}" ${d.error ? `title="${UI.esc(d.error)}"` : ''}>${UI.esc(d.name)}: ${d.allowed ? (d.synced ? 'puede marcar' : 'falta enviarlo') : d.present && !d.blocked ? 'falta bloquearlo' : 'no marca aquí'}</span>`).join('')}</div>` : ''}
-        ${item?.is_active === false && item.pending_devices?.length ? `<div class="notice">Está inactivo, pero todavía puede usar ${UI.esc(item.pending_devices.join(', '))}. Se bloquea cuando el equipo responda.</div>` : ''}
+        ${!emp.is_active ? '' : devices.length > 1 ? `<div class="sheet-devices">${devices.map(d => `<span class="badge badge-${!d.allowed && d.present && !d.blocked ? 'red' : d.allowed && d.synced ? 'green' : 'gray'}" ${d.error ? `title="${UI.esc(d.error)}"` : ''}>${UI.esc(d.name)}: ${d.allowed ? (d.synced ? 'puede marcar' : 'sincronización pendiente') : d.present && !d.blocked ? 'bloqueo pendiente' : 'no marca aquí'}</span>`).join('')}</div>` : ''}
+        ${item?.is_active === false && item.pending_devices?.length ? `<div class="notice">Está inactivo, pero aún puede usar ${UI.esc(item.pending_devices.join(', '))}. Se bloqueará al recuperar la conexión.</div>` : ''}
         ${shown.length ? `<h4 class="sheet-title">Puertas</h4><div class="sheet-devices">${shown.map(d => d.allowed
-          ? `<span class="badge badge-${d.synced ? 'green' : 'gray'}">${UI.esc(d.name)}: ${UI.esc(d.reason.toLowerCase())}${d.synced ? '' : ', falta enviar'}</span>`
-          : `<span class="badge badge-red">${UI.esc(d.name)}: ${emp.is_active ? 'sin permiso, pendiente de quitar' : 'pendiente de bloquear'}</span>`).join('')}</div>` : ''}
+          ? `<span class="badge badge-${d.synced ? 'green' : 'gray'}">${UI.esc(d.name)}: ${UI.esc(d.reason.toLowerCase())}${d.synced ? '' : ', sincronización pendiente'}</span>`
+          : `<span class="badge badge-red">${UI.esc(d.name)}: ${emp.is_active ? 'sin permiso, retiro pendiente' : 'bloqueo pendiente'}</span>`).join('')}</div>` : ''}
         <h4 class="sheet-title">${emp.is_active ? `Últimos ${stats.total_days} días` : 'Últimos 30 días, hasta su retiro'}</h4>
         <div class="stat-grid compact">
           ${stat('Días asistidos', stats.days_present, `de ${stats.total_days}`)}
@@ -447,16 +447,16 @@ const EmployeesPage = {
           ${stat('Tardanzas', stats.days_late, stats.days_late === 1 ? 'día' : 'días')}
           ${stat('Horas trabajadas', stats.total_hours_worked ? stats.total_hours_worked.toLocaleString('es') : '—', stats.avg_hours_per_day ? `${stats.avg_hours_per_day.toLocaleString('es')} por día asistido` : '')}
         </div>
-        <h4 class="sheet-title">Últimas marcas</h4>
+        <h4 class="sheet-title">Últimas marcaciones</h4>
         ${UI.table([
           ['Fecha', r => new Date(r.event_time).toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short' }), 'cell-date'],
           ['Hora', r => new Date(r.event_time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }), 'cell-time'],
-          ['Tipo', r => `${types[r.event_type] || 'Marca'}${r.is_late && r.event_type === 'entry' ? ' <span class="badge badge-yellow">Tarde</span>' : ''} ${UI.rejected(r.rejected)}`],
+          ['Tipo', r => `${types[r.event_type] || 'Marcación'}${r.is_late && r.event_type === 'entry' ? ' <span class="badge badge-yellow">Tardanza</span>' : ''} ${UI.rejected(r.rejected)}`],
           ['Medio', r => `${UI.method(r.auth_method)}${r.device_name ? `<div class="cell-note">${UI.esc(r.device_name)}</div>` : ''}`],
         ], records)}`,
         `${isAdmin ? `
-          ${emp.is_active ? button('Registrar en la terminal', `EmployeesPage.enroll(${id})`) : ''}
-          ${item?.qr_enabled ? button('Imprimir carné', `EmployeesPage.showBadge(${id})`) : ''}` : ''}
+          ${emp.is_active ? button('Enrolar en la terminal', `EmployeesPage.enroll(${id})`) : ''}
+          ${item?.qr_enabled ? button('Imprimir credencial', `EmployeesPage.showBadge(${id})`) : ''}` : ''}
          ${button('Ver reporte', `Modal.close(); ReportsPage.openForEmployee(${id})`)}
          ${isAdmin ? button('Editar', `EmployeesPage.openForm(${id})`, 'btn-primary') : button('Cerrar', 'Modal.close()')}`);
       document.getElementById('modalBox').style.maxWidth = '680px';
@@ -498,7 +498,7 @@ const EmployeesPage = {
             <button type="button" class="btn btn-secondary btn-sm" onclick="EmployeesPage.startWebcam()">Usar cámara</button>
             <button type="button" class="btn btn-secondary btn-sm" onclick="EmployeesPage.captureFromDevice(this)">Tomar en la terminal</button>
           </div>
-          <div class="field-hint">Al guardar se envía al biométrico para el reconocimiento facial.</div>
+          <div class="field-hint">Al guardar se sincroniza con las terminales para el reconocimiento facial.</div>
         </div>
       </div>
       <div class="webcam" id="webcamContainer" style="display:none">
@@ -513,7 +513,7 @@ const EmployeesPage = {
         <div class="form-row">${input('fFirstName', 'Nombre', 'first_name')}${input('fLastName', 'Apellido', 'last_name')}</div>
         <div class="form-row">
           <div class="field"><label for="fCode">Código</label><input id="fCode" value="${v('employee_code')}" inputmode="numeric" placeholder="Solo números" ${id ? 'readonly' : ''} />
-            <div class="field-hint">${id ? 'No se puede cambiar.' : 'Es el número con el que lo identifica el biométrico.'}</div></div>
+            <div class="field-hint">${id ? 'No se puede cambiar.' : 'Es el número con el que lo identifica la terminal.'}</div></div>
           ${input('fPhone', 'Teléfono (opcional)', 'phone')}
         </div>
         ${input('fEmail', 'Correo (opcional)', 'email', 'type="email"')}
@@ -531,23 +531,23 @@ const EmployeesPage = {
           ${id ? `<div class="field"><label for="fIsActive">Estado</label><select id="fIsActive" onchange="EmployeesPage.paintDevices()"><option value="true">Activo</option><option value="false" ${emp.is_active ? '' : 'selected'}>Inactivo</option></select></div>` : ''}
         </div>
         ${id ? `<div class="field" id="fLastDayField" hidden><label for="fInactiveSince">Último día de trabajo</label><input id="fInactiveSince" type="date" max="${UI.isoDate()}" value="${emp.is_active ? UI.isoDate() : emp.inactive_since || ''}" />
-          <div class="field-hint">Sale en los reportes hasta ese día.${emp.is_active ? ' Al guardar ya no podrá marcar ni abrir puertas. Su rostro y su huella siguen en los biométricos, por si vuelve.' : emp.inactive_since ? '' : ' Sin esta fecha no aparece en ningún reporte.'}</div></div>` : ''}
+          <div class="field-hint">Sale en los reportes hasta ese día.${emp.is_active ? ' Al guardar ya no podrá marcar ni abrir puertas. Su rostro y su huella se conservan en las terminales, por si se reincorpora.' : emp.inactive_since ? '' : ' Sin esta fecha no aparece en ningún reporte.'}</div></div>` : ''}
       </section>
 
       ${this.devicesSection()}
 
       <section class="form-section">
-        <h4>Tarjeta, carné y huella</h4>
+        <h4>Credenciales</h4>
         <div class="rule-row">
-          <div class="rule-text"><strong>Carné con código QR</strong><span id="fQrHint">${emp?.qr_enabled ? 'Al desactivarlo se borra su código actual.' : 'Al activarlo se le asigna un código, si no tiene tarjeta.'}</span></div>
+          <div class="rule-text"><strong>Credencial QR</strong><span id="fQrHint">${emp?.qr_enabled ? 'Al desactivarla se elimina su código actual.' : 'Al activarla se asigna un código, si no tiene tarjeta.'}</span></div>
           <div class="rule-control">
             ${emp?.qr_enabled ? `<button type="button" class="btn btn-secondary btn-sm" onclick="EmployeesPage.regenerateQR(${id})">Cambiar código</button>` : ''}
-            ${UI.toggle('fQrEnabled', 'Carné con código QR', { checked: emp?.qr_enabled })}
+            ${UI.toggle('fQrEnabled', 'Credencial QR', { checked: emp?.qr_enabled })}
           </div>
         </div>
         <div class="field"><label for="fCard">Número de tarjeta (opcional)</label><div class="input-action"><input id="fCard" value="${v('card_number')}" ${emp?.qr_enabled ? 'readonly' : ''} />${emp?.qr_enabled ? '' : `<button type="button" class="btn btn-secondary" onclick="EmployeesPage.readCard(this, ${id})">Leer en la terminal</button>`}</div>
-          ${emp?.qr_enabled ? '<div class="field-hint">Es el código de su carné QR.</div>' : ''}</div>
-        <p class="field-hint">La huella se registra con el empleado ya guardado, con «Registrar en la terminal».</p>
+          ${emp?.qr_enabled ? '<div class="field-hint">Es el código de su credencial QR.</div>' : ''}</div>
+        <p class="field-hint">La huella se enrola después de guardar el empleado, con «Enrolar en la terminal».</p>
       </section>`,
       `<button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
        <button class="btn btn-primary" id="btnSaveEmployee" onclick="EmployeesPage.saveEmployee(${id})">Guardar</button>`);
@@ -556,7 +556,7 @@ const EmployeesPage = {
     if (id && this.devices.length) this.loadLive(id);
   },
 
-  // ── Dónde marca y por dónde entra ─────────────────────────────────────────
+  // ── Terminales y accesos autorizados ─────────────────────────────────────────
   devicesSection() {
     const can = Auth.canManageDevice(), readers = this.devices.filter(d => d.purpose !== 'access'), doors = this.devices.filter(d => d.purpose === 'access');
     const row = (d, control) => `<div class="rule-row">
@@ -565,17 +565,17 @@ const EmployeesPage = {
     </div>`;
     const none = (text, action) => `<p class="field-hint">${text} ${can ? action : ''}</p>`;
     return `<section class="form-section" id="fDevices">
-      <h4>Dónde marca y por dónde entra</h4>
-      ${can ? '' : '<p class="field-hint">Solo lo cambia quien administra los equipos.</p>'}
-      <h5>Biométricos de asistencia</h5>
-      ${readers.length ? `<p class="field-hint">Marca su entrada y su salida en los equipos elegidos. Al guardar se envían su nombre, foto y tarjeta.</p>
+      <h4>Terminales y accesos autorizados</h4>
+      ${can ? '' : '<p class="field-hint">Solo puede modificarlo quien administra las terminales.</p>'}
+      <h5>Terminales de asistencia</h5>
+      ${readers.length ? `<p class="field-hint">Registra su entrada y su salida en las terminales seleccionadas. Al guardar se sincronizan su nombre, foto y tarjeta.</p>
         <div id="fReaders" tabindex="-1">${readers.map(d => row(d, UI.toggle(`fDevice${d.id}`, `Marca en ${UI.esc(d.name)}`, { checked: d.rule !== 'block', disabled: !can, onchange: 'EmployeesPage.paintDevices()' }))).join('')}</div>`
-        : none('Todavía no hay biométricos registrados.', 'Se agregan en Biométricos.')}
+        : none('Aún no hay terminales registradas.', 'Se agregan en Terminales biométricas.')}
       <h5>Puertas</h5>
-      ${doors.length ? `<p class="field-hint">Solo le abren el paso: no cuentan para la asistencia.</p>
+      ${doors.length ? `<p class="field-hint">Solo controlan el acceso: no se incluyen en la asistencia.</p>
         ${doors.map(d => row(d, `<select id="fDevice${d.id}" class="form-control" aria-label="Acceso a ${UI.esc(d.name)}" onchange="EmployeesPage.paintDevices()" ${can ? '' : 'disabled'}>
           ${UI.options([{ id: 'department', name: 'Según su departamento' }, { id: 'allow', name: 'Permitir' }, { id: 'block', name: 'Bloquear' }], d.rule)}</select>`)).join('')}`
-        : none('Todavía no hay puertas registradas.', 'Se agregan en Biométricos, como equipo de solo acceso.')}
+        : none('Aún no hay puertas registradas.', 'Se agregan en Terminales biométricas, como terminal de solo acceso.')}
     </section>`;
   },
 
@@ -600,32 +600,32 @@ const EmployeesPage = {
   },
 
   doorState(d, active) {
-    if (!active) return 'No entra: está inactivo.';
+    if (!active) return 'Sin acceso: está inactivo.';
     const rule = this.chosenRule(d), byDepartment = d.department_ids.includes(Number(document.getElementById('fDept').value));
     const enters = rule === 'allow' || (rule === 'department' && byDepartment);
-    const text = rule === 'allow' ? 'Entra: tiene permiso individual.' : rule === 'block' ? 'No entra: tiene bloqueo individual.'
-      : byDepartment ? 'Entra: por su departamento.' : 'No entra: su departamento no tiene permiso.';
+    const text = rule === 'allow' ? 'Con acceso: permiso individual.' : rule === 'block' ? 'Sin acceso: bloqueo individual.'
+      : byDepartment ? 'Con acceso: por su departamento.' : 'Sin acceso: su departamento no está autorizado.';
     if (enters !== d.allowed || !this.editing) return text;
-    return text + (d.is_active === false ? ' El equipo está en pausa.' : enters && !d.synced ? ' Falta enviarlo al equipo.' : !enters && d.present && !d.blocked ? ' Todavía puede entrar: falta quitarlo del equipo.' : '');
+    return text + (d.is_active === false ? ' La terminal está en pausa.' : enters && !d.synced ? ' Sincronización pendiente.' : !enters && d.present && !d.blocked ? ' Conserva el acceso: retiro pendiente en la terminal.' : '');
   },
 
   readerState(d, active) {
     const marks = this.chosenRule(d) === 'allow', saved = d.rule !== 'block', live = this.live?.[d.id];
     if (!active) return 'No puede marcar: está inactivo. Su rostro y su huella se conservan.';
-    if (!this.editing) return marks ? 'Podrá marcar aquí al guardar.' : 'No se enviará a este equipo.';
-    if (marks !== saved || !this.editing.is_active) return marks ? 'Podrá marcar aquí al guardar.' : 'No podrá marcar aquí. Su rostro y su huella se conservan en el equipo.';
-    const wait = d.is_active === false ? ' El equipo está en pausa.' : live && !live.online ? ' El equipo no responde ahora.' : '';
-    if (!marks) return d.present && !d.blocked ? `Todavía puede marcar aquí: se bloquea cuando el equipo responda.${wait}` : `No marca aquí: el equipo no lo deja pasar.${wait}`;
-    if (!d.synced || (live?.online && !live.present)) return `Falta enviarlo a este equipo.${wait}`;
+    if (!this.editing) return marks ? 'Podrá marcar aquí al guardar.' : 'No se sincronizará con esta terminal.';
+    if (marks !== saved || !this.editing.is_active) return marks ? 'Podrá marcar aquí al guardar.' : 'No podrá marcar aquí. Su rostro y su huella se conservan en la terminal.';
+    const wait = d.is_active === false ? ' La terminal está en pausa.' : live && !live.online ? ' La terminal no responde en este momento.' : '';
+    if (!marks) return d.present && !d.blocked ? `Aún puede marcar aquí: se bloqueará al recuperar la conexión.${wait}` : `No marca aquí: está bloqueado en la terminal.${wait}`;
+    if (!d.synced || (live?.online && !live.present)) return `Sincronización pendiente con esta terminal.${wait}`;
     // Si el equipo no responde, lo que tenía en la última revisión
     const seen = live?.online ? live : d.last;
     if (!seen) return `Puede marcar aquí.${wait}`;
-    if (live?.online && !live.enters) return 'El equipo no lo deja pasar. Usa «Completar» en Biométricos.';
+    if (live?.online && !live.enters) return 'Está bloqueado en la terminal. Usa «Sincronizar» en Terminales biométricas.';
     const join = list => list.length > 1 ? `${list.slice(0, -1).join(', ')} y ${list.at(-1)}` : list[0];
     const has = [seen.face && 'rostro', seen.fingerprints && 'huella', seen.card && 'tarjeta'].filter(Boolean);
-    if (!has.length) return `Está en el equipo, pero sin rostro, huella ni tarjeta: todavía no puede marcar.${wait}`;
+    if (!has.length) return `Está registrado en la terminal, pero sin credenciales: aún no puede marcar.${wait}`;
     const lacks = [!seen.face && 'el rostro', !seen.fingerprints && 'la huella'].filter(Boolean);
-    return `Puede marcar con ${join(has)}.${lacks.length ? ` No tiene ${lacks.join(' ni ')} en este equipo.` : ''}${wait}`;
+    return `Puede marcar con ${join(has)}.${lacks.length ? ` No tiene ${lacks.join(' ni ')} en esta terminal.` : ''}${wait}`;
   },
 
   /* Lo que hay en cada equipo ahora. Llega después de abrir, para no demorar el formulario */
@@ -635,7 +635,7 @@ const EmployeesPage = {
       if (this.editing?.id !== id || !document.getElementById('fDevices')) return;
       this.live = Object.fromEntries(live.map(d => [d.id, d]));
       this.paintDevices();
-    } catch (e) { console.warn('No se pudo consultar a los equipos', e); }
+    } catch (e) { console.warn('No se pudo consultar a las terminales', e); }
   },
 
   /* Marca el dato rechazado junto a su campo. Sin campo conocido, avisa arriba */
@@ -678,7 +678,7 @@ const EmployeesPage = {
       : body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email) ? ['fEmail', 'Revisa el correo: no parece válido']
       : body.inactive_since === null && (this.editing.is_active || this.editing.inactive_since) ? ['fInactiveSince', 'Elige su último día de trabajo']
       : body.inactive_since > today ? ['fInactiveSince', 'No puede ser un día futuro']
-      : this.chosenReaders()?.length === 0 ? ['fReaders', 'Elige al menos un biométrico de asistencia que no esté en pausa. Si no, no podrá marcar.'] : [];
+      : this.chosenReaders()?.length === 0 ? ['fReaders', 'Selecciona al menos una terminal de asistencia activa. De lo contrario, no podrá marcar.'] : [];
     this.showProblem(field, problem);
     if (problem) return;
 
@@ -710,7 +710,7 @@ const EmployeesPage = {
           photoError = e.message;
         }
       }
-      if (deviceError) Toast.show(`Se guardó el empleado, pero no dónde marca o entra: ${UI.esc(deviceError)}`, 'warning', 7000);
+      if (deviceError) Toast.show(`Se guardó el empleado, pero no sus terminales y accesos: ${UI.esc(deviceError)}`, 'warning', 7000);
       if (photoError) Toast.show(`Se guardó el empleado, pero no la foto: ${UI.esc(photoError)}`, 'warning', 7000);
       if (!deviceError && !photoError) this.savedMessage(current, 'Empleado guardado');
       Modal.close();
@@ -749,7 +749,7 @@ const EmployeesPage = {
     if (this.webcamStream) return;
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      Toast.show('El navegador solo permite usar la cámara en una conexión segura (HTTPS). Elige un archivo o usa el biométrico.', 'error');
+      Toast.show('El navegador solo permite usar la cámara en una conexión segura (HTTPS). Elige un archivo o usa la terminal.', 'error');
       return;
     }
     
@@ -810,7 +810,7 @@ const EmployeesPage = {
     const readers = await this.captureDevices();
     if (!readers.length) return Toast.show('No hay terminales activas', 'warning');
     if (readers.length === 1) return run(readers[0]);
-    UI.menu(button, readers.map(d => ({ label: d.name, hint: d.is_online ? 'La persona está frente a esta terminal' : 'Sin conexión', run: () => run(d) })));
+    UI.menu(button, readers.map(d => ({ label: d.name, hint: d.is_online ? 'El empleado está frente a esta terminal' : 'Sin conexión', run: () => run(d) })));
   },
 
   async takeFace(device) {
@@ -823,7 +823,7 @@ const EmployeesPage = {
     this.stopWebcam();
     return this.pickDevice(button, async d => {
       button.classList.add('btn-loading');
-      Toast.show(`Pide a la persona que mire la cámara de ${UI.esc(d.name)}`, 'info', 7000);
+      Toast.show(`El empleado debe mirar la cámara de ${UI.esc(d.name)}`, 'info', 7000);
       try {
         this.setPhoto(await this.takeFace(d.id));
         Toast.show('Foto tomada. Revísala: se cambia al guardar', 'success');
@@ -857,7 +857,7 @@ const EmployeesPage = {
       const emp = await API.get(`/api/employees/${id}`);
       if (!emp) return;
       if (!emp.card_number) {
-        Toast.show("Este empleado no tiene código QR generado.", "error");
+        Toast.show("Este empleado no tiene credencial QR.", "error");
         return;
       }
       await UI.need('qr');
@@ -870,7 +870,7 @@ const EmployeesPage = {
       const photoSrc = emp.photo_path ? `/uploads/${emp.photo_path}` : null;
       const initial = emp.first_name.charAt(0);
       
-      Modal.open('Credencial / Gafete', `
+      Modal.open('Credencial QR', `
         <div style="display:flex; flex-direction:column; align-items:center;">
           <p style="font-size:0.8rem; color:var(--text-3); text-align:center; margin-bottom:20px;">
             Presiona el botón de abajo para imprimir esta credencial.
@@ -932,10 +932,10 @@ const EmployeesPage = {
   },
 
   generateBulkQR() {
-    Modal.confirm('¿Generar códigos QR?', 'Se dará un código a los empleados activos que no tienen tarjeta ni código, y se enviará a los biométricos. Las tarjetas que ya existen no cambian.', async () => {
+    Modal.confirm('¿Generar credenciales QR?', 'Se asignará una credencial a los empleados activos que no tienen tarjeta ni credencial QR, y se sincronizará con las terminales. Las tarjetas existentes no cambian.', async () => {
       try {
         const res = await API.post('/api/employees/bulk-qr-generate');
-        Toast.show(res.message || 'Códigos QR generados', 'success');
+        Toast.show(res.message || 'Credenciales QR generadas', 'success');
         this.loadTable();
       } catch (e) {
         Toast.show(e.message || 'No se pudieron generar los códigos', 'error');
@@ -945,7 +945,7 @@ const EmployeesPage = {
 
   async regenerateQR(id) {
     // confirm() del navegador: Modal.confirm cerraría el formulario que está abierto
-    if (!confirm('¿Cambiar el código QR? El carné que tiene impreso dejará de funcionar.')) return;
+    if (!confirm('¿Cambiar el código QR? La credencial impresa dejará de funcionar.')) return;
     try {
       const res = await API.post(`/api/employees/${id}/regenerate-qr`);
       Toast.show(res.message || 'Código cambiado', 'success');
@@ -966,11 +966,11 @@ const EmployeesPage = {
       close.style.display = 'none';
       try {
         const res = await API.post(url);
-        if (res.status !== 'success') throw new Error(res.message || 'El biométrico no completó la operación');
+        if (res.status !== 'success') throw new Error(res.message || 'La terminal no completó la operación');
         Toast.show(done(res), res.failed > 0 ? 'warning' : 'success');
         this.loadTable();
       } catch (e) {
-        Toast.show(e.message || 'No hay conexión con el biométrico', 'error');
+        Toast.show(e.message || 'No hay conexión con la terminal', 'error');
       } finally {
         Modal.close();
         close.style.display = '';
@@ -980,36 +980,36 @@ const EmployeesPage = {
 
   importFromDevice() {
     this.deviceTransfer({
-      title: '¿Traer empleados del biométrico?',
-      question: 'Se agregarán los que están en el equipo y no en el sistema. A los que ya existen solo se les completa la foto o la tarjeta que les falte.',
-      working: 'Trayendo empleados del biométrico',
+      title: '¿Importar empleados de la terminal?',
+      question: 'Se agregarán los usuarios de la terminal que no están en el sistema. En los empleados existentes solo se completan la foto o la tarjeta que falten.',
+      working: 'Importando empleados de la terminal',
       url: '/api/employees/import-from-device',
-      done: r => `Empleados creados: ${r.imported}. Tarjetas completadas: ${r.updated}. Fotos: ${r.photos_imported}. Total en el equipo: ${r.total_device_users}.`,
+      done: r => `Empleados creados: ${r.imported}. Tarjetas completadas: ${r.updated}. Fotos: ${r.photos_imported}. Total en la terminal: ${r.total_device_users}.`,
     });
   },
 
   exportToDevice() {
     this.deviceTransfer({
-      title: '¿Enviar todos al biométrico?',
-      question: 'Se enviarán <strong>todos</strong> los empleados activos con su información, tarjeta y foto. Los que ya están en el equipo se actualizarán.',
-      working: 'Enviando empleados al biométrico',
+      title: '¿Sincronizar a todos los empleados?',
+      question: 'Se sincronizarán <strong>todos</strong> los empleados activos con su información, tarjeta y foto. Los ya registrados en las terminales se actualizarán.',
+      working: 'Sincronizando empleados con las terminales',
       url: '/api/employees/export-all-to-device',
-      done: r => `Empleados enviados: ${r.synced} de ${r.total}. Fotos: ${r.photos}.${r.failed > 0 ? ` Fallaron: ${r.failed}.` : ''}`,
+      done: r => `Empleados sincronizados: ${r.synced} de ${r.total}. Fotos: ${r.photos}.${r.failed > 0 ? ` Con error: ${r.failed}.` : ''}`,
     });
   },
 
   async syncEmployeeToDevice(id) {
     const button = document.getElementById(`sync-badge-${id}`);
     button?.classList.add('btn-loading');
-    Toast.show('Enviando al biométrico…', 'info');
+    Toast.show('Sincronizando con las terminales…', 'info');
     try {
       const res = await API.post(`/api/employees/${id}/sync-to-device`);
-      if (!res.ok) throw new Error(res.message || 'No se pudo enviar al biométrico');
-      Toast.show(res.pending?.length ? `Enviado. Pendiente en: ${UI.esc(res.pending.join(', '))}` : 'Empleado enviado al biométrico', res.pending?.length ? 'warning' : 'success');
+      if (!res.ok) throw new Error(res.message || 'No se pudo sincronizar con la terminal');
+      Toast.show(res.pending?.length ? `Sincronizado. Pendiente en: ${UI.esc(res.pending.join(', '))}` : 'Empleado sincronizado', res.pending?.length ? 'warning' : 'success');
       this.loadTable();
     } catch (e) {
       button?.classList.remove('btn-loading');
-      Toast.show(e.message || 'No hay conexión con el biométrico', 'error');
+      Toast.show(e.message || 'No hay conexión con la terminal', 'error');
     }
   },
 
@@ -1021,23 +1021,23 @@ const EmployeesPage = {
     } catch (e) {
       return Toast.show(UI.esc(e.message), 'error');
     }
-    if (!readers.length) return Toast.show('Esta persona no marca en ninguna terminal activa', 'warning');
+    if (!readers.length) return Toast.show('El empleado no marca en ninguna terminal activa', 'warning');
     this._enroll = { id, emp, photo: null, card: null };
     const fingers = ['Pulgar', 'Índice', 'Medio', 'Anular', 'Meñique'];
     const hand = (name, first) => `<optgroup label="${name}">${fingers.map((f, i) => `<option value="${first + i}" ${first + i === 2 ? 'selected' : ''}>${f}</option>`).join('')}</optgroup>`;
     const choice = (kind, title, hint, off = false) => `<label class="choice"><input type="radio" name="enKind" value="${kind}" ${kind === start ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${title}<small>${hint}</small></span></label>`;
-    Modal.open('Registrar en la terminal', `
+    Modal.open('Enrolar en la terminal', `
       <div id="enSetup">
         <p class="form-intro">${isNew ? 'Empleado guardado. ' : ''}<strong>${UI.esc(UI.name(emp.full_name))}</strong> debe estar frente a la terminal.${isNew ? ' Si no está, puedes hacerlo después desde su ficha.' : ''}</p>
-        ${readers.length > 1 ? `<div class="field"><label for="enDevice">Dónde está la persona</label><select id="enDevice">${UI.options(readers)}</select><div class="field-hint">Después se envía a los demás equipos donde marca o entra.</div></div>` : `<input type="hidden" id="enDevice" value="${readers[0].id}">`}
-        <div class="choices" role="radiogroup" aria-label="Qué se registra">
-          ${choice('face', 'Rostro', emp.photo_path ? 'Cambia la foto que tiene ahora. Primero la ves y la confirmas.' : 'Todavía no tiene foto. Primero la ves y la confirmas.')}
-          ${choice('finger', 'Huella', 'La terminal puede pedir el mismo dedo 2 o 3 veces.')}
-          ${choice('card', 'Tarjeta', emp.qr_enabled ? 'Usa carné con código QR. Para usar una tarjeta, desactívalo en «Editar».' : emp.card_number ? `Reemplaza la ${UI.esc(emp.card_number)}.` : 'Se lee el número al acercarla.', emp.qr_enabled)}
+        ${readers.length > 1 ? `<div class="field"><label for="enDevice">Terminal</label><select id="enDevice">${UI.options(readers)}</select><div class="field-hint">Después se sincroniza con sus demás terminales.</div></div>` : `<input type="hidden" id="enDevice" value="${readers[0].id}">`}
+        <div class="choices" role="radiogroup" aria-label="Credencial que se enrola">
+          ${choice('face', 'Rostro', emp.photo_path ? 'Reemplaza la foto actual, con confirmación previa.' : 'Aún no tiene foto. Se confirma antes de guardarla.')}
+          ${choice('finger', 'Huella', 'La terminal puede solicitar el mismo dedo 2 o 3 veces.')}
+          ${choice('card', 'Tarjeta', emp.qr_enabled ? 'Usa credencial QR. Para asignar una tarjeta, desactívala en «Editar».' : emp.card_number ? `Reemplaza la ${UI.esc(emp.card_number)}.` : 'Se lee el número al acercarla.', emp.qr_enabled)}
         </div>
         <div class="field" id="enFingerField" hidden><label for="enFinger">Dedo</label><select id="enFinger">${hand('Mano derecha', 1)}${hand('Mano izquierda', 6)}</select></div>
       </div>
-      <div class="fp-progress" id="enWait" hidden aria-live="polite"><div class="spinner"></div><h3 id="enWaitTitle"></h3><p>La terminal espera unos 50 segundos. No cierres esta ventana: mientras tanto nadie puede marcar en ese equipo.</p></div>
+      <div class="fp-progress" id="enWait" hidden aria-live="polite"><div class="spinner"></div><h3 id="enWaitTitle"></h3><p>La terminal espera unos 50 segundos. No cierres esta ventana: durante ese tiempo no se puede marcar en esa terminal.</p></div>
       <div class="enroll-check" id="enCheck" hidden></div>`, `
       <button class="btn btn-secondary" id="enCancel" onclick="Modal.close()">${isNew ? 'Ahora no' : 'Cancelar'}</button>
       <button class="btn btn-secondary" id="enAgain" hidden>Repetir</button>
@@ -1064,12 +1064,12 @@ const EmployeesPage = {
   async enrollStart() {
     const el = key => document.getElementById(key), job = this._enroll;
     const kind = document.querySelector('[name=enKind]:checked').value, device_id = Number(el('enDevice').value), finger_id = Number(el('enFinger').value);
-    el('enWaitTitle').textContent = { face: 'Mira la cámara de la terminal', finger: 'Pon el dedo en el lector', card: 'Acerca la tarjeta a la terminal' }[kind];
+    el('enWaitTitle').textContent = { face: 'Mirar la cámara de la terminal', finger: 'Colocar el dedo en la terminal', card: 'Acercar la tarjeta a la terminal' }[kind];
     this.enrollShow('wait');
     try {
       if (kind === 'finger') {
         const res = await API.post(`/api/employees/${job.id}/fingerprint/enroll`, { finger_id, device_id });
-        return this.enrollDone(`Huella registrada${res?.quality != null ? ` (calidad: ${res.quality})` : ''}${res?.not_copied?.length ? `. No se pudo copiar a: ${UI.esc(res.not_copied.join(', '))}` : ''}`, res?.not_copied?.length ? 'warning' : 'success');
+        return this.enrollDone(`Huella enrolada${res?.quality != null ? ` (calidad: ${res.quality})` : ''}${res?.not_copied?.length ? `. No se pudo copiar a: ${UI.esc(res.not_copied.join(', '))}` : ''}`, res?.not_copied?.length ? 'warning' : 'success');
       }
       if (kind === 'face') job.photo = await this.takeFace(device_id);
       else job.card = (await API.post(`/api/employees/device-capture/card?employee_id=${job.id}`, { device_id })).card_number;
@@ -1077,7 +1077,7 @@ const EmployeesPage = {
       const check = el('enCheck');
       if (kind === 'face') {
         const now = job.emp.photo_path;
-        check.innerHTML = `<p class="form-intro">¿La cara se ve completa, de frente y con buena luz?</p>
+        check.innerHTML = `<p class="form-intro">¿El rostro se ve completo, de frente y con buena luz?</p>
           <div class="enroll-photos">${now ? `<figure><img src="/uploads/${UI.esc(now)}" alt=""><figcaption>Foto actual</figcaption></figure>` : ''}<figure><img id="enPhoto" alt="Foto tomada en la terminal"><figcaption>Foto nueva</figcaption></figure></div>`;
         el('enPhoto').src = URL.createObjectURL(job.photo);
       } else {
@@ -1106,11 +1106,11 @@ const EmployeesPage = {
         const form = new FormData();
         form.append('file', new File([job.photo], 'rostro.jpg', { type: 'image/jpeg' }));
         await API.postForm(`/api/employees/${job.id}/photo`, form);
-        this.enrollDone('Rostro registrado', 'success');
+        this.enrollDone('Rostro enrolado', 'success');
       } else {
         const saved = await API.put(`/api/employees/${job.id}`, { card_number: job.card });
         Modal.close();
-        this.savedMessage(saved, 'Tarjeta registrada');
+        this.savedMessage(saved, 'Tarjeta asignada');
         this.afterEnroll();
       }
     } catch (e) {

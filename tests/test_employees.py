@@ -315,7 +315,7 @@ def biometricos():
     ok("al crear sin un equipo nunca se le envía", r.status_code == 201 and both(901) == (True, False) and "901" not in door.users and not any("SetUp" in p for _, p in two.calls[calls:]), (r.text, two.users))
     ok("y no queda nada pendiente", r.json().get("pending_devices") == [] and r.json().get("synced_to_device") is True, r.text)
     r = new(902, "Ninguno", device_rules={str(ONE): "block", str(TWO): "block"})
-    ok("al crear exige al menos un biométrico", refused(r, "biométrico") and both(902) == (False, False) and not db.query(M.Employee).filter_by(employee_code="902").first(), r.text)
+    ok("al crear exige al menos un biométrico", refused(r, "terminal de asistencia") and both(902) == (False, False) and not db.query(M.Employee).filter_by(employee_code="902").first(), r.text)
     ok("al crear, un equipo inexistente se rechaza", refused(new(903, device_rules={"999": "block"})) and not db.query(M.Employee).filter_by(employee_code="903").first())
 
     # Desmarcar y volver a marcar
@@ -329,7 +329,7 @@ def biometricos():
     ok("los demás no cambian", enter(904) == (True, True) and get(a).get("pending_devices") == [])
     ok("queda en auditoría", db.query(M.AuditLog).filter(M.AuditLog.entity_id == str(a), M.AuditLog.details.like("%Lima%")).count() >= 1)
     r = rule(a, one="block")
-    ok("no se puede dejar sin ningún biométrico", refused(r, "biométrico") and enter(900) == (True, False) and shown(a)["Principal"] == ("allow", True), r.text)
+    ok("no se puede dejar sin ningún biométrico", refused(r, "terminal de asistencia") and enter(900) == (True, False) and shown(a)["Principal"] == ("allow", True), r.text)
     ok("se puede cambiar de uno a otro de una vez", rule(a, one="block", two="allow").status_code == 200 and enter(900) == (False, True), shown(a))
     rule(a, one="allow", two="block")
 
@@ -411,7 +411,7 @@ def biometricos():
     # En pausa
     r = api.post(f"/api/device/devices/{TWO}/pause").json()
     ok("en pausa: nadie depende solo de él", r.get("only_here") == 0, r)
-    ok("un equipo en pausa no basta para marcar", refused(rule(a, one="block"), "biométrico"))
+    ok("un equipo en pausa no basta para marcar", refused(rule(a, one="block"), "terminal de asistencia"))
     rule(a, two="block")
     ok("en pausa queda pendiente", enter(900) == (True, True) and get(a).get("open_devices") == ["Lima"], get(a))
     api.post(f"/api/device/devices/{TWO}/activate")

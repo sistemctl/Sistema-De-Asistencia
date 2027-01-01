@@ -183,7 +183,7 @@ class HikvisionClient:
         r.raise_for_status()
         user = self.find_user(user_id)
         if not user or not self.is_expired(user):
-            raise RuntimeError("el equipo no guardó el bloqueo")
+            raise RuntimeError("la terminal no guardó el bloqueo")
         return True
 
     def user_counts(self) -> dict:
@@ -361,27 +361,27 @@ class HikvisionClient:
 
                 # Mapeo de errores comunes de Hikvision
                 error_mappings = {
-                    "noFaceDetected": "No se detectó ningún rostro en la foto. Asegúrese de que el rostro esté descubierto y de frente.",
+                    "noFaceDetected": "No se detectó ningún rostro en la foto. El rostro debe estar descubierto y de frente.",
                     "faceQualityBad": "La calidad de la imagen es insuficiente (puede estar borrosa, mal iluminada o de lado).",
                     "faceSizeTooSmall": "El rostro en la imagen es demasiado pequeño.",
                     "faceSizeTooLarge": "El rostro en la imagen es demasiado grande.",
-                    "imageSizeLimit": "El tamaño de la imagen supera el límite permitido por el dispositivo.",
-                    "photoSizeError": "El tamaño de la imagen supera el límite permitido por el dispositivo.",
-                    "invalidPhotoFormat": "El formato del archivo no es compatible. Suba una foto en formato JPG/JPEG estándar.",
-                    "SubpicAnalysisModelingError": "El equipo no pudo procesar el rostro de esta imagen. Use una foto más nítida, de frente y bien iluminada.",
-                    "faceSubjectAlreadyExist": "Este rostro ya está registrado en el dispositivo."
+                    "imageSizeLimit": "El tamaño de la imagen supera el límite permitido por la terminal.",
+                    "photoSizeError": "El tamaño de la imagen supera el límite permitido por la terminal.",
+                    "invalidPhotoFormat": "El formato del archivo no es compatible. Usa una foto en formato JPG/JPEG.",
+                    "SubpicAnalysisModelingError": "La terminal no pudo procesar el rostro de esta imagen. Usa una foto más nítida, de frente y bien iluminada.",
+                    "faceSubjectAlreadyExist": "Este rostro ya está registrado en la terminal."
                 }
 
                 msg = error_mappings.get(sub_code)
                 if msg:
-                    raise Exception(f"El dispositivo rechazó la foto: {msg} (código: {sub_code})")
+                    raise Exception(f"La terminal rechazó la foto: {msg} (código: {sub_code})")
                 elif status_str:
-                    raise Exception(f"El dispositivo rechazó la foto: {status_str} (código: {sub_code or 'N/A'})")
+                    raise Exception(f"La terminal rechazó la foto: {status_str} (código: {sub_code or 'N/A'})")
             except Exception as json_err:
-                if "El dispositivo rechazó" in str(json_err):
+                if "La terminal rechazó" in str(json_err):
                     raise json_err
             # Si no pudimos parsear el JSON o no coincide, lanzar el error genérico
-            raise Exception(f"Error HTTP {r.status_code} al subir la foto al biométrico: {r.text or str(e)}")
+            raise Exception(f"Error HTTP {r.status_code} al enviar la foto a la terminal: {r.text or str(e)}")
 
     def _stored_face(self, user_id: str) -> Optional[bytes]:
         """El rostro que el equipo tiene ahora, para devolverlo si no acepta el nuevo."""
@@ -432,7 +432,7 @@ class HikvisionClient:
                     kind = "binary"
                     r = start_capture()
                     continue
-                raise Exception("El equipo tomó la foto, pero no la entregó. Inténtalo de nuevo.")
+                raise Exception("La terminal tomó la foto, pero no la entregó. Inténtalo de nuevo.")
             # Al agotarse la espera, algunos equipos tardan unos segundos en soltar la cámara
             if found.get("subStatusCode") in ("captureTimeout", "deviceBusy") and time.monotonic() + 5 < end:
                 time.sleep(2 if found["subStatusCode"] == "deviceBusy" else 0.5)
@@ -440,11 +440,11 @@ class HikvisionClient:
                 continue
             if not r.ok or "captureProgress" not in found:
                 logger.warning(f"Captura de rostro: respuesta {r.status_code} {r.headers.get('Content-Type')} {r.text[:300]}")
-                reason = {"deviceBusy": "El equipo está ocupado. Espera unos segundos e inténtalo de nuevo.", "notSupport": "Este equipo no permite tomar el rostro desde el sistema.",
-                          "captureTimeout": "Nadie se puso frente a la cámara a tiempo."}.get(found.get("subStatusCode"), "El equipo no tomó la foto. Pide a la persona que mire de frente y quítale gorra o tapabocas.")
+                reason = {"deviceBusy": "La terminal está ocupada. Espera unos segundos e inténtalo de nuevo.", "notSupport": "Esta terminal no permite enrolar el rostro desde el sistema.",
+                          "captureTimeout": "Tiempo agotado: la cámara no detectó ningún rostro."}.get(found.get("subStatusCode"), "La terminal no tomó la foto. El empleado debe mirar de frente, sin gorra ni tapabocas.")
                 raise Exception(reason)
             if time.monotonic() > end:
-                raise Exception("Nadie se puso frente a la cámara a tiempo.")
+                raise Exception("Tiempo agotado: la cámara no detectó ningún rostro.")
             time.sleep(1)
             r = self.session.get(f"{self.base_url}/AccessControl/CaptureFaceData/Progress", timeout=self.timeout)
 
@@ -456,7 +456,7 @@ class HikvisionClient:
             try:
                 r = self.session.get(f"{self.base_url}/AccessControl/CaptureCardInfo?format=json", timeout=max(1, end - time.monotonic()) + 2)
             except requests.exceptions.Timeout:
-                raise Exception("No se acercó ninguna tarjeta a tiempo.")
+                raise Exception("Tiempo agotado: no se detectó ninguna tarjeta.")
             try:
                 data = r.json()
             except ValueError:
@@ -465,9 +465,9 @@ class HikvisionClient:
             if r.ok and number:
                 return number
             if data.get("subStatusCode") == "notSupport":
-                raise Exception("Este equipo no permite leer tarjetas desde el sistema.")
+                raise Exception("Esta terminal no permite leer tarjetas desde el sistema.")
             if time.monotonic() + 1 > end:
-                raise Exception("No se acercó ninguna tarjeta a tiempo.")
+                raise Exception("Tiempo agotado: no se detectó ninguna tarjeta.")
             time.sleep(1)
 
     # ── Huella dactilar ───────────────────────────────────────────────────────
@@ -527,15 +527,15 @@ class HikvisionClient:
 
         if not finger_data:
             error_mappings = {
-                "fingerprintQualityLow": "La calidad de la huella es baja. Intente de nuevo, limpio y presionando bien el dedo.",
-                "lowFingerprintQuality": "La calidad de la huella es baja. Intente de nuevo, limpio y presionando bien el dedo.",
-                "captureFingerprintFail": "No se pudo capturar la huella. Vuelva a intentarlo.",
-                "deviceBusy": "El equipo está ocupado. Espere unos segundos e intente de nuevo.",
-                "notSupport": "El equipo no soporta la captura remota de huella.",
-                "captureTimeout": "Se agotó el tiempo de espera. No se detectó ningún dedo en el lector.",
+                "fingerprintQualityLow": "La calidad de la huella es baja. Inténtalo de nuevo con el dedo limpio y bien apoyado.",
+                "lowFingerprintQuality": "La calidad de la huella es baja. Inténtalo de nuevo con el dedo limpio y bien apoyado.",
+                "captureFingerprintFail": "No se pudo capturar la huella. Inténtalo de nuevo.",
+                "deviceBusy": "La terminal está ocupada. Espera unos segundos e inténtalo de nuevo.",
+                "notSupport": "La terminal no admite la captura remota de huella.",
+                "captureTimeout": "Tiempo agotado: no se detectó ningún dedo.",
             }
             msg = error_mappings.get(sub_code) or status_str or "No se detectó ninguna huella."
-            raise Exception(f"El terminal no capturó la huella: {msg} (código: {sub_code or 'N/A'})")
+            raise Exception(f"La terminal no capturó la huella: {msg} (código: {sub_code or 'N/A'})")
 
         try:
             quality = int(quality) if quality is not None else None
@@ -574,7 +574,7 @@ class HikvisionClient:
             sub = data.get("subStatusCode")
             msg = data.get("errorMsg") or data.get("statusString") or (r.text or "")[:300]
             logger.error(f"FingerPrintDownload rechazado ({r.status_code}) para {user_id}: {r.text[:400]}")
-            raise Exception(f"El equipo rechazó guardar la huella: {msg} (código: {sub or r.status_code})")
+            raise Exception(f"La terminal rechazó guardar la huella: {msg} (código: {sub or r.status_code})")
         return data
 
     def get_fingerprints(self, user_id: str) -> list[dict]:
@@ -615,7 +615,7 @@ class HikvisionClient:
             sub = data.get("subStatusCode")
             msg = data.get("errorMsg") or data.get("statusString") or (r.text or "")[:300]
             logger.error(f"FingerPrint/Delete rechazado ({r.status_code}) para {user_id}: {r.text[:400]}")
-            raise Exception(f"El equipo rechazó eliminar la huella: {msg} (código: {sub or r.status_code})")
+            raise Exception(f"La terminal rechazó eliminar la huella: {msg} (código: {sub or r.status_code})")
         return data
 
     # ── Eventos de acceso / asistencia ────────────────────────────────────────
@@ -839,7 +839,7 @@ class HikvisionClient:
 
         Si ya está en hora no se toca: así un equipo que la toma de internet (NTP) lo sigue haciendo."""
         if abs(self.clock_drift()) <= 30:
-            return {"status": "success", "message": "El equipo ya estaba en hora"}
+            return {"status": "success", "message": "La terminal ya tenía la hora correcta"}
         now = datetime.now(ZoneInfo(TIMEZONE))
         offset = int(now.utcoffset().total_seconds() // 60)
         # El equipo escribe la zona con el signo invertido: UTC-5 es CST+5:00:00
@@ -855,7 +855,7 @@ class HikvisionClient:
         r.raise_for_status()
         drift = self.clock_drift()
         if abs(drift) > 60:
-            raise Exception("El equipo aceptó la orden, pero su hora sigue sin coincidir con la del servidor.")
+            raise Exception("La terminal aceptó la orden, pero su hora sigue sin coincidir con la del servidor.")
         return {"status": "success", "message": "Hora ajustada"}
 
     def get_verify_mode(self) -> str:

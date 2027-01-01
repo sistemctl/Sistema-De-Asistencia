@@ -64,7 +64,7 @@ ID2 = r.json()["id"]
 S.sync_job()
 ok("en pausa no descarga marcas", not [c for c in two.calls if "AcsEvent" in c[1]])
 r = api.post(f"/api/device/devices/{ID2}/activate")
-ok("con un número ajeno no se activa", r.status_code == 409 and "otra persona" in r.json()["detail"], r.text)
+ok("con un número ajeno no se activa", r.status_code == 409 and "otro empleado" in r.json()["detail"], r.text)
 two.users["1002"]["name"] = "Nombre2 Prueba"
 two.clock_locked = True
 ok("si no se puede ajustar la hora no se activa", api.post(f"/api/device/devices/{ID2}/activate").status_code == 424)

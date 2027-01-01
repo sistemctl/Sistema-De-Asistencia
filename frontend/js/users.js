@@ -16,16 +16,16 @@ const UsersPage = {
     ['perm_manage_employees', 'pManageEmployees', 'Gestionar empleados', ['hr_admin', 'admin']],
     ['perm_manage_schedules', 'pManageSchedules', 'Gestionar horarios', ['hr_admin', 'admin']],
     ['perm_manage_attendance', 'pManageAttendance', 'Gestionar asistencia', ['hr_admin', 'admin']],
-    ['perm_sync_device', 'pSyncDevice', 'Sincronizar el biométrico', ['hr_admin', 'admin']],
+    ['perm_sync_device', 'pSyncDevice', 'Sincronizar las terminales', ['hr_admin', 'admin']],
     ['perm_manage_users', 'pManageUsers', 'Gestionar usuarios', ['hr_admin', 'admin']],
     ['perm_manage_settings', 'pManageSettings', 'Cambiar reglas y configuración', ['admin']],
-    ['perm_manage_device', 'pManageDevice', 'Configurar el biométrico', ['admin']],
+    ['perm_manage_device', 'pManageDevice', 'Configurar las terminales', ['admin']],
   ],
 
   async renderList(container) {
     container.innerHTML = `
       <div class="list-head">
-        <p>Personas que pueden entrar al sistema. No son los empleados que marcan asistencia.</p>
+        <p>Cuentas con acceso al sistema. Son independientes de los empleados que marcan asistencia.</p>
         <button class="btn btn-primary" id="btnNewUser" data-main>${Icons.plus()} Nuevo usuario</button>
       </div>
       <div class="table-card"><div class="table-wrap">
@@ -130,7 +130,7 @@ const UsersPage = {
         <div class="check-grid" id="uPerms">
           ${this.permissions.map(([field, pid, name, allowed]) => `<label><input type="checkbox" id="${pid}" ${(u ? u[field] : allowed.includes(role)) ? 'checked' : ''}> ${name}</label>`).join('')}
         </div>
-        ${u ? UI.settingRow('Cuenta activa', 'Si la apagas, no podrá entrar al sistema.', '', 'uIsActive') : ''}
+        ${u ? UI.settingRow('Cuenta activa', 'Si se desactiva, no podrá acceder al sistema.', '', 'uIsActive') : ''}
       </div>`, `
       <button class="btn btn-secondary" onclick="Modal.close()">Cancelar</button>
       <button class="btn btn-primary" id="btnSaveUser" onclick="UsersPage.saveUser(${u ? u.id : 'null'})">Guardar</button>`);

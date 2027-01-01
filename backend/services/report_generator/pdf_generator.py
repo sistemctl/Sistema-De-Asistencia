@@ -240,9 +240,9 @@ def _day_table(days: list, columns: Optional[list], total: dict) -> tuple:
     shifts = shifts_of(days)
     first, last = days[0]["date"], days[-1]["date"]
     today = get_local_now().date().isoformat()
-    heads = [("period", "Fecha", 2.4), ("schedule", "Turno", 4.2), ("punches", "Entrada", 2.6), ("punches", "Sale a almorzar", 2.4),
-             ("punches", "Regresa", 2.6), ("punches", "Salida", 2.4), ("hours", "Horas", 2.3), ("status", "Estado", 3.4)]
-    hidden = set() if split else {"Sale a almorzar", "Regresa"}
+    heads = [("period", "Fecha", 2.4), ("schedule", "Turno", 4.2), ("punches", "Entrada", 2.6), ("punches", "Salida a almuerzo", 3.0),
+             ("punches", "Regreso de almuerzo", 3.7), ("punches", "Salida", 2.4), ("hours", "Horas", 2.3), ("status", "Estado", 3.4)]
+    hidden = set() if split else {"Salida a almuerzo", "Regreso de almuerzo"}
     if len(shifts) < 2:
         hidden.add("Turno")
     keep = [i for i, (key, title, _) in enumerate(heads) if title not in hidden and (not columns or key in columns)]
@@ -256,7 +256,7 @@ def _day_table(days: list, columns: Optional[list], total: dict) -> tuple:
         # Hoy todavía puede marcar: no se dice que falta
         missing = s["is_present"] and s["missing_punches"] and not s["justification"] and s["date"] < today
 
-        def mark(key, late=0, label="Falta"):
+        def mark(key, late=0, label="Sin marcación"):
             text = _clock(p[key])
             return f"{text} · {late} min" if text and late else text or (label if missing else "—")
 
@@ -264,11 +264,11 @@ def _day_table(days: list, columns: Optional[list], total: dict) -> tuple:
         if first[:7] != last[:7]:
             label += f" {MONTHS[day.month - 1][:3]}" + (f" {day.year}" if first[:4] != last[:4] else "")
         cells = [label, _shift_text((s["schedule_name"], s["work_start"], s["work_end"]))[:34] if s["schedule_type"] not in ("off", "none") else "—",
-                 mark("entry_1", late_in, "Falta la entrada"), mark("exit_1") if is_split else "—", mark("entry_2", late_back) if is_split else "—",
-                 mark(exit_key, label="Falta la salida"), _hours(s["minutes_worked"]), status]
+                 mark("entry_1", late_in, "Sin entrada"), mark("exit_1") if is_split else "—", mark("entry_2", late_back) if is_split else "—",
+                 mark(exit_key, label="Sin salida"), _hours(s["minutes_worked"]), status]
         for column, i in enumerate(keep):
             text = cells[i]
-            if heads[i][0] == "punches" and ("min" in text or text.startswith("Falta")):
+            if heads[i][0] == "punches" and ("min" in text or text.startswith("Sin ")):
                 style.append(("TEXTCOLOR", (column, n), (column, n), AMBER))
             if heads[i][0] == "status":
                 style += [("TEXTCOLOR", (column, n), (column, n), colors.HexColor(TEXT[kind])), ("FONTNAME", (column, n), (column, n), "Helvetica-Bold")]
@@ -281,11 +281,11 @@ def _day_table(days: list, columns: Optional[list], total: dict) -> tuple:
 
 def _group_table(rows: list, columns: Optional[list], total: dict) -> tuple:
     """Columnas, filas, total y estilos por semana o por mes: cada fila cuenta sus días."""
-    heads = [("period", "Período", 4.6), ("status", "Asistió", 2.2), ("status", "A tiempo", 2.2), ("status", "Tarde", 2.2),
-             ("status", "Ausente", 2.2), ("status", "Sin marcar", 2.2), ("hours", "Horas", 2.6)]
-    hidden = set() if total["unmarked"] else {"Sin marcar"}
+    heads = [("period", "Período", 4.6), ("status", "Asistió", 2.2), ("status", "A tiempo", 2.2), ("status", "Tardanza", 2.2),
+             ("status", "Ausente", 2.2), ("status", "Sin marcación", 2.4), ("hours", "Horas", 2.6)]
+    hidden = set() if total["unmarked"] else {"Sin marcación"}
     if not total["attended_fixed"]:
-        hidden |= {"A tiempo", "Tarde"}
+        hidden |= {"A tiempo", "Tardanza"}
     keep = [i for i, (key, title, _) in enumerate(heads) if title not in hidden and (not columns or key in columns)]
 
     def cells(c, label):
@@ -308,7 +308,7 @@ def _person_page(rows: list, granularity: str, columns: Optional[list], cfg: dic
         schedule = "Varios turnos" if daily else " / ".join(map(_shift_text, shifts[:3])) + (" y otros" if len(shifts) > 3 else "")
     else:
         schedule = _shift_text(shifts[0]) if shifts else "Sin horario asignado"
-    facts = [("Código", first["employee_code"]), ("Área", (first["department"] or "").strip(" -")), ("Cargo", extra.get("position")), ("Horario", schedule)]
+    facts = [("Código", first["employee_code"]), ("Departamento", (first["department"] or "").strip(" -")), ("Cargo", extra.get("position")), ("Horario", schedule)]
     photo = _picture(first.get("photo_path"), square=True)
     page = [_Header(cfg, period, _name(first["employee_name"]), [(k, str(v)) for k, v in facts if v], photo), Spacer(1, 0.3 * cm)]
 
@@ -318,7 +318,7 @@ def _person_page(rows: list, granularity: str, columns: Optional[list], cfg: dic
         ("—" if rate is None else f"{rate:g} %".replace(".", ","), "Puntualidad", "Sin hora fija" if rate is None and total["attended"] else ""),
         (total["late"], "Tardanzas", f"{_hours(total['late_minutes']).removeprefix('0 h ')} en total" if total["late_minutes"] else ""),
         (total["absent"], "Ausencias", ""),
-        (total["unmarked"], "Sin marcar", ""),
+        (total["unmarked"], "Sin marcación", ""),
         (_hours(total["minutes_worked"]), "Horas trabajadas", ""),
     ]
     cards = Table([[str(f[i]) for f in figures] for i in range(3)], colWidths=[WIDTH * w for w in (.155, .155, .165, .155, .155, .215)], rowHeights=[23, 11, 12])
@@ -331,8 +331,8 @@ def _person_page(rows: list, granularity: str, columns: Optional[list], cfg: dic
         ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
     ]))
     page += [cards, Spacer(1, 0.3 * cm), _ShareBar([
-        ("ontime", "A tiempo" if total["attended_fixed"] else "Asistió", total["ontime"]), ("extra", "Asistió en descanso o festivo", total["present"] - total["attended"]), ("late", "Tarde", total["late"]), ("absent", "Ausente", total["absent"]),
-        ("unmarked", "Sin marcar", total["unmarked"]),
+        ("ontime", "A tiempo" if total["attended_fixed"] else "Asistió", total["ontime"]), ("extra", "Asistió en descanso o festivo", total["present"] - total["attended"]), ("late", "Tardanza", total["late"]), ("absent", "Ausente", total["absent"]),
+        ("unmarked", "Sin marcación", total["unmarked"]),
         ("pending", "Pendiente", total["pending"]),
         ("off", "Descanso, festivo o novedad", total["days"] - sum(total[key] for key in ("present", "absent", "unmarked", "pending"))),
     ]), Spacer(1, 0.2 * cm)]
@@ -356,9 +356,9 @@ def _person_page(rows: list, granularity: str, columns: Optional[list], cfg: dic
     page.append(table)
     notes = []
     if total["unmarked"]:
-        notes.append("<b>Sin marcar:</b> no hay marcas y ese día no tenía una hora fija de entrada, por eso no se cuenta como ausencia.")
+        notes.append("<b>Sin marcación:</b> no hay marcaciones y el día no tenía una hora fija de entrada, por lo que no se registra como ausencia.")
     if total["incomplete"]:
-        notes.append(f"En {total['incomplete']} {'día falta' if total['incomplete'] == 1 else 'días falta'} alguna marca: sus horas pueden estar incompletas{' y, si falta la de entrada, no se cuenta como tarde' if total['attended_fixed'] else ''}.")
+        notes.append(f"En {total['incomplete']} {'día falta' if total['incomplete'] == 1 else 'días falta'} alguna marcación: las horas pueden estar incompletas{' y, si falta la de entrada, no se registra tardanza' if total['attended_fixed'] else ''}.")
     return page + [Spacer(1, 5)] * bool(notes) + [Paragraph(n, NOTE) for n in notes]
 
 
@@ -516,7 +516,7 @@ def generate_absences_pdf(absences: list, date_str: str) -> bytes:
     )
     
     elements = [
-        Paragraph("REPORTE DIARIO DE AUSENCIAS DETECTADAS", title_style),
+        Paragraph("REPORTE DIARIO DE AUSENCIAS", title_style),
         Paragraph(f"Fecha de reporte: <b>{date_str}</b> — Total ausencias: <b>{len(absences)}</b>", sub_style),
         Spacer(1, 0.2*cm),
         Paragraph(f"Sistema: {cfg.get('system_name')} | Empresa: {cfg.get('company_name')}", sub_style),

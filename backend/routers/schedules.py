@@ -101,7 +101,7 @@ def delete_schedule(schedule_id: int, db: Session = Depends(get_db), user=Depend
         raise HTTPException(
             status_code=400,
             detail=f"No se puede eliminar el horario porque está asignado como horario base a: {names_str}. "
-                   f"Reasigne o deje sin horario a estos empleados antes de eliminarlo."
+                   f"Asígnales otro horario antes de eliminarlo."
         )
 
     # 2. Validar uso en la planificación futura del calendario semanal
@@ -120,7 +120,7 @@ def delete_schedule(schedule_id: int, db: Session = Depends(get_db), user=Depend
         raise HTTPException(
             status_code=400,
             detail=f"No se puede eliminar el horario porque está planificado en el calendario de: {names_str}. "
-                   f"Limpie o cambie los turnos de estos empleados en el Calendario Semanal antes de eliminarlo."
+                   f"Cambia esos turnos en «Programación semanal» antes de eliminarlo."
         )
         
     name = schedule.name

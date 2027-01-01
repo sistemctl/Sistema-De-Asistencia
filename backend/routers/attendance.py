@@ -50,7 +50,7 @@ def create_manual_punch(
         AttendanceRecord.event_time == data.event_time
     ).first()
     if exists:
-        raise HTTPException(status_code=400, detail="Ya existe un registro en esta fecha y hora para este empleado")
+        raise HTTPException(status_code=400, detail="Ya existe una marcación en esta fecha y hora para este empleado")
 
     # Determine late status if entry
     is_late = False
@@ -286,8 +286,8 @@ def export_rejected(rows=Depends(_rejected)):
 
     book = Workbook()
     sheet = book.active
-    sheet.title = "Lecturas rechazadas"
-    sheet.append(["Fecha", "Hora", "Código", "Nombre", "Departamento", "Terminal", "Medio", "Motivo", "Única del día"])
+    sheet.title = "Marcaciones observadas"
+    sheet.append(["Fecha", "Hora", "Código", "Nombre", "Departamento", "Terminal", "Autenticación", "Motivo", "Única del día"])
     for cell in sheet[1]:
         cell.font = Font(bold=True)
     for r in rows:
@@ -304,7 +304,7 @@ def export_rejected(rows=Depends(_rejected)):
     book.save(output)
     output.seek(0)
     return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                             headers={"Content-Disposition": f'attachment; filename="lecturas_rechazadas_{date.today()}.xlsx"'})
+                             headers={"Content-Disposition": f'attachment; filename="marcaciones_observadas_{date.today()}.xlsx"'})
 
 
 def _serialize(r: AttendanceRecord) -> dict:
@@ -405,7 +405,7 @@ async def create_or_update_justification(
 
     from backend.services.audit import log_action
     action_type = "UPDATE" if just.id else "CREATE"
-    log_action(db, current_user.id, action_type, "AttendanceJustification", str(just.id), f"Justificada inasistencia/retardo para {emp.full_name} el día {date}")
+    log_action(db, current_user.id, action_type, "AttendanceJustification", str(just.id), f"Justificada ausencia o tardanza de {emp.full_name} el día {date}")
 
     return just
 

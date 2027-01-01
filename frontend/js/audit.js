@@ -5,13 +5,13 @@ const AuditPage = {
 
   actions: {
     CREATE: ['Creación', 'green'], UPDATE: ['Cambio', 'blue'], DELETE: ['Eliminación', 'red'],
-    DEVICE_CONTROL: ['Control del equipo', 'purple'], SYNC: ['Envío al biométrico', 'gray'],
+    DEVICE_CONTROL: ['Control de la terminal', 'purple'], SYNC: ['Sincronización', 'gray'],
     EXPORT: ['Descarga', 'gray'], RESTORE: ['Restauración', 'yellow'],
   },
   entities: {
     Employee: 'Empleados', AttendanceRecord: 'Marcaciones', AttendanceJustification: 'Justificaciones',
-    Department: 'Departamentos', Position: 'Cargos', SystemConfig: 'Configuración', Device: 'Biométrico',
-    Database: 'Copias de seguridad', System: 'Limpieza de datos', Schedule: 'Horarios', DailySchedule: 'Turnos por día',
+    Department: 'Departamentos', Position: 'Cargos', SystemConfig: 'Configuración', Device: 'Terminal biométrica',
+    Database: 'Copias de seguridad', System: 'Retención de datos', Schedule: 'Horarios', DailySchedule: 'Turnos por día',
   },
 
   async render(containerId = 'pageContent') {
@@ -89,7 +89,7 @@ const AuditPage = {
     } catch (e) {
       console.error(e);
       const tbody = document.getElementById('auditTableBody');
-      if (tbody) tbody.innerHTML = `<tr><td colspan="5">${UI.empty('No se pudo cargar el historial', UI.esc(e.message))}</td></tr>`;
+      if (tbody) tbody.innerHTML = `<tr><td colspan="5">${UI.empty('No se pudo cargar la auditoría', UI.esc(e.message))}</td></tr>`;
     }
   },
 
@@ -115,7 +115,7 @@ const AuditPage = {
     button.disabled = true;
     try {
       await UI.download(`/api/audit/export?${this.query()}`, `auditoria_${UI.isoDate()}.csv`);
-      Toast.show('Historial exportado', 'success');
+      Toast.show('Auditoría exportada', 'success');
     } catch (e) {
       Toast.show(UI.esc(e.message), 'error');
     } finally {

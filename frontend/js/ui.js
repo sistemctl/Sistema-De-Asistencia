@@ -237,7 +237,7 @@ const UI = {
   },
 
   /* Fila de configuración: texto a la izquierda, control e interruptor a la derecha */
-  rejected: why => why ? `<span class="badge badge-gray rejected" title="${UI.esc(why)}. Cuenta como marca.">Lectura rechazada</span>` : '',
+  rejected: why => why ? `<span class="badge badge-gray rejected" title="${UI.esc(why)}. Se incluye en la asistencia.">Marcación observada</span>` : '',
 
   settingRow(title, hint, control = '', toggleId = '') {
     return `
@@ -387,9 +387,9 @@ const UI = {
     const badge = (color, text) => `<span class="badge badge-${color}">${text}</span>`;
 
     let status;
-    if (hasPunch) status = r.is_late && !r.justification ? badge('yellow', 'Tarde') : badge('green', 'Presente');
+    if (hasPunch) status = r.is_late && !r.justification ? badge('yellow', 'Tardanza') : badge('green', 'Presente');
     else if (r.is_holiday) status = badge('purple', 'Festivo');
-    else if (r.unmarked) status = badge('gray', 'Sin marcar');
+    else if (r.unmarked) status = badge('gray', 'Sin marcación');
     else if (r.pending) status = badge('gray', 'Pendiente');
     else if (r.is_off) status = badge('gray', 'Descanso');
     else status = badge('red', 'Ausente');
@@ -400,12 +400,12 @@ const UI = {
       const time = new Date(p[key]).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
       return `<span class="cell-time">${time}</span>`
         + (methods[key] ? `<div class="cell-note">${UI.method(methods[key])}</div>` : '')
-        + (lateMinutes ? `<div class="cell-note warning">${lateMinutes} min tarde</div>` : '');
+        + (lateMinutes ? `<div class="cell-note warning">${lateMinutes} min de tardanza</div>` : '');
     };
     const split = r.schedule_type === 'split';
     return {
       status,
-      entry: r.missing_entry_1 && !r.justification ? `${none}<div class="cell-note danger">Sin marcar</div>` : punch('entry_1', late1),
+      entry: r.missing_entry_1 && !r.justification ? `${none}<div class="cell-note danger">Sin marcación</div>` : punch('entry_1', late1),
       lunchOut: split ? punch('exit_1') : none,
       lunchIn: split ? punch('entry_2', late2) : none,
       exit: punch(split ? 'exit_2' : 'exit_1'),
@@ -435,7 +435,7 @@ const UI = {
     if (!method) return '—';
     const m = String(method).toLowerCase();
     if (m.includes('face') || m.includes('facial')) return 'Facial';
-    if (m.includes('qr')) return 'Código QR';
+    if (m.includes('qr')) return 'Credencial QR';
     if (m.includes('card') || m.includes('tarjeta') || m.includes('m1')) return 'Tarjeta';
     if (m.includes('finger') || m.includes('huella')) return 'Huella';
     if (m === 'manual') return 'Manual';
