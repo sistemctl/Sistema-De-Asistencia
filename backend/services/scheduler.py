@@ -985,7 +985,7 @@ def auto_backup_job():
     """Ejecuta la copia de seguridad automática y limpia respaldos obsoletos."""
     logger.info("💾 Iniciando copia de seguridad automática de base de datos e imágenes...")
     from backend.config import BACKUP_DIR, BACKUP_RETENTION_DAYS
-    from backend.services.backup_service import create_backup_zip, cleanup_old_backups
+    from backend.services.backup_service import create_backup_zip, cleanup_old_backups, notify_backup_problem
     from backend.database import SessionLocal
     from backend.models import SystemConfig
     
@@ -1019,9 +1019,11 @@ def auto_backup_job():
                 logger.info(f"☁️ Copia de seguridad subida a {BACKUP_REMOTE}")
             except Exception as up_err:
                 logger.error(f"❌ Error subiendo respaldo a {BACKUP_REMOTE}: {up_err}")
+                notify_backup_problem(f"La copia se creó en el servidor, pero no se pudo guardar fuera de él: {up_err}")
 
         # Realizar limpieza rodante
         cleanup_old_backups(backup_dir, retention_days)
     except Exception as e:
         logger.error(f"❌ Error en la tarea de respaldo automático: {e}")
+        notify_backup_problem(f"No se pudo crear la copia automática: {e}")
 

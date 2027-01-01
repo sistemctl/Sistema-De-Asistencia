@@ -1,7 +1,8 @@
 [Unit]
 Description=Servicio de Control de Asistencia Hikvision
-After=network.target postgresql.service
-Wants=postgresql.service
+# Al encender, el reloj del servidor puede tener una fecha antigua: se espera hasta 3 minutos a que se corrija por internet
+After=network.target postgresql.service chrony-wait.service time-sync.target
+Wants=postgresql.service chrony-wait.service
 
 [Service]
 Type=simple
@@ -10,10 +11,12 @@ Group=ubuntu
 WorkingDirectory=/opt/sistema-de-asistencias
 EnvironmentFile=/opt/sistema-de-asistencias/.env
 Environment=HOME=/home/ubuntu
-Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/home/ubuntu/.local/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000
+Environment=PATH=/opt/sistema-de-asistencias/venv/bin:/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/sistema-de-asistencias/venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000
 Restart=on-failure
 RestartSec=5
+LimitNOFILE=8192
+UMask=0027
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=asistencia

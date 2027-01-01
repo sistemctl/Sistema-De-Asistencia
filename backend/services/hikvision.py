@@ -8,6 +8,8 @@ logger = logging.getLogger(__name__)
 
 import json
 import random
+import shutil
+import subprocess
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from typing import Optional
@@ -17,6 +19,17 @@ import requests
 from requests.auth import HTTPDigestAuth
 
 from backend.config import DEVICE_TIMEOUT, TIMEZONE
+
+
+def server_clock_ok() -> bool:
+    """Si el servidor confirmó su hora por internet. Al encender puede tener una fecha antigua, que no debe llegar a las terminales."""
+    if not shutil.which("timedatectl"):
+        return True  # no se puede saber; se confía, como antes
+    try:
+        answer = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], capture_output=True, text=True, timeout=5)
+        return answer.stdout.strip() != "no"
+    except (OSError, subprocess.SubprocessError):
+        return True
 
 
 class HikvisionClient:
@@ -840,6 +853,8 @@ class HikvisionClient:
         Si ya está en hora no se toca: así un equipo que la toma de internet (NTP) lo sigue haciendo."""
         if abs(self.clock_drift()) <= 30:
             return {"status": "success", "message": "La terminal ya tenía la hora correcta"}
+        if not server_clock_ok():
+            raise Exception("El servidor todavía no ha confirmado su propia hora por internet. No se cambió la de la terminal.")
         now = datetime.now(ZoneInfo(TIMEZONE))
         offset = int(now.utcoffset().total_seconds() // 60)
         # El equipo escribe la zona con el signo invertido: UTC-5 es CST+5:00:00

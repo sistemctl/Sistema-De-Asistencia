@@ -38,6 +38,19 @@ def get_db():
 
 def init_db():
     """Crea todas las tablas si no existen y siembra datos iniciales."""
+    _prepare_tables()
+    _seed_initial_data()
+
+
+def update_schema():
+    """Deja una copia restaurada, aunque sea antigua, con las tablas y columnas que usa esta versión."""
+    from migrations import migration_device_contents, migration_payroll, migration_reference_shifts
+    _prepare_tables()
+    for migration in (migration_device_contents, migration_reference_shifts, migration_payroll):
+        migration.run_migration(engine)
+
+
+def _prepare_tables():
     from backend import models  # noqa: F401 — importar para registrar los modelos
     Base.metadata.create_all(bind=engine)
     _apply_database_migrations()
@@ -52,7 +65,6 @@ def init_db():
         run_index_migration(engine)
     except Exception:  # solo da rapidez: sin él todo funciona igual
         logger.exception("No se pudo crear el índice de marcas por empleado")
-    _seed_initial_data()
 
 
 def _apply_database_migrations():
