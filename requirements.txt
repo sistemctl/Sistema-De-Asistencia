@@ -1,29 +1,28 @@
-# Runtime web
-fastapi>=0.115,<1.0
-uvicorn[standard]>=0.30,<1.0
-python-dotenv>=1.0,<2.0
-python-multipart>=0.0.9,<1.0
+# Paquetes que el sistema usa directamente. Las versiones exactas que se instalan están en requirements.lock
 
-# Database
-SQLAlchemy>=2.0,<3.0
-psycopg[binary]>=3.2,<4.0
+# Web
+fastapi>=0.170,<1.0
+uvicorn[standard]>=0.58,<1.0
+python-dotenv>=1.2.2,<2.0
+python-multipart>=0.0.37,<1.0
 
-# Auth and validation
-python-jose[cryptography]>=3.3,<4.0
-passlib[bcrypt]>=1.7,<2.0
-bcrypt>=4.0,<4.1
-email-validator>=2.2,<3.0
+# Base de datos
+SQLAlchemy>=2.0.49,<2.1
+psycopg[binary]>=3.3.11,<4.0
 
-# Device and scheduling
-requests>=2.32,<3.0
-APScheduler>=3.10,<4.0
+# Sesiones, contraseñas y validación
+PyJWT>=2.15,<3.0
+bcrypt>=5.1,<6.0
+email-validator>=2.4,<3.0
 
-# Reports and exports
-openpyxl>=3.1,<4.0
-reportlab>=4.2,<5.0
+# Terminales y tareas automáticas
+requests>=2.34,<3.0
+APScheduler>=3.11,<4.0
 
-# Photos
-Pillow>=12.2
+# Reportes y fotos
+openpyxl>=3.1.5,<4.0
+reportlab>=4.5.1,<5.0
+Pillow>=13.0,<14.0
 
-# Domain utilities
-holidays>=0.60,<1.0
+# Festivos
+holidays>=0.111,<1.0

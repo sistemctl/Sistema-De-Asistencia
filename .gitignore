@@ -1,5 +1,7 @@
 # Entornos virtuales
+venv
 venv/
+venvs/
 env/
 .env
 clave_inicial.txt

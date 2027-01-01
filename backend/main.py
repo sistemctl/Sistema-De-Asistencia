@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from backend.config import API_DOCS, APP_NAME, APP_VERSION, CORS_ORIGINS, FRONTEND_DIR
 from backend.database import init_db
-from backend.services.assets import NEVER, ScreenFiles, TextGZip, Uploads, load_bundle
+from backend.services.assets import NEVER, PACKED, ScreenFiles, Uploads, load_bundle
 from backend.services.web_security import SecurityHeaders
 from backend.services.scheduler import start_scheduler, stop_scheduler
 from backend.routers import auth, employees, attendance, access, device, dashboard, reports, schedules, settings, daily_schedules, holidays, leaves, audit, backup
@@ -55,7 +56,7 @@ app = FastAPI(
 # Cuando un biométrico falla se responde 424 y no 502 ni 504: con esos dos, Cloudflare cambia el mensaje por su propia página
 
 # ── Compresión ────────────────────────────────────────────────────────────────
-app.add_middleware(TextGZip, minimum_size=1000, compresslevel=5)
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5, exclude_content_types=PACKED)
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
 # Las pantallas salen de este mismo servidor: ninguna otra página necesita usarlo, salvo las que se escriban en .env

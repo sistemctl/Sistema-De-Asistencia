@@ -33,7 +33,7 @@ echo "OK"
 echo ""
 echo "[3/6] Instalando dependencias (puede tardar unos minutos)..."
 "${VENV_DIR}/bin/pip" install --upgrade pip --quiet
-"${VENV_DIR}/bin/pip" install -r "${PROJECT_DIR}/requirements.txt" --quiet
+"${VENV_DIR}/bin/pip" install -r "${PROJECT_DIR}/requirements.lock" --quiet
 echo "OK"
 
 # 4. Verificar que uvicorn fue instalado
@@ -58,28 +58,7 @@ echo "OK"
 # 6. Crear el archivo de servicio systemd
 echo ""
 echo "[6/6] Creando archivo de servicio systemd..."
-cat > "${SERVICE_FILE}" << 'EOF'
-[Unit]
-Description=Servicio de Control de Asistencia Hikvision
-After=network.target postgresql.service
-Wants=postgresql.service
-
-[Service]
-Type=simple
-User=ubuntu
-Group=ubuntu
-WorkingDirectory=/opt/sistema-de-asistencias
-EnvironmentFile=/opt/sistema-de-asistencias/.env
-ExecStart=/opt/sistema-de-asistencias/venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000
-Restart=always
-RestartSec=5
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=asistencia
-
-[Install]
-WantedBy=multi-user.target
-EOF
+cp "${PROJECT_DIR}/asistencia.service" "${SERVICE_FILE}"
 echo "OK"
 
 # 7. Recargar systemd, habilitar e iniciar el servicio

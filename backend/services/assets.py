@@ -13,8 +13,7 @@ import tempfile
 from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import Headers
-from starlette.middleware.gzip import GZipMiddleware, GZipResponder
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 from starlette.responses import Response
 from starlette.requests import HTTPConnection
 from starlette.staticfiles import StaticFiles
@@ -25,7 +24,8 @@ logger = logging.getLogger(__name__)
 
 FOREVER = "max-age=31536000, immutable"
 NEVER = "no-store, no-cache, must-revalidate, max-age=0"
-TEXT = ("application/json", "application/javascript", "text/", "image/svg+xml")
+# Fotos, PDF, Excel y copias ya vienen comprimidos: se entregan igual
+PACKED = DEFAULT_EXCLUDED_CONTENT_TYPES + ("application/pdf", "application/octet-stream", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 THUMB_SIZE = 128
 LOGO_SIZE = 320  # el original se conserva para los reportes en PDF
 
@@ -115,26 +115,6 @@ def load_bundle(frontend: Path):
     except Exception:
         logger.exception("No se pudieron unir los archivos de las pantallas; se entregan sueltos")
         return None
-
-
-class _TextResponder(GZipResponder):
-    async def send_with_compression(self, message):
-        if message["type"] == "http.response.start":
-            await super().send_with_compression(message)
-            kind = Headers(raw=message["headers"]).get("content-type", "")
-            self.content_type_is_excluded = not kind.startswith(TEXT) or kind.startswith("text/event-stream")
-        else:
-            await super().send_with_compression(message)
-
-
-class TextGZip(GZipMiddleware):
-    """Comprime datos y texto. Fotos, PDF, Excel y respaldos ya vienen comprimidos y pasan igual."""
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and "gzip" in Headers(scope=scope).get("accept-encoding", ""):
-            await _TextResponder(self.app, self.minimum_size, compresslevel=self.compresslevel)(scope, receive, send)
-        else:
-            await self.app(scope, receive, send)
 
 
 class ScreenFiles(StaticFiles):
