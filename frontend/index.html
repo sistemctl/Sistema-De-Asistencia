@@ -40,20 +40,33 @@
     .login-error { margin-bottom: 20px; padding: 12px 14px; border-radius: var(--radius); background: rgba(var(--danger-rgb), .09); color: var(--danger); font-size: .875rem; font-weight: 500; }
     .login-help { margin-top: 28px; font-size: .875rem; color: var(--text-3); }
 
-    /* Reloj de 24 horas: la clínica trabaja de día y de noche. Lo que va del día queda encendido. */
-    .login-clock { position: relative; display: flex; align-items: center; justify-content: center; margin: 16px 16px 16px 0; border-radius: 20px; overflow: hidden; color: #fff;
-      background: linear-gradient(160deg, rgba(var(--accent-rgb), .34), rgba(var(--accent-rgb), .08) 70%), #0d182b; }
-    [data-scheme="dark"] .login-clock { background: linear-gradient(160deg, rgba(var(--accent-rgb), .13), rgba(var(--accent-rgb), .03) 70%), #0d131c; }
-    .login-dial { position: relative; width: min(76%, 560px, 74vh); aspect-ratio: 1; container-type: inline-size; }
-    .login-dial svg { display: block; width: 100%; height: 100%; overflow: visible; }
-    .login-dial line { stroke: #fff; stroke-opacity: .2; stroke-width: 1.5; stroke-linecap: round; }
-    .login-dial line.past { stroke-opacity: .85; }
-    .login-dial text { fill: #fff; fill-opacity: .62; font-size: 13px; font-weight: 500; text-anchor: middle; dominant-baseline: central; }
-    .login-dial circle { fill: #f6a83c; }
-    .login-now { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-    .login-now time { font-size: 5rem; font-size: 21cqw; font-weight: 600; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
-    .login-now p { margin-top: 12px; font-size: 1rem; font-size: clamp(.8125rem, 3.7cqw, 1.1875rem); color: rgba(255, 255, 255, .78); }
-    .login-now p span { display: block; }
+    /* Lo que hace el sistema, en un ejemplo: la terminal reconoce y la marcación queda en el reloj de 24 horas (js/login_scene.js) */
+    .login-scene { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 20px; margin: 16px 16px 16px 0; padding: clamp(24px, 3vw, 40px); border-radius: 20px; overflow: hidden; color: #fff;
+      background: radial-gradient(circle at 50% 48%, rgba(var(--accent-rgb), .42), rgba(var(--accent-rgb), .1) 58%), #0b1526; }
+    [data-scheme="dark"] .login-scene { background: radial-gradient(circle at 50% 48%, rgba(var(--accent-rgb), .2), rgba(var(--accent-rgb), .03) 60%), #0c121b; }
+    .login-now { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+    .login-now time { font-size: 2.5rem; font-weight: 600; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+    .login-now p { color: rgba(255, 255, 255, .76); }
+    .login-now p span:first-child::after { content: ', '; }
+    .login-stage { display: flex; align-items: center; justify-content: center; min-height: 0; container-type: size; }
+    .login-dial { position: relative; width: min(100cqw, 100cqh, 620px); aspect-ratio: 1; }
+    .login-dial svg, .login-dial canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: visible; }
+    .login-dial line { stroke: #fff; stroke-opacity: .2; stroke-width: 1.5; stroke-linecap: round; transition: stroke-opacity .3s; }
+    .login-dial line.on { stroke-opacity: .95; }
+    .login-dial text { fill: #fff; fill-opacity: .6; font-size: 12px; font-weight: 500; text-anchor: middle; dominant-baseline: central; }
+    .login-dial circle { fill: #f6a83c; stroke: #0b1526; stroke-width: 3; transform: scale(0); transform-box: fill-box; transform-origin: center; transition: transform .45s cubic-bezier(.3, 1.7, .5, 1); }
+    .login-dial circle.on { transform: none; }
+    .login-day { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0; padding: 0 44px 0 0; list-style: none; }
+    .login-day li { padding-top: 10px; border-top: 2px solid rgba(255, 255, 255, .18); color: rgba(255, 255, 255, .6); transition: color .4s, border-color .4s; }
+    .login-day time { display: block; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .login-day span { display: block; font-size: .8125rem; line-height: 1.35; }
+    .login-day li.on { border-color: rgba(255, 255, 255, .7); color: #fff; }
+    .login-day li.now { border-color: #f6a83c; }
+    .login-pause { position: absolute; right: clamp(16px, 2.4vw, 32px); bottom: clamp(20px, 2.8vw, 36px); display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; color: rgba(255, 255, 255, .7); }
+    .login-pause:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+    .login-pause:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+    .login-pause .play, .login-pause.paused .stop { display: none; }
+    .login-pause.paused .play { display: block; }
 
     /* Celular acostado */
     @media (max-height: 620px) and (min-width: 721px) {
@@ -67,7 +80,10 @@
       .login .btn-primary { min-height: 42px; margin-top: 2px; }
       .password-wrap .icon-btn { top: 1px; }
       .login-help { margin-top: 10px; font-size: .8125rem; }
-      .login-now p { margin-top: 6px; }
+      .login-scene { padding: 16px 20px; gap: 10px; }
+      .login-now time { font-size: 1.5rem; }
+      .login-now p { font-size: .8125rem; }
+      .login-day { display: none; }
     }
 
     @media (max-width: 360px) {
@@ -75,18 +91,19 @@
       .login-logo.has-logo + .login-company:not(:empty) { padding-left: 0; border-left: 0; }
     }
 
-    /* Celular: la hora arriba y el formulario en una hoja que la cubre un poco */
+    /* Celular: la hora y la animación arriba, y el formulario en una hoja que las cubre un poco */
     @media (max-width: 720px) {
       .login { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-      .login-clock { order: -1; justify-content: flex-start; margin: 0; border-radius: 0; height: calc(184px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 24px 24px; }
-      .login-dial { position: static; width: auto; aspect-ratio: auto; container-type: normal; }
-      .login-dial svg { position: absolute; width: 300px; height: 300px; right: -172px; top: calc(50% - 162px); }
-      .login-dial text { display: none; }
-      .login-now { position: relative; align-items: flex-start; text-align: left; }
-      .login-now time { font-size: 3.5rem; }
-      .login-now p { font-size: .9375rem; margin-top: 8px; }
-      .login-now p span { display: inline; }
-      .login-now p span:first-child::after { content: ', '; }
+      .login-scene { order: -1; grid-template: minmax(0, 1fr) / minmax(0, 1fr) min(46vw, 196px); gap: 8px; margin: 0; border-radius: 0; height: calc(236px + env(safe-area-inset-top)); padding: calc(14px + env(safe-area-inset-top)) 16px 36px 24px;
+        background: radial-gradient(circle at 76% 44%, rgba(var(--accent-rgb), .45), rgba(var(--accent-rgb), .1) 62%), #0b1526; }
+      .login-now { flex-direction: column; align-items: flex-start; align-self: center; flex-wrap: nowrap; gap: 8px; }
+      .login-now time { font-size: 3.25rem; }
+      .login-now p { font-size: .9375rem; line-height: 1.35; }
+      .login-now p span { display: block; }
+      .login-now p span:first-child::after { content: none; }
+      .login-day, .login-pause, .login-dial text { display: none; }
+      .login-dial line { stroke-width: 2.4; }
+      .login-dial circle { r: 11px; }
       .login-panel { position: relative; margin-top: -24px; padding: 32px 24px calc(28px + env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0; background: var(--surface-1); }
       .login-form { margin: 0 auto; }
       .login-brand { margin-bottom: 28px; }
@@ -135,24 +152,22 @@
     </div>
   </section>
 
-  <section class="login-clock" aria-label="Hora actual">
-    <div class="login-dial">
-      <svg id="loginDial" viewBox="0 0 400 400" aria-hidden="true"></svg>
-      <div class="login-now"><time id="loginTime">--:--</time><p id="loginDate"></p></div>
-    </div>
+  <section class="login-scene" aria-label="Hora actual y ejemplo de una jornada">
+    <div class="login-now"><time id="loginTime">--:--</time><p id="loginDate"></p></div>
+    <div class="login-stage"><div class="login-dial" aria-hidden="true">
+      <svg id="loginDial" viewBox="0 0 400 400"></svg>
+      <canvas id="loginStage"></canvas>
+    </div></div>
+    <ol class="login-day" id="loginDay" aria-label="Ejemplo de las marcaciones de un día"></ol>
+    <button type="button" class="login-pause" id="loginPause" aria-label="Pausar la animación">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path class="stop" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.500z"></path><path class="play" d="M8 5l11 7-11 7z"></path></svg>
+    </button>
   </section>
 </main>
 
+<script src="/js/login_scene.js"></script>
 <script>
   const $ = id => document.getElementById(id);
-
-  // Una raya cada 15 minutos; la medianoche arriba
-  const at = (share, radius) => { const a = share * 2 * Math.PI; return [200 + radius * Math.sin(a), 200 - radius * Math.cos(a)].map(n => n.toFixed(1)); };
-  $('loginDial').innerHTML = Array.from({ length: 96 }, (_, i) => {
-    const [x1, y1] = at(i / 96, 196), [x2, y2] = at(i / 96, i % 4 ? 188 : 180);
-    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
-  }).join('') + [0, 6, 12, 18].map(h => { const [x, y] = at(h / 24, 161); return `<text x="${x}" y="${y}">${h}</text>`; }).join('') + '<circle r="6"/>';
-  const marks = [...$('loginDial').querySelectorAll('line')], sun = $('loginDial').querySelector('circle');
 
   let shown = '';
   function tick() {
@@ -162,13 +177,11 @@
     $('loginTime').textContent = time;
     const day = now.toLocaleDateString('es-CO', { weekday: 'long' }), date = now.toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' });
     $('loginDate').innerHTML = `<span>${day[0].toUpperCase()}${day.slice(1)}</span><span>${date}</span>`;
-    const share = (now.getHours() * 60 + now.getMinutes()) / 1440, [x, y] = at(share, 188);
-    marks.forEach((m, i) => { m.classList.toggle('past', i / 96 <= share); m.style.visibility = Math.abs(i / 96 - share) < .008 ? 'hidden' : ''; });
-    sun.setAttribute('cx', x);
-    sun.setAttribute('cy', y);
   }
   tick();
   setInterval(tick, 1000);
+  // La animación llega después que la página y nunca impide entrar
+  addEventListener('DOMContentLoaded', () => { try { LoginScene.start(); } catch (e) { console.error('La animación no pudo iniciar', e); } });
 
   // Muchos logos traen un marco blanco o transparente que los hace ver diminutos: se recorta
   function trimmed(img) {
@@ -250,6 +263,7 @@
       const data = await res.json();
       localStorage.setItem('token', data.access_token);
       localStorage.setItem('user', JSON.stringify(data.user));
+      try { await LoginScene.recognized(); } catch (e) { /* sin animación se entra igual */ }
       window.location.href = '/app';
     } catch (e) {
       err.textContent = e instanceof TypeError ? 'No hay conexión con el servidor. Revisa la red e inténtalo de nuevo.' : e.message;
