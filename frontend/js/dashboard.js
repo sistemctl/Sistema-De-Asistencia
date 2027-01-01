@@ -160,21 +160,21 @@ const DashboardPage = {
   canSeePeople: () => Auth.canViewEmployees() || Auth.canManageAttendance() || Auth.canExportReports(),
 
   async showPeople(type, area) {
-    const names = { total: 'Todo el personal', silent: 'Sin marcaciones recientes' };
-    const label = names[type] || this.groups[type][0];
+    const names = { total: 'Todo el personal' };
+    const label = names[type] || this.groups[type]?.[0];
     const status = ['Estado', r => { const [name, color] = this.groups[r.group]; return `<span class="dash-state"><span class="key-dot" style="background:var(--chart-${color})"></span>${name}</span>`; }];
     const entry = ['Entrada', r => r.check_in || '—', 'num'], start = ['Entrada prevista', r => r.shift_start || '—', 'num'];
     const extra = {
       ontime: [entry],
       late: [[...start.slice(0, 2), 'num hide-mobile'], entry, ['Retraso', r => `<span class="cell-note warning">${UI.esc(r.delay)}</span>`, 'num']],
       absent: [start], pending: [['Entrada prevista', 'shift_start', 'num']], off: [['Motivo', 'reason']], total: [status, entry],
-      silent: [['Última marcación', r => r.last_mark ? new Date(r.last_mark).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Nunca', 'num']],
     };
     try {
       const params = new URLSearchParams({ type });
       if (this.selectedDate) params.set('date', this.selectedDate);
       if (area) params.set('department', area);
       const data = await API.get(`/api/dashboard/kpis/details?${params}`);
+      if (type === 'silent') return EmployeeData.showSilent(data);
       UI.openTable(UI.esc(area ? this.areas.get(area) : label), [
         ...UI.personColumns(...(area ? [] : [['Departamento', 'department']]), ['Cargo', 'position']),
         ...(extra[type] || []),
@@ -214,7 +214,7 @@ const DashboardPage = {
         add(a.missing[key], `<strong>${people(a.missing[key])}</strong> sin ${name}`, `EmployeesPage.openFiltered({ ${filter}: 'none', filterStatus: 'true' })`, 'Completar los datos en Empleados');
       }
     }
-    add(a.silent, `<strong>${people(a.silent)}</strong> sin marcaciones en ${a.silent_days} días`, "DashboardPage.showPeople('silent')", 'Verificar si continúan vinculados');
+    add(a.silent, `<strong>${people(a.silent)}</strong> sin marcaciones en ${a.silent_days} días`, "DashboardPage.showPeople('silent')", Auth.canManageEmployees() ? 'Revisar y desactivar a quienes se retiraron' : 'Verificar si continúan vinculados');
     body.innerHTML = rows.length ? rows.join('') : UI.empty('Todo al día', 'No hay nada pendiente por resolver.');
   },
 

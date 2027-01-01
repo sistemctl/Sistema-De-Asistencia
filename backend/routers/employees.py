@@ -6,10 +6,10 @@ logger = logging.getLogger(__name__)
 import secrets
 from typing import Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -26,7 +26,7 @@ from backend.models import (
     AccessRecord, AttendanceJustification, AttendanceRecord, Department, DeviceFingerDeletion, Employee, EmployeeDailySchedule, EmployeeDeviceSync, EmployeeLeave,
     Position, Schedule,
 )
-from backend.services import devices
+from backend.services import devices, employee_data
 from backend.utils import rejected_reading
 from backend.services.audit import log_action
 from backend.schemas import (
@@ -441,6 +441,65 @@ def bulk_update_employees(
     emp_codes_names = [f"{emp.employee_code} ({emp.full_name})" for emp in employees]
     log_action(db, current_user.id, "UPDATE", "Employee", None, f"Actualizados en lote {len(employees)} empleados: {', '.join(emp_codes_names)}")
     return {"status": "success", "updated_count": len(employees)}
+
+
+class BulkDeactivateInput(BulkActionInput):
+    last_day: Literal["last_mark", "today"]  # qué queda como último día de trabajo
+
+
+@router.put("/bulk-deactivate")
+def bulk_deactivate_employees(data: BulkDeactivateInput, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+    """Desactiva a varios. Se bloquean en las terminales, nunca se borran de ellas, y su historial se conserva."""
+    from backend.utils import get_local_now
+    employees = db.query(Employee).filter(Employee.id.in_(data.employee_ids), Employee.is_active == True).all()  # noqa: E712
+    if not employees:
+        raise HTTPException(status_code=404, detail="Ninguno de los empleados elegidos está activo")
+    today = get_local_now().date()
+    marks = dict(db.query(AttendanceRecord.employee_id, func.max(AttendanceRecord.event_time)).filter(AttendanceRecord.employee_id.in_([e.id for e in employees])).group_by(AttendanceRecord.employee_id).all())
+    for emp in employees:
+        emp.is_active = False
+        # Sin marcaciones no se sabe cuándo dejó de venir: queda sin fecha y no sale en los reportes
+        emp.inactive_since = today if data.last_day == "today" else min(marks[emp.id].date(), today) if emp.id in marks else None
+    db.commit()
+    people = ", ".join(f"{e.employee_code} ({e.full_name}, último día {e.inactive_since or 'sin fecha'})" for e in employees)
+    log_action(db, current_user.id, "UPDATE", "Employee", None, f"Desactivados en lote {len(employees)} empleados: {people}")
+    results = devices.push_to_active(db, employees)
+    return {"deactivated": len(employees), "waiting": len({r["employee_id"] for r in results if not r["ok"]})}
+
+
+@router.get("/data/excel")
+def download_data(everyone: bool = False, db: Session = Depends(get_db), _=Depends(require_admin)):
+    """Excel para completar departamento, cargo y horario."""
+    from backend.utils import get_local_now
+    return Response(employee_data.template(db, everyone), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename=completar_datos_{get_local_now():%Y-%m-%d}.xlsx"})
+
+
+@router.post("/data/excel")
+def upload_data(file: UploadFile = File(...), signature: str = Form(""), db: Session = Depends(get_db), current_user=Depends(require_admin)):
+    """Sin signature solo muestra qué cambiaría. Con la que devolvió esa revisión, lo guarda."""
+    try:
+        found = employee_data.review(db, file.file.read(employee_data.MAX_BYTES + 1))
+    except employee_data.BadFile as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not signature:
+        return found
+    if signature != found["signature"]:
+        raise HTTPException(status_code=409, detail="Los datos del sistema cambiaron desde la revisión. Carga el archivo otra vez para ver los cambios actuales.")
+    if not found["changes"]:
+        raise HTTPException(status_code=400, detail="No hay cambios por guardar.")
+    people = {e.id: e for e in db.query(Employee).filter(Employee.id.in_([c["employee_id"] for c in found["changes"]]))}
+    moved = [c["employee_id"] for c in found["changes"] if any(f["field"] == "schedule_id" for f in c["fields"])]
+    if moved:
+        _clear_future_shifts(db, moved)
+    for change in found["changes"]:
+        for f in change["fields"]:
+            setattr(people[change["employee_id"]], f["field"], f["id"])
+    db.commit()
+    # A las terminales no hay que enviar nada: no guardan estos datos, y las puertas revisan el departamento en cada sincronización
+    lines = "; ".join(f"{c['code']} ({c['name']}): " + ", ".join(f"{f['label']} de «{f['old'] or 'sin asignar'}» a «{f['new']}»" for f in c["fields"]) for c in found["changes"])
+    log_action(db, current_user.id, "UPDATE", "Employee", None, f"Datos completados desde Excel, {len(people)} empleados: {lines}")
+    return {"updated": len(people)}
 
 
 @router.put("/{emp_id}", response_model=EmployeeOut)

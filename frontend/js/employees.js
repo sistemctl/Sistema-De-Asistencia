@@ -115,6 +115,7 @@ const EmployeesPage = {
 
   moreActions(button) {
     UI.menu(button, [
+      { label: 'Completar datos con Excel', hint: 'Departamento, cargo y horario de muchos empleados a la vez', run: () => EmployeeData.open() },
       { label: 'Importar de la terminal', hint: 'Agrega los usuarios de la terminal que no están en el sistema', run: () => this.importFromDevice() },
       { label: 'Sincronizar con las terminales', hint: 'Envía todos los empleados activos y sus fotos', run: () => this.exportToDevice() },
       { label: 'Generar credenciales QR', hint: 'Para los empleados activos sin tarjeta ni credencial QR', run: () => this.generateBulkQR() },

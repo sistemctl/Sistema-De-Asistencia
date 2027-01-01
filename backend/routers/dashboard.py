@@ -130,7 +130,7 @@ def get_kpi_details(type: str, date: str = None, department: str = None, db: Ses
                             position=e.position.name if e.position else "-")
     details = (selectinload(Employee.position), selectinload(Employee.department))
     if type == "silent":
-        return [dict(person(e), last_mark=at and at.isoformat()) for e, at in _silent(db).options(*details).order_by(Employee.last_name, Employee.first_name)]
+        return [dict(person(e), id=e.id, last_mark=at and at.isoformat()) for e, at in _silent(db).options(*details).order_by(Employee.last_name, Employee.first_name)]
 
     wanted = {"total": GROUPS, "present": ("ontime", "late")}.get(type, (type,))
     if not set(wanted) <= set(GROUPS):

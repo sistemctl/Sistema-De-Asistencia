@@ -99,11 +99,13 @@ for i, emp in enumerate(people):
         draw.ellipse((130, 130, 350, 420), fill=(225 - i * 4, 180 - i * 3, 150))
         portrait.save(faces / f"{emp.employee_code}.jpg", quality=60)
         emp.photo_path = f"faces/{emp.employee_code}.jpg"
+    if i in (20, 21):
+        emp.created_at = TODAY - timedelta(days=200)  # para «Sin marcaciones recientes»
     if i == 21:
         continue  # Sin ninguna marca: es la única que se puede eliminar
     for back in range(35):
         day = DAY - timedelta(days=back)
-        if day.weekday() == 6 or random.random() < .08 or (not emp.is_active and back < 12):
+        if day.weekday() == 6 or random.random() < .08 or (not emp.is_active and back < 12) or (i == 20 and back < 31):
             continue
         if i in (12, 18):  # sin horas fijas y de noche: el turno pasa de medianoche, y a veces olvida una marcación
             times = [["18:50", "31:10"], ["06:50", "13:10"], ["18:50"], ["06:50", "13:10", "18:52", "31:12"], ["16:15", "31:15"] if back % 2 else []][back % 5]  # y una pareja poco clara
