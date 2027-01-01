@@ -18,7 +18,8 @@ SLOW = ("terminals", "multi_device", "security", "biometricos", "desactivar", "e
 # Estas direcciones no existen: una prueba que intente usar las reales falla en vez de alterarlas
 BLOCKED = dict(DB_HOST="127.0.0.1", DB_PORT="1", DB_NAME="prueba_sin_base_real", DB_USER="nadie", DB_PASSWORD="nada",
                DEVICE_IP="127.0.0.1", DEVICE_PORT="9", DEVICE_USERNAME="nadie", DEVICE_PASSWORD="nada",
-               SECRET_KEY="solo-para-las-pruebas-solo-para-las-pruebas", BACKUP_REMOTE="", CORS_ORIGINS="", API_DOCS="", TIMEZONE="America/Bogota")
+               SECRET_KEY="solo-para-las-pruebas-solo-para-las-pruebas", BACKUP_REMOTE="", CORS_ORIGINS="", API_DOCS="", TIMEZONE="America/Bogota",
+               TZ="America/Bogota")  # la hora de la clínica, aunque el computador use otra (GitHub usa la universal)
 
 
 def jobs(names):
