@@ -89,32 +89,8 @@ def run_migrations():
     print("\n🎉 ¡Todas las migraciones se han completado con éxito!")
 
 def run_tests():
-    print("🧪 Ejecutando pruebas unitarias y de diagnóstico...")
-    tests = [
-        "tests/test_time.py",
-        "tests/test_analytics.py",
-        "tests/test_events.py",
-        "tests/test_payload.py",
-        "tests/test_justification_docs.py",
-        "tests/test_daily_report_mail.py",
-        "tests/test_scheduler_toggle.py",
-        "tests/test_scheduler_reschedule.py"
-    ]
-    failed = 0
-    for t in tests:
-        print(f"\n──────────────────────────────────────────────────")
-        print(f"📦 Ejecutando {t}...")
-        if run_script(t):
-            print(f"✅ {t} finalizado con éxito.")
-        else:
-            print(f"❌ Falló {t}.")
-            failed += 1
-    
-    if failed == 0:
-        print("\n🎉 ¡Todas las pruebas finalizaron con éxito!")
-    else:
-        print(f"\n⚠️ Finalizaron con errores. Fallaron {failed} pruebas.")
-        sys.exit(1)
+    """Todas las pruebas, sin tocar la base ni las terminales reales."""
+    sys.exit(0 if run_script("scripts/run_tests.py") else 1)
 
 def main():
     parser = argparse.ArgumentParser(
@@ -129,7 +105,7 @@ Comandos disponibles:
   migrate           Ejecuta todas las migraciones del sistema en orden
   check-sync        Verifica el estado de sincronización y logs del biométrico
   import-historic   Importa registros históricos guardados
-  test              Ejecuta los scripts de prueba y diagnóstico
+  test              Ejecuta todas las pruebas, sin tocar los datos reales
         """
     )
     parser.add_argument("command", choices=[

@@ -10,7 +10,6 @@ if cfg:
     print(f"IP: {cfg.ip_address}")
     print(f"Puerto: {cfg.port}")
     print(f"Usuario: {cfg.username}")
-    print(f"Contraseña: {cfg.password}")
     print(f"¿Online en BD?: {cfg.is_online}")
     print(f"Última comprobación: {cfg.last_check}")
     print(f"Última sincronización exitosa: {cfg.last_successful_sync}")

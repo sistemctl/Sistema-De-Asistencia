@@ -22,5 +22,8 @@ APScheduler>=3.10,<4.0
 openpyxl>=3.1,<4.0
 reportlab>=4.2,<5.0
 
+# Photos
+Pillow>=12.2
+
 # Domain utilities
 holidays>=0.60,<1.0
