@@ -71,7 +71,7 @@ ok("la descarga completa trae la marca y habilita las rápidas", count(1) == 1 a
 two.identify(1, "1002")
 took = wait(lambda: count(2, "1002") == 1)
 ok("una marca se guarda en menos de 3 segundos", took is not None and took < 3, took)
-ok("y queda en el historial de descargas", fresh().query(M.SyncLog).filter_by(device_id=2, events_new=1, status="success").count() == 1)
+ok("y queda en el historial de descargas", wait(lambda: fresh().query(M.SyncLog).filter_by(device_id=2, events_new=1, status="success").count() == 1) is not None)
 door.identify(1, "1003")
 took = wait(lambda: count(3, "1003", M.AccessRecord) == 1)
 ok("la puerta también, aparte de la asistencia", took is not None and took < 3 and count(3) == 0, took)
