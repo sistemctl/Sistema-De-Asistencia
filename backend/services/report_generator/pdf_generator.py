@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, joinedload
 from backend.models import AttendanceRecord, Employee, SystemConfig
 from backend.services.assets import uploads_root
 from backend.services.attendance_processor import day_counts, day_status, late_minutes, punctuality, shifts_of
+from backend.services.report_generator.excel_generator import find_marks
 from backend.utils import get_local_now
 
 logger = logging.getLogger(__name__)
@@ -430,23 +431,7 @@ def generate_pdf_report(
     schedule_id: Optional[int] = None,
 ) -> bytes:
     """Genera un reporte PDF simple de formato horizontal (landscape) para todos los registros de asistencia."""
-    query = db.query(AttendanceRecord).join(
-        Employee, AttendanceRecord.employee_id == Employee.id, isouter=True
-    )
-    if employee_id:
-        query = query.filter(AttendanceRecord.employee_id == employee_id)
-    if department_id:
-        query = query.filter(Employee.department_id == department_id)
-    if position_id:
-        query = query.filter(Employee.position_id == position_id)
-    if schedule_id:
-        query = query.filter(Employee.schedule_id == schedule_id)
-    if date_from:
-        query = query.filter(AttendanceRecord.event_time >= date_from)
-    if date_to:
-        query = query.filter(AttendanceRecord.event_time <= date_to)
-
-    records = query.order_by(AttendanceRecord.event_time.desc()).all()
+    records, people = find_marks(db, True, employee_id, date_from, date_to, department_id, position_id, schedule_id)
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), topMargin=2*cm, bottomMargin=2*cm)
@@ -463,7 +448,7 @@ def generate_pdf_report(
 
     data = [["#", "Empleado", "Código", "Departamento", "Fecha", "Hora", "Tipo", "Tardanza"]]
     for i, r in enumerate(records, 1):
-        emp = r.employee
+        emp = people.get(r.employee_id)
         data.append([
             str(i),
             emp.full_name if emp else "Desconocido",

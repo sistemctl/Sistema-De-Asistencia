@@ -174,7 +174,7 @@ def list_to_review(
 ):
     """Jornadas sin horas completas: les falta una marcación o no es seguro que las dos sean del mismo turno."""
     rows = payroll.to_review(db, *period, reason=reason, search=search, department_id=department_id)
-    shown = rows[(page - 1) * page_size:page * page_size]
+    shown = [dict(r) for r in rows[(page - 1) * page_size:page * page_size]]  # copias: el resultado se comparte
     payroll.usual_times(db, shown)
     return dict(total=len(rows), employees=len({r["summary"]["employee_id"] for r in rows}), page=page, pages=max(1, -(-len(rows) // page_size)), items=[{
         **{key: r["summary"][key] for key in ("employee_id", "employee_name", "employee_code", "department", "photo_path", "date", "schedule_name", "work_start", "work_end")},

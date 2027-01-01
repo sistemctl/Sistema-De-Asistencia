@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from backend.models import (
     AttendanceJustification, AttendanceRecord, Employee, EmployeeDailySchedule, EmployeeLeave, Holiday, ReferenceShift, ShiftConfirmation, SystemConfig,
 )
-from backend.services import shifts as pairing
+from backend.services import report_cache, shifts as pairing
 from backend.services.assets import photo_ref
 from backend.utils import get_local_now
 
@@ -20,6 +20,10 @@ def parse_time(time_str: str) -> Optional[time]:
         return datetime.strptime(time_str, "%H:%M").time()
     except ValueError:
         return None
+
+@lru_cache(maxsize=2048)  # cada fecha se escribe una vez por empleado
+def _iso(day: date) -> str:
+    return day.isoformat()
 
 @lru_cache(maxsize=128)
 def _work_days(text: str) -> frozenset:
@@ -163,10 +167,11 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         window_end = target_end + timedelta(hours=4)
         day_records = [r for r in records if window_start <= r.event_time <= window_end]
     else:
-        day_records = [r for r in records if r.event_time.date() == target_date]
+        day_records = [r for r in records if r.event_time.date() == target_date] if records else []
 
     # Sort chronologically
-    day_records.sort(key=lambda r: r.event_time)
+    if len(day_records) > 1:
+        day_records.sort(key=lambda r: r.event_time)
 
     # Base result structure
     summary = {
@@ -175,7 +180,7 @@ def calculate_daily_summary(employee: Employee, records: List[AttendanceRecord],
         "employee_code": employee.employee_code,
         "department": employee.department.name if employee.department else "-",
         "photo_path": employee.photo_path,
-        "date": target_date.isoformat(),
+        "date": _iso(target_date),
         "schedule_type": "none",
         "schedule_name": schedule.name if schedule else None,
         "work_start": schedule.work_start_time if schedule and has_hour else None,  # horas del turno de ese día, "07:30"
@@ -633,11 +638,36 @@ def _day_calculator(db: Session, employees: List[Employee], date_from: date, dat
         AttendanceJustification.date <= date_to
     )}
 
+    tomorrow = {}  # el día siguiente de cada fecha: se pide una vez por empleado
+    no_marks = {}  # (horario, día) -> resultado de quien no marcó: es igual para todos los que comparten horario
+
+    def at_night(schedule) -> bool:
+        start, end = parse_time(schedule.work_start_time), parse_time(schedule.work_end_time)
+        return bool(start and end and start > end)
+
+    nights = {id for id, schedule in schedules.items() if schedule and at_night(schedule)}
+
+    def without_marks(person, day: date) -> Dict:
+        key = (person.schedule and person.schedule.id, day)
+        if key not in no_marks:
+            no_marks[key] = calculate_daily_summary(person, [], day, config, is_holiday=day in holidays, now=now)
+        same = no_marks[key]
+        return {**same, "employee_id": person.id, "employee_name": person.full_name, "employee_code": person.employee_code,
+                "department": person.department.name if person.department else "-", "photo_path": person.photo_path,
+                "punches": {**same["punches"]}, "auth_methods": {**same["auth_methods"]}, "turns": [], "lunch": same["lunch"] and {**same["lunch"]}}
+
     def calculate(emp: Employee, day: date) -> Dict:
-        key = (emp.id, day)
+        id = emp.id
+        key, person = (id, day), people[id]
+        after = tomorrow.get(day) or tomorrow.setdefault(day, day + timedelta(days=1))
+        own, following = punches.get(key, []), punches.get((id, after), [])
+        turns = shifts.get(key, []) if id in flexible else None
+        if not (own or turns or key in dailies or key in leaves or key in justifications) and not (
+                following and turns is None and person.schedule and person.schedule.id in nights):  # de noche, la salida está en el día siguiente
+            return without_marks(person, day)
         return calculate_daily_summary(
-            people[emp.id],
-            punches.get(key, []) + punches.get((emp.id, day + timedelta(days=1)), []),
+            person,
+            own + following,
             day,
             config,
             daily_schedule=dailies.get(key),
@@ -645,7 +675,7 @@ def _day_calculator(db: Session, employees: List[Employee], date_from: date, dat
             active_leave=leaves.get(key),
             justification=justifications.get(key),
             now=now,
-            shifts=shifts.get(key, []) if emp.id in flexible else None,
+            shifts=turns,
             references=references
         )
 
@@ -660,10 +690,22 @@ def process_days_bulk(db: Session, days: List[date]) -> Dict[date, List[Dict]]:
     """Resumen de todo el personal en cada uno de los días, en el orden recibido."""
     if not days:
         return {}
+    found = {day: [] for day in days}
+    for s in report_cache.remember(("days", this_minute(), *days), lambda: _days_bulk(db, days)):
+        found[date.fromisoformat(s["date"])].append(s)
+    return found
+
+
+def this_minute() -> datetime:
+    """Quién sigue en turno o aún no llega depende de la hora: un cálculo guardado solo vale para el minuto en que se hizo."""
+    return get_local_now().replace(tzinfo=None, second=0, microsecond=0)
+
+
+def _days_bulk(db: Session, days: List[date]) -> List[Dict]:
     first, last = min(days), max(days)
     employees = db.query(Employee).options(*WITH_DETAILS).filter(worked_since(first)).all()
     calculate = _day_calculator(db, employees, first, last)
-    return {day: [calculate(emp, day) for emp in employees if worked_on(emp, day)] for day in days}
+    return [calculate(emp, day) for day in days for emp in employees if worked_on(emp, day)]
 
 
 def process_daily_attendance_bulk(db: Session, target_date: date) -> List[Dict]:
@@ -699,21 +741,8 @@ def group_days(db: Session, days: List[date], now: datetime) -> Dict[date, List[
     return result
 
 
-def process_attendance_report(
-    db: Session,
-    date_from: date,
-    date_to: date,
-    employee_id: Optional[int] = None,
-    search: Optional[str] = None,
-    granularity: str = "daily",
-    department_id: Optional[int] = None,
-    position_id: Optional[int] = None,
-    schedule_id: Optional[int] = None
-) -> List[Dict]:
-    """
-    Processes and aggregates attendance summaries for a range of dates,
-    with daily, weekly, or monthly granularity.
-    """
+def _every_day(db: Session, date_from: date, date_to: date, employee_id, search, department_id, position_id, schedule_id) -> List[Dict]:
+    """Cada día de cada empleado que cumple los filtros."""
     # 1. Build employee query
     employee_query = db.query(Employee).filter(worked_since(date_from))
     if employee_id:
@@ -737,7 +766,26 @@ def process_attendance_report(
     # 2. Calculate every day of the range
     days = [date_from + timedelta(days=i) for i in range((date_to - date_from).days + 1)]
     calculate = _day_calculator(db, employees, date_from, date_to)
-    daily_summaries = [calculate(emp, d) for emp in employees for d in days if worked_on(emp, d)]
+    return [calculate(emp, d) for emp in employees for d in (days if emp.is_active else [d for d in days if worked_on(emp, d)])]
+
+
+def process_attendance_report(
+    db: Session,
+    date_from: date,
+    date_to: date,
+    employee_id: Optional[int] = None,
+    search: Optional[str] = None,
+    granularity: str = "daily",
+    department_id: Optional[int] = None,
+    position_id: Optional[int] = None,
+    schedule_id: Optional[int] = None
+) -> List[Dict]:
+    """
+    Processes and aggregates attendance summaries for a range of dates,
+    with daily, weekly, or monthly granularity.
+    """
+    asked = (date_from, date_to, employee_id, search or "", department_id, position_id, schedule_id)
+    daily_summaries = list(report_cache.remember(("report", this_minute(), *asked), lambda: _every_day(db, *asked)))
 
     if granularity == "daily":
         daily_summaries.sort(key=lambda s: (s["date"], s["employee_name"]), reverse=True)

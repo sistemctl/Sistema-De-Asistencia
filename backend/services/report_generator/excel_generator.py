@@ -1,13 +1,46 @@
 """
 Generador de reportes Excel.
 """
-import io
 from datetime import datetime
 from typing import Optional
 from sqlalchemy.orm import Session
 from backend.models import AttendanceRecord, Employee
-from backend.services.attendance_processor import day_status
+from backend.services.attendance_processor import WITH_DETAILS, day_status
+from backend.services.report_generator.sheet_rows import SheetRows
 from backend.utils import METHODS
+
+
+
+def find_marks(db: Session, newest_first: bool = True, employee_id=None, date_from=None, date_to=None, department_id=None, position_id=None, schedule_id=None) -> tuple:
+    """Marcaciones que cumplen los filtros y los empleados de esas marcaciones por id, con su departamento y su horario.
+    Solo se leen las columnas de los reportes, y cada empleado una vez."""
+    query = db.query(AttendanceRecord.employee_id, AttendanceRecord.event_time, AttendanceRecord.event_type, AttendanceRecord.auth_method, AttendanceRecord.is_late)
+    if department_id or position_id or schedule_id:
+        query = query.join(Employee, AttendanceRecord.employee_id == Employee.id)
+    for column, value in ((AttendanceRecord.employee_id, employee_id), (Employee.department_id, department_id), (Employee.position_id, position_id), (Employee.schedule_id, schedule_id)):
+        if value:
+            query = query.filter(column == value)
+    if date_from:
+        query = query.filter(AttendanceRecord.event_time >= date_from)
+    if date_to:
+        query = query.filter(AttendanceRecord.event_time <= date_to)
+    order = AttendanceRecord.event_time, AttendanceRecord.id  # el id decide entre las del mismo segundo: siempre salen en el mismo orden
+    marks = query.order_by(*(c.desc() if newest_first else c.asc() for c in order)).all()
+    people = db.query(Employee).options(*WITH_DETAILS).filter(Employee.id.in_({m.employee_id for m in marks if m.employee_id}))
+    return marks, {emp.id: emp for emp in people}
+
+
+def _body_style(rows, font=None, wrap=False) -> int:
+    """Formato de las celdas de datos: centradas, con borde gris y, si se pide, letra de color."""
+    def prepare(cell):
+        from openpyxl.styles import Alignment, Border, Font, Side
+        side = Side(style="thin", color="CCCCCC")
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=wrap or None)
+        cell.border = Border(left=side, right=side, top=side, bottom=side)
+        if font:
+            cell.font = Font(color=font, bold=True)
+    return rows.style((font, wrap), prepare)
+
 
 def generate_excel_report(
     db: Session,
@@ -23,23 +56,7 @@ def generate_excel_report(
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
     from openpyxl.utils import get_column_letter
 
-    query = db.query(AttendanceRecord).join(
-        Employee, AttendanceRecord.employee_id == Employee.id, isouter=True
-    )
-    if employee_id:
-        query = query.filter(AttendanceRecord.employee_id == employee_id)
-    if department_id:
-        query = query.filter(Employee.department_id == department_id)
-    if position_id:
-        query = query.filter(Employee.position_id == position_id)
-    if schedule_id:
-        query = query.filter(Employee.schedule_id == schedule_id)
-    if date_from:
-        query = query.filter(AttendanceRecord.event_time >= date_from)
-    if date_to:
-        query = query.filter(AttendanceRecord.event_time <= date_to)
-
-    records = query.order_by(AttendanceRecord.event_time.desc()).all()
+    records, people = find_marks(db, True, employee_id, date_from, date_to, department_id, position_id, schedule_id)
 
     wb = Workbook()
     ws = wb.active
@@ -63,8 +80,11 @@ def generate_excel_report(
         cell.border = border
 
     # Datos
+    rows = SheetRows(wb)
+    plain, red = _body_style(rows), _body_style(rows, "CC0000")
+    usual, late = [plain] * len(headers), [plain] * (len(headers) - 1) + [red]
     for i, r in enumerate(records, 1):
-        emp = r.employee
+        emp = people.get(r.employee_id)
         row = [
             i,
             emp.full_name if emp else "Desconocido",
@@ -76,13 +96,7 @@ def generate_excel_report(
             METHODS.get(r.auth_method, r.auth_method) or "-",
             "Sí" if r.is_late else "No",
         ]
-        ws.append(row)
-        for col_idx in range(1, len(headers) + 1):
-            cell = ws.cell(row=i + 1, column=col_idx)
-            cell.alignment = center
-            cell.border = border
-            if r.is_late and col_idx == 9:
-                cell.font = Font(color="CC0000", bold=True)
+        rows.add(ws, i + 1, row, late if r.is_late else usual)
 
     # Anchos de columna
     col_widths = [5, 28, 12, 20, 14, 12, 10, 26, 10]
@@ -91,9 +105,7 @@ def generate_excel_report(
 
     ws.freeze_panes = "A2"
 
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return rows.save()
 
 def generate_consolidated_excel(
     db: Session,
@@ -110,33 +122,16 @@ def generate_consolidated_excel(
     from openpyxl.utils import get_column_letter
     from collections import defaultdict
 
-    query = db.query(AttendanceRecord).join(
-        Employee, AttendanceRecord.employee_id == Employee.id, isouter=True
-    )
-    if department_id:
-        query = query.filter(Employee.department_id == department_id)
-    if position_id:
-        query = query.filter(Employee.position_id == position_id)
-    if schedule_id:
-        query = query.filter(Employee.schedule_id == schedule_id)
-    if date_from:
-        query = query.filter(AttendanceRecord.event_time >= date_from)
-    if date_to:
-        query = query.filter(AttendanceRecord.event_time <= date_to)
-
-    records = query.order_by(AttendanceRecord.event_time.asc()).all()
+    records, people = find_marks(db, False, None, date_from, date_to, department_id, position_id, schedule_id)
 
     # Agrupar por (empleado, fecha)
     data_map = defaultdict(lambda: {"entries": [], "exits": []})
-    employee_cache = {}
+    employee_cache = people
 
     for r in records:
         if not r.employee_id:
             continue
         emp_id = r.employee_id
-        if emp_id not in employee_cache:
-            employee_cache[emp_id] = r.employee
-            
         day = r.event_time.date()
         if r.event_type == "entry":
             data_map[(emp_id, day)]["entries"].append(r)
@@ -187,6 +182,9 @@ def generate_consolidated_excel(
         cell.alignment = center
         cell.border = border
 
+    rows, longest = SheetRows(wb), [len(h) for h in headers]
+    plain, red = _body_style(rows), _body_style(rows, "CC0000")
+    usual, late = [plain] * len(headers), [red if h == "Tardanza" else plain for h in headers]
     row_num = 2
     for key in sorted_keys:
         emp_id, day = key
@@ -230,28 +228,17 @@ def generate_consolidated_excel(
             else:
                 row.append(full_row_data[col_key])
 
-        ws.append(row)
-        for col_idx in range(1, len(headers) + 1):
-            cell = ws.cell(row=row_num, column=col_idx)
-            cell.alignment = center
-            cell.border = border
-            header_name = headers[col_idx - 1]
-            if header_name == "Tardanza" and is_late_str == "Sí":
-                cell.font = Font(color="CC0000", bold=True)
-        
+        rows.add(ws, row_num, row, late if is_late_str == "Sí" else usual)
+        longest = [max(n, len(str(value or ""))) for n, value in zip(longest, row)]
         row_num += 1
 
     # Anchos de columna
-    for col in ws.columns:
-        max_len = max(len(str(cell.value or '')) for cell in col)
-        col_letter = get_column_letter(col[0].column)
-        ws.column_dimensions[col_letter].width = max(max_len + 3, 10)
+    for i, n in enumerate(longest, 1):
+        ws.column_dimensions[get_column_letter(i)].width = max(n + 3, 10)
 
     ws.freeze_panes = "A2"
 
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return rows.save()
 
 def generate_attendance_excel(summaries: list, granularity: str, columns: Optional[list] = None) -> bytes:
     """Genera un reporte consolidado con horarios y granularidad en Excel."""
@@ -311,6 +298,7 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
         cell.alignment = center
         cell.border = border
 
+    rows, longest = SheetRows(wb), [len(h) for h in headers]
     row_num = 2
     for s in summaries:
         if granularity == "daily":
@@ -409,37 +397,30 @@ def generate_attendance_excel(summaries: list, granularity: str, columns: Option
                 else:
                     row.append(full_row_data[col_key])
 
-        ws.append(row)
-        for col_idx in range(1, len(headers) + 1):
-            cell = ws.cell(row=row_num, column=col_idx)
-            cell.alignment = center
-            cell.border = border
-            header_name = headers[col_idx - 1]
+        looks = []
+        for header_name, value in zip(headers, row):
+            wrap, font = False, None
             if granularity == "daily" and s["turns"] and header_name in ("Entrada", "Salida"):
-                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-                if "Sin " in str(cell.value):
-                    cell.font = Font(color="B45309", bold=True)
-            elif granularity == "daily" and header_name in ("Entrada", "Regreso de almuerzo") and "\n" in str(cell.value or ""):
-                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-                is_missing = "Sin marcación" in str(cell.value)
-                cell.font = Font(color="B91C1C" if is_missing else "B45309", bold=True)
+                wrap = True
+                if "Sin " in str(value):
+                    font = "B45309"
+            elif granularity == "daily" and header_name in ("Entrada", "Regreso de almuerzo") and "\n" in str(value or ""):
+                wrap, font = True, "B91C1C" if "Sin marcación" in str(value) else "B45309"
             if granularity == "daily" and header_name == "Estado":
-                color = {"absent": "B91C1C", "late": "B45309", "review": "B45309", "ontime": "15803D", "justified": "15803D"}.get(kind, "64748B")
-                cell.font = Font(color=color, bold=True)
+                font = {"absent": "B91C1C", "late": "B45309", "review": "B45309", "ontime": "15803D", "justified": "15803D"}.get(kind, "64748B")
             elif granularity != "daily":
                 if header_name == "Con tardanza" and s["is_late"]:
-                    cell.font = Font(color="FFB300", bold=True)
+                    font = "FFB300"
                 elif header_name == "Marcaciones incompletas" and s["missing_punches"]:
-                    cell.font = Font(color="FFA000", bold=True)
+                    font = "FFA000"
+            looks.append(_body_style(rows, font, wrap))
+        rows.add(ws, row_num, row, looks)
+        longest = [max(n, *map(len, str(value or "").split("\n"))) for n, value in zip(longest, row)]
 
         row_num += 1
 
-    for col in ws.columns:
-        max_len = max(max((len(line) for line in str(cell.value or '').split("\n")), default=0) for cell in col)
-        col_letter = get_column_letter(col[0].column)
-        ws.column_dimensions[col_letter].width = max(max_len + 3, 10)
+    for i, n in enumerate(longest, 1):
+        ws.column_dimensions[get_column_letter(i)].width = max(n + 3, 10)
 
     ws.freeze_panes = "A2"
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return rows.save()

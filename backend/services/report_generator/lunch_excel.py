@@ -1,16 +1,17 @@
 """Excel del control del almuerzo: una hoja por empleado y otra con cada día, para Talento Humano."""
-import io
 from datetime import date
 
 from openpyxl import Workbook
 
 from backend.services.lunch import STATES, by_employee
 from backend.services.report_generator.payroll_excel import _sheet, _write
+from backend.services.report_generator.sheet_rows import SheetRows
 
 
 def lunch_excel(rows: list, first: date, last: date) -> bytes:
     period, people = f"{first:%d/%m/%Y} a {last:%d/%m/%Y}", by_employee(rows)
-    book, styles = Workbook(), {}
+    book = Workbook()
+    lines = SheetRows(book)
     sheet = book.active
     sheet.title = "Por empleado"
     row = top = _sheet(sheet, [
@@ -21,7 +22,7 @@ def lunch_excel(rows: list, first: date, last: date) -> bytes:
         [14, 36, 24, 15, 11, 12, 13, 13, 11, 14])
     for p in people:
         row += 1
-        _write(sheet, row, [p["employee_code"], p["employee_name"], p["department"], p["days"], p["ontime"], p["late"], p["late_minutes"], p["missing"], p["unclear"], p["justified"]], styles)
+        _write(lines, sheet, row, [p["employee_code"], p["employee_name"], p["department"], p["days"], p["ontime"], p["late"], p["late_minutes"], p["missing"], p["unclear"], p["justified"]])
     if people:
         sheet.auto_filter.ref = f"A{top}:J{row}"
 
@@ -32,10 +33,8 @@ def lunch_excel(rows: list, first: date, last: date) -> bytes:
     for r in rows:
         row, s = row + 1, r["summary"]
         minute = [t and t.replace(second=0, microsecond=0) for t in (r["out"], r["back"])]
-        _write(sheet, row, [s["employee_code"], s["employee_name"], s["department"], date.fromisoformat(s["date"]), *minute, r["due"], r["late"], STATES[r["state"]], r["note"]],
-               styles, warn=r["state"] in ("late", "missing"))
+        _write(lines, sheet, row, [s["employee_code"], s["employee_name"], s["department"], date.fromisoformat(s["date"]), *minute, r["due"], r["late"], STATES[r["state"]], r["note"]],
+               warn=r["state"] in ("late", "missing"))
     if rows:
         sheet.auto_filter.ref = f"A{top}:J{row}"
-    output = io.BytesIO()
-    book.save(output)
-    return output.getvalue()
+    return lines.save()

@@ -294,7 +294,7 @@ class SyncLog(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     device_id = Column(Integer, ForeignKey("device_config.id", ondelete="SET NULL"), nullable=True)
-    started_at = Column(DateTime, default=datetime.now)
+    started_at = Column(DateTime, default=datetime.now, index=True)
     finished_at = Column(DateTime, nullable=True)
     status = Column(String(20), default="running")   # running | success | error | offline
     events_fetched = Column(Integer, default=0)

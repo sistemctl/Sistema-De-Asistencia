@@ -17,9 +17,9 @@ from backend.services.report_generator import (
     generate_attendance_excel,
     generate_attendance_pdf,
 )
-from backend.services import payroll
+from backend.services import payroll, report_cache
 from backend.services.report_generator.payroll_excel import payroll_excel
-from backend.services.attendance_processor import absence_rate, day_counts, is_absent, late_text, process_attendance_report, punctuality, worked_since
+from backend.services.attendance_processor import absence_rate, day_counts, is_absent, late_text, process_attendance_report, punctuality, this_minute, worked_since
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -380,13 +380,19 @@ def get_analytics(
     _=Depends(get_current_user),
 ):
     from backend.utils import get_local_now
-    from datetime import datetime, timedelta
-    from backend.models import Employee
+    from datetime import timedelta
 
     if not date_from:
         date_from = (get_local_now() - timedelta(days=30)).date()
     if not date_to:
         date_to = get_local_now().date()
+    asked = (date_from, date_to, search or "", department_id, position_id, schedule_id)
+    return report_cache.remember(("analytics", this_minute(), *asked), lambda: _analytics(db, *asked))
+
+
+def _analytics(db: Session, date_from: date, date_to: date, search: str, department_id: Optional[int], position_id: Optional[int], schedule_id: Optional[int]) -> dict:
+    from datetime import datetime, timedelta
+    from backend.models import Employee
 
     delta_days = (date_to - date_from).days + 1
     prev_date_from = date_from - timedelta(days=delta_days)
@@ -548,22 +554,19 @@ def get_analytics(
     late_by_day = defaultdict(int)
     
     current_day = date_from
-    labels = []
+    labels, label_of = [], {}
     while current_day <= date_to:
         label = current_day.strftime("%d/%m")
         labels.append(label)
+        label_of[current_day.isoformat()] = label
         current_day += timedelta(days=1)
         
     for r in current_results:
-        try:
-            d_val = date.fromisoformat(r["date"])
-            label = d_val.strftime("%d/%m")
-            if r["is_present"]:
-                entries_by_day[label] += 1
-                if r["is_late"]:
-                    late_by_day[label] += 1
-        except Exception:
-            pass
+        if r["is_present"]:
+            label = label_of[r["date"]]
+            entries_by_day[label] += 1
+            if r["is_late"]:
+                late_by_day[label] += 1
 
     trend_present = [entries_by_day[l] - late_by_day[l] for l in labels]
     trend_late = [late_by_day[l] for l in labels]

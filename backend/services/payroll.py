@@ -10,7 +10,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session, selectinload
 
 from backend.models import AttendanceRecord, Employee, Holiday, ShiftConfirmation, SystemConfig
-from backend.services import shifts as pairing
+from backend.services import report_cache, shifts as pairing
 from backend.services.attendance_processor import WITH_DETAILS, _day_calculator, parse_time, worked_on, worked_since
 from backend.utils import get_local_now
 
@@ -109,7 +109,12 @@ def _dates(first: date, last: date) -> list:
 
 def to_review(db: Session, first: date, last: date, reason: str = "", **who) -> list:
     """Jornadas por revisar del período, de la más reciente a la más antigua."""
-    people, now = _people(db, first, **who), get_local_now().replace(tzinfo=None)
+    now = get_local_now().replace(tzinfo=None)
+    return report_cache.remember(("review", now.replace(second=0, microsecond=0), first, last, reason, *sorted(who.items())), lambda: _to_review(db, first, last, reason, now, **who))
+
+
+def _to_review(db: Session, first: date, last: date, reason: str, now: datetime, **who) -> list:
+    people = _people(db, first, **who)
     calculate = _day_calculator(db, people, first, last, now)
     rows = []
     for emp in people:
@@ -154,7 +159,12 @@ def confirmed_shifts(db: Session, first: date, last: date, **who) -> list:
 
 def summary(db: Session, first: date, last: date, **who) -> dict:
     """Una fila por empleado con sus horas del período, y cada jornada para poder comprobarlas."""
-    people, now, rule = _people(db, first, **who), get_local_now().replace(tzinfo=None), rules(db)
+    now = get_local_now().replace(tzinfo=None)
+    return report_cache.remember(("payroll", now.replace(second=0, microsecond=0), first, last, *sorted(who.items())), lambda: _summary(db, first, last, now, **who), weight=lambda s: len(s["rows"]) + len(s["detail"]))
+
+
+def _summary(db: Session, first: date, last: date, now: datetime, **who) -> dict:
+    people, rule = _people(db, first, **who), rules(db)
     night = parse_time(rule["night_start"]), parse_time(rule["night_end"])
     monday = first - timedelta(days=first.weekday())  # las semanas se suman completas, aunque empiecen antes del período
     calculate = _day_calculator(db, people, monday, last, now)

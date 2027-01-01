@@ -13,7 +13,7 @@ from backend.auth import check_permission
 from backend.config import BACKUP_DIR
 from backend.database import SessionLocal, engine, get_db, update_schema
 from backend.models import SystemConfig, User
-from backend.services import backup_service
+from backend.services import backup_service, report_cache
 from backend.services.audit import log_action
 from backend.services.scheduler import start_scheduler, stop_scheduler
 
@@ -83,6 +83,7 @@ def restore_backup(
             backup_service.load_backup(sql_file)
             logger.info(f"Datos restaurados. Los anteriores quedaron en {previous}")
             update_schema()
+            report_cache.clear()
             if photos:
                 shutil.copytree(photos, os.path.abspath("uploads"), dirs_exist_ok=True)
         _log_restore(user_id, previous)

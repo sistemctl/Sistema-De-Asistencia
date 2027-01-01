@@ -9,6 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from backend.config import DATABASE_URL
+from backend.services import report_cache
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ engine = create_engine(
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+report_cache.watch(engine, SessionLocal)
 
 
 class Base(DeclarativeBase):
@@ -65,6 +67,11 @@ def _prepare_tables():
         run_index_migration(engine)
     except Exception:  # solo da rapidez: sin él todo funciona igual
         logger.exception("No se pudo crear el índice de marcas por empleado")
+    from migrations.migration_sync_log_index import run_migration as run_sync_index_migration
+    try:
+        run_sync_index_migration(engine)
+    except Exception:
+        logger.exception("No se pudo crear el índice del historial de sincronización")
 
 
 def _apply_database_migrations():

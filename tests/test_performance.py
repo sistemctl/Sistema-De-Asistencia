@@ -21,7 +21,7 @@ from PIL import Image
 import backend.config as config
 import backend.routers.employees as routes
 from backend.auth import get_password_hash
-from backend.services import assets, devices
+from backend.services import assets, attendance_processor, devices, report_cache
 
 faces = Path(folder.name) / "uploads" / "faces"
 faces.mkdir(parents=True)
@@ -132,10 +132,72 @@ month = f"date_from={TODAY.date() - timedelta(days=9)}&date_to={TODAY.date()}"
 for address, limit in (("/api/dashboard/weekly", 12), ("/api/dashboard/kpis", 16), ("/api/dashboard/recent-events?limit=5", 5), ("/api/dashboard/kpis/details?type=total", 14), ("/api/dashboard/attention", 4),
                        ("/api/attendance?page_size=200", 5), ("/api/attendance/daily-summary?" + month, 12), ("/api/employees?limit=100", 8),
                        (f"/api/reports/report?{month}", 12), (f"/api/reports/analytics?{month}", 24), (f"/api/reports/analytics/batch?{month}", 14),
-                       (f"/api/reports/analytics/details?type=punctuality&{month}", 15), (f"/api/reports/analytics/details?type=absences&{month}", 15)):
+                       (f"/api/reports/analytics/details?type=punctuality&{month}", 15), (f"/api/reports/analytics/details?type=absences&{month}", 15),
+                       (f"/api/reports/excel?{month}", 5), (f"/api/reports/consolidated?{month}", 5), (f"/api/reports/pdf?{month}", 6), (f"/api/reports/payroll?{month}", 20), (f"/api/attendance/review?{month}", 16)):
+    report_cache.clear()
     queries[0] = 0
     status = web.get(address).status_code
     ok(f"{address.split('?')[0]}: {queries[0]} consultas (máximo {limit})", status == 200 and queries[0] <= limit, status)
+
+print("── Resultados guardados unos segundos ──")
+minute = attendance_processor.get_local_now().replace(second=0, microsecond=0)
+attendance_processor.get_local_now = lambda: minute  # que no cambie el minuto en medio de la prueba
+report, analytics = f"/api/reports/report?{month}", f"/api/reports/analytics?{month}"
+
+
+def asked(address):
+    """Consultas que hizo y la respuesta."""
+    queries[0] = 0
+    answer = web.get(address).json()
+    return queries[0], answer
+
+
+report_cache.clear()
+first, second = asked(report), asked(report + "&page=2")
+ok("pasar de página no repite el cálculo", first[0] > 3 and second[0] == 0 and second[1]["items"] != first[1]["items"], (first[0], second[0]))
+again = asked(analytics), asked(analytics)
+ok("Analíticas aprovecha lo ya calculado y se guarda completa", 0 < again[0][0] < 24 and again[1][0] == 0 and again[0][1] == again[1][1], [a[0] for a in again])
+worker = first[1]["items"][0]["employee_id"]
+events = lambda: next(r["total_raw_events"] for r in asked(f"{report}&page_size=200")[1]["items"] if r["employee_id"] == worker and r["date"] == str(TODAY.date()))  # noqa: E731
+before = events()
+with D.SessionLocal() as db:
+    db.add(M.SyncLog(status="success"))
+    db.commit()
+ok("la sincronización de cada minuto no descarta lo guardado", asked(report)[0] == 0)
+with D.SessionLocal() as db:
+    db.add(M.AttendanceRecord(employee_id=worker, event_time=TODAY.replace(hour=12, minute=0, second=0), auth_method="face", event_type="entry", device_event_id="nueva"))
+    db.flush()
+    ok("sin confirmar, los demás no ven la marcación", events() == before)
+    db.commit()
+ok("una marcación nueva se ve enseguida", events() == before + 1, (before, events()))
+with D.SessionLocal() as db:
+    db.query(M.AttendanceRecord).filter_by(device_event_id="nueva").delete()
+    db.flush()
+    db.rollback()
+ok("un cambio deshecho no altera nada", events() == before + 1)
+with D.SessionLocal() as db:
+    db.query(M.Employee).filter_by(id=worker).update({"last_name": "Cambiado"})
+    db.commit()
+ok("un nombre cambiado se ve enseguida", any("Cambiado" in r["employee_name"] for r in asked(f"{report}&page_size=200")[1]["items"]))
+
+print("── Excel ──")
+from openpyxl import Workbook, load_workbook  # noqa: E402
+from openpyxl.styles import Font  # noqa: E402
+from backend.services.report_generator.sheet_rows import SheetRows  # noqa: E402
+
+book = Workbook()
+book.active.append(["Título"])
+rows = SheetRows(book)
+red = rows.style("rojo", lambda cell: setattr(cell, "font", Font(color="FF0000", bold=True)))
+when = TODAY.replace(hour=7, minute=30, second=15)
+values = ["Muñoz & <Hijos>", "=1+1", "dos\nlíneas", " con espacios ", 7, 7.5, when.date(), when, None, "raro\x07"]
+rows.add(book.active, 2, values, [red] * len(values))
+read = load_workbook(io.BytesIO(rows.save())).active
+ok("los textos, números y fechas llegan iguales", [c.value for c in read[2]][:6] == values[:6] and [c.value for c in read[2]][8:] == [None, "raro"], [c.value for c in read[2]])
+ok("un texto nunca es una fórmula", read["B2"].data_type != "f")
+ok("conserva el formato y el título", read["A2"].font.b and read["A2"].font.color.rgb == "00FF0000" and read["A1"].value == "Título")
+empty = load_workbook(io.BytesIO(web.get("/api/reports/excel?date_from=2001-01-01&date_to=2001-01-02").content)).active
+ok("un Excel sin datos también abre", empty.max_row == 1 and empty["B1"].value == "Empleado")
 
 print(f"\n{'Todo bien' if not simulator.failures else f'{simulator.failures} fallas'}")
 sys.exit(bool(simulator.failures))
