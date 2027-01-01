@@ -48,7 +48,7 @@ bad = dict(repetido=new("nomina CLINICA", "employees.view"), del_sistema=new("ad
 ok("se rechaza un nombre repetido o parecido al de un rol fijo, y uno sin permisos", {k: x.status_code for k, x in bad.items()} == dict(repetido=400, del_sistema=400, con_tilde=400, corto=400, vacio=400, largo=422, inventado=422, de_area=400, corrige=400), {k: (x.status_code, x.text) for k, x in bad.items()})
 ok("uno limitado a sus áreas no lleva permisos de toda la clínica", "Configurar las terminales" in bad["de_area"].json()["detail"])
 zone = new("Coordinación", "schedules.edit", "reports.view", by_area=True).json()["id"]
-ok("los roles fijos siguen iguales y no se tocan", [r for r in boss.get("/api/auth/roles").json()["roles"] if not r["custom"]] == fixed and [put("hr_admin", "Otro", "employees.view").status_code, boss.delete("/api/auth/roles/viewer").status_code, put("admin", "Otro", "employees.view").status_code] == [400] * 3)
+ok("crear no cambia los del sistema, que no se eliminan, y Administrador no se edita", [r for r in boss.get("/api/auth/roles").json()["roles"] if not r["custom"]] == fixed and [boss.delete("/api/auth/roles/viewer").status_code, put("admin", "Otro", "employees.view").status_code, boss.post("/api/auth/roles/admin/preview", json=role("Otro", "employees.view")).status_code] == [400] * 3)
 ok("y uno que no existe se dice", [put(x, "Otro", "employees.view").status_code for x in ("custom_999", "custom_x", "custom_-1", "nada", "custom_99999999999999")] == [404] * 5 and account("x1", role="custom_999").status_code == 404)
 ok("solo el administrador los maneja", [hr.get("/api/auth/roles").status_code, hr.post("/api/auth/roles", json=role("Mío", "employees.view")).status_code, hr.put(f"/api/auth/roles/{pay}", json=role("Mío", "employees.view")).status_code, hr.post(f"/api/auth/roles/{pay}/preview", json=role("Mío", "employees.view")).status_code, hr.delete(f"/api/auth/roles/{pay}").status_code] == [403] * 5)
 
@@ -99,6 +99,38 @@ r = change("nomina2", role=pay).json()
 ok("y de vuelta: ve a todos otra vez y pierde las áreas", r["areas"] is None and "Propia" in enter("nomina2").get("/api/employees").text)
 ok("nadie se da un rol propio a sí mismo", payer.put(f"/api/auth/users/{made['id']}", json=dict(role=zone)).status_code == 403 and boss.put(f"/api/auth/users/{boss.account['id']}", json=dict(role=pay)).status_code == 400)
 
+print("── Cambiar uno del sistema ──")
+first, before = {r["id"]: r for r in fixed}["hr_admin"], users()
+same = lambda *permissions, **extra: role(extra.pop("name", first["name"]), *permissions, **dict(dict(hint=first["hint"]), **extra))  # noqa: E731
+less = [p for p in first["permissions"] if p != "payroll.view"]
+account("th2", role="hr_admin", permissions=["employees.view", "payroll.view"])
+see = {a["username"]: a for a in boss.post("/api/auth/roles/hr_admin/preview", json=same(*less)).json()["accounts"]}
+ok("dice qué pierde cada cuenta sin cambiar nada", see["th"]["loses"] == "Ver y descargar la nómina" and not see["th"]["adjusted"] and see["th2"]["adjusted"] and listed()["hr_admin"]["original"] is None and users()["th"] == before["th"] and db.query(M.CustomRole).filter(M.CustomRole.system_id.isnot(None)).count() == 0, see)
+ok("guardar lo mismo no deja rastro", boss.put("/api/auth/roles/hr_admin", json=same(*first["permissions"])).json() == dict(updated=0) and listed()["hr_admin"]["original"] is None and db.query(M.CustomRole).filter(M.CustomRole.system_id.isnot(None)).count() == 0)
+allowed = hr.get("/api/reports/payroll?date_from=2027-01-01&date_to=2027-01-01").status_code
+r = boss.put("/api/auth/roles/hr_admin", json=same(*less, name="Gestión Humana"))
+now, seen = users(), listed()["hr_admin"]
+ok("cambia el rol y su cuenta, enseguida", r.json() == dict(updated=1) and allowed == 200 and hr.get("/api/reports/payroll?date_from=2027-01-01&date_to=2027-01-01").status_code == 403 and now["th"]["permissions"] == less == seen["permissions"], r.text)
+ok("con el nombre nuevo y el mismo rol por dentro", now["th"]["role_name"] == now["th2"]["role_name"] == seen["name"] == "Gestión Humana" and now["th"]["role_id"] == now["th"]["role"] == "hr_admin" and seen["users"] == 2 and not seen["custom"])
+ok("la ajustada y las de otros roles no cambian", "payroll.view" in now["th2"]["permissions"] and "leaves.edit" not in now["th2"]["permissions"] and all(now[n] == before[n] for n in before if n != "th"), now)
+ok("una cuenta nueva nace con el rol cambiado", (lambda u: u["permissions"] == less and u["role_name"] == "Gestión Humana")(account("th3", role="hr_admin").json()))
+ok("pasar a otro rol y volver también", change("th3", role="viewer").json()["role_name"] == "Consulta" and change("th3", role="hr_admin").json()["permissions"] == less)
+ok("el nombre original queda reservado", new("Talento Humano", "employees.view").status_code == 400 and new("gestion humana", "employees.view").status_code == 400)
+ok("no cambia a quiénes ve, ni da a un jefe permisos de toda la clínica", put("viewer", "Consulta", "employees.view", by_area=True).status_code == 409 and put("area_head", "Jefe de área", "employees.view").status_code == 409 and put("area_head", "Jefe de área", "devices.edit", by_area=True).status_code == 400)
+account("jefe", role="area_head", areas=[areas[0]])
+put("area_head", "Jefe de área", "employees.view", "reports.view", by_area=True)
+ok("un jefe con el rol cambiado sigue viendo solo a su gente", "Ajena" not in enter("jefe").get("/api/employees").text and "Propia" in enter("jefe").get("/api/employees").text and users()["jefe"]["areas"][0]["name"] == "Urgencias" and "reports.view" in users()["jefe"]["permissions"])
+put("support", "Soporte técnico", *NAMES)
+account("sop", role="support")
+ok("ninguno llega a administrador, aunque tenga todos los permisos", [enter("sop").get(p).status_code for p in ("/api/auth/users", "/api/auth/roles", "/api/audit", "/api/backup/export")] == [403] * 4)
+ok("y solo el administrador los cambia", hr.put("/api/auth/roles/viewer", json=role("Consulta", "employees.view")).status_code == 403)
+r = boss.put("/api/auth/roles/hr_admin", json=same(*seen["original"]["permissions"], name=seen["original"]["name"], hint=seen["original"]["hint"]))
+ok("volver al original lo deja como estaba, con su cuenta", r.json() == dict(updated=2) and {k: v for k, v in listed()["hr_admin"].items() if k != "users"} == {k: v for k, v in first.items() if k != "users"} and {k: v for k, v in users()["th"].items() if k != "last_login"} == {k: v for k, v in before["th"].items() if k != "last_login"}, r.text)
+for id in ("area_head", "support"):
+    o = listed()[id]["original"]
+    boss.put(f"/api/auth/roles/{id}", json=role(o["name"], *o["permissions"], hint=o["hint"], by_area=id == "area_head"))
+ok("el cambio quedó en la auditoría", any("Rol «Talento Humano»: nombre de «Talento Humano» a «Gestión Humana»; ya no incluye: Ver y descargar la nómina. Cuentas actualizadas: 1" in t for _, t in logs("Role")), logs("Role"))
+
 print("── Eliminarlo ──")
 r = boss.delete(f"/api/auth/roles/{zone}")
 ok("no mientras una cuenta lo use", r.status_code == 409 and "1 cuenta usa" in r.json()["detail"], r.text)
@@ -108,9 +140,9 @@ boss.delete(f"/api/auth/users/{users()['ajustada']['id']}")
 ok("eliminar una cuenta no elimina su rol", listed()[pay]["users"] == 2)
 
 print("── Auditoría y cuentas de antes ──")
-found = logs("Role")
+found = [(a, t) for a, t in logs("Role") if not any(n in t for n in ("«Talento Humano»", "«Gestión Humana»", "«Jefe de área»", "«Soporte técnico»"))]
 ok("queda quién creó, cambió y eliminó cada rol", [a for a, _ in found] == ["CREATE"] * 3 + ["UPDATE"] * 2 + ["DELETE"] and found[1][1].startswith("Rol creado: Coordinación, solo ve a los empleados de sus áreas, con Ver empleados") and found[5][1] == "Rol eliminado: Coordinación", found)
-ok("y con qué cuentas", "ahora incluye: Ver y descargar reportes; descripción. Cuentas actualizadas: 2" in found[3][1] and "nombre de «Nómina clínica» a «Liquidación»" in found[4][1] and sum("por un cambio en el rol" in t for _, t in logs("User")) == 5, found)
+ok("y con qué cuentas", "ahora incluye: Ver y descargar reportes; descripción. Cuentas actualizadas: 2" in found[3][1] and "nombre de «Nómina clínica» a «Liquidación»" in found[4][1] and sum("por un cambio en el rol «Nómina" in t or "por un cambio en el rol «Liquidación" in t for _, t in logs("User")) == 5, found)
 old = real_engine("sqlite://")
 with old.begin() as conn:
     conn.execute(text("CREATE TABLE custom_roles (id INTEGER PRIMARY KEY)"))

@@ -22,7 +22,7 @@ user_areas = Table(
 
 
 class CustomRole(Base):
-    """Roles que crea un administrador, además de los de backend/permissions.py. Las reglas están en backend/services/roles.py."""
+    """Roles que crea un administrador, y sus cambios a los de backend/permissions.py. Las reglas están en backend/services/roles.py."""
     __tablename__ = "custom_roles"
 
     id = Column(Integer, primary_key=True)
@@ -30,6 +30,7 @@ class CustomRole(Base):
     hint = Column(String(200), nullable=False, default="")
     by_area = Column(Boolean, nullable=False, default=False)  # si sus cuentas solo ven a los empleados de sus áreas
     permissions_text = Column("permissions", Text, nullable=False, default="")
+    system_id = Column(String(20), unique=True, nullable=True)  # si no es propio: el rol fijo que esta fila cambia
     created_at = Column(DateTime, default=datetime.now)
 
 
@@ -72,7 +73,7 @@ class User(Base):
     @property
     def role_id(self) -> str:
         """El rol como lo nombran las pantallas: «viewer», o «custom_3» si es propio."""
-        return f"custom_{self.custom_role.id}" if self.custom_role else self.role
+        return f"custom_{self.custom_role.id}" if self.custom_role and not self.custom_role.system_id else self.role
 
     @permissions.setter
     def permissions(self, keys):

@@ -131,7 +131,7 @@ def create_role(data: RoleInput, db: Session = Depends(get_db), current_user: Us
 @router.post("/roles/{role_id}/preview")
 def preview_role(role_id: str, data: RoleInput, db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """Qué les pasaría a las cuentas que usan el rol. No cambia nada."""
-    row = roles.row_of(db, role_id)
+    row = roles.editable(db, role_id)
     found = [dict(id=e["user"].id, full_name=e["user"].full_name, username=e["user"].username, is_active=e["user"].is_active, adjusted=e["adjusted"], gains=names(e["gains"]), loses=names(e["loses"]))
              for e in roles.effect(db, row, data.permissions)]
     roles.fill(db, row, data)  # los mismos avisos que al guardar
@@ -142,11 +142,17 @@ def preview_role(role_id: str, data: RoleInput, db: Session = Depends(get_db), _
 @router.put("/roles/{role_id}")
 def update_role(role_id: str, data: RoleInput, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
     """Cambia el rol y sus cuentas. Las que tienen permisos ajustados solo cambian si vienen en «adjusted»."""
-    row, admin_id = roles.row_of(db, role_id, lock=True), current_user.id
+    row, admin_id = roles.editable(db, role_id, lock=True), current_user.id
     found, old_name = roles.effect(db, row, data.permissions), row.name
     changes, logs = roles.fill(db, row, data), []
+    if row.system_id and not row.id and not changes:
+        db.rollback()
+        return {"updated": 0}
+    db.add(row)
     for e in found:
         user = e["user"]
+        if row.system_id:
+            user.custom_role = row  # de ahí toma el nombre
         if (e["adjusted"] and user.id not in data.adjusted) or not (e["gains"] or e["loses"]):
             continue
         user.permissions = data.permissions
@@ -154,7 +160,7 @@ def update_role(role_id: str, data: RoleInput, db: Session = Depends(get_db), cu
         logs.append((str(user.id), f"Cuenta de {user.full_name} ({user.username}), por un cambio en el rol «{row.name}»: {'; '.join(parts)}"))
     _save_role(db)
     if changes:
-        log_action(db, admin_id, "UPDATE", "Role", str(row.id), f"Rol «{old_name}»: {'; '.join(changes)}. Cuentas actualizadas: {len(logs)}")
+        log_action(db, admin_id, "UPDATE", "Role", row.system_id or str(row.id), f"Rol «{old_name}»: {'; '.join(changes)}. Cuentas actualizadas: {len(logs)}")
     for id, text in logs:
         log_action(db, admin_id, "UPDATE", "User", id, text)
     return {"updated": len(logs)}

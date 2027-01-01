@@ -54,7 +54,7 @@ const RolesPage = {
       <header class="role-head">
         <div><h2>${UI.esc(r.name)}</h2><p>${UI.esc(r.hint) || 'Sin descripción'}</p></div>
         <div class="role-tools">
-          ${r.custom ? `<button class="btn btn-secondary btn-sm" onclick="RolesPage.openForm('${id}')">${Icons.edit()} Editar</button>` : ''}
+          ${id !== 'admin' ? `<button class="btn btn-secondary btn-sm" onclick="RolesPage.openForm('${id}')">${Icons.edit()} Editar</button>` : ''}
           ${id === 'admin' ? '' : `<button class="btn btn-secondary btn-sm" onclick="RolesPage.openForm('${id}', true)">${UI.icon('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>', 14)} Copiar</button>`}
           ${r.custom ? UI.iconButton(Icons.delete(), 'Eliminar', `RolesPage.remove('${id}')`) : ''}
         </div>
@@ -66,7 +66,7 @@ const RolesPage = {
       </dl>
       <div class="role-perms">${UsersPage.groups.map(g => `<div><h3>${UI.esc(g.name)}</h3><ul>${g.permissions.map(p => line(p.name, r.permissions.includes(p.id))).join('')}</ul></div>`).join('')}
         <div><h3>Administración</h3><ul>${line('Usuarios, roles, copias, correo y auditoría', id === 'admin')}</ul></div></div>
-      <p class="role-foot">${r.custom ? 'Al cambiar este rol se actualizan sus cuentas.' : 'Es un rol del sistema y no se modifica.'}${id === 'admin' ? '' : r.custom ? '' : ' Para ajustarlo, cópialo.'}${r.allowed ? ' No corrige la asistencia: la pide, y la aprueba quien puede corregirla.' : ''}</p>`;
+      <p class="role-foot">${id === 'admin' ? 'No se modifica: siempre tiene todos los permisos, para no perder el acceso al sistema.' : `Al cambiar este rol se actualizan sus cuentas.${r.original ? ' Tiene cambios frente al original; al editarlo puedes volver a él.' : ''}`}${r.allowed ? ' No corrige la asistencia: la pide, y la aprueba quien puede corregirla.' : ''}</p>`;
   },
 
   matrix() {
@@ -81,7 +81,7 @@ const RolesPage = {
   },
 
   openForm(id = null, copy = false) {
-    const r = UsersPage.role(id), edit = !!r && !copy, locked = edit && r.users > 0;
+    const r = UsersPage.role(id), edit = !!r && !copy, system = edit && !r.custom, locked = system || edit && r.users > 0;
     Modal.open(edit ? 'Editar rol' : 'Nuevo rol', `
       <div id="rForm">
         <div class="field"><label for="rName">Nombre</label><input id="rName" maxlength="40" value="${edit ? UI.esc(r.name) : ''}" placeholder="Por ejemplo, Recepción" autocomplete="off">
@@ -91,6 +91,7 @@ const RolesPage = {
           <select id="rScope" ${locked ? 'disabled' : ''}><option value="">Todos los empleados</option><option value="1" ${r?.allowed ? 'selected' : ''}>Solo los empleados de sus áreas</option></select>
           <div class="field-hint" id="rScopeHint"></div></div>
         <div id="uPerms">${UsersPage.permissionSets(r?.permissions || [])}</div>
+        ${edit && r.original ? '<button type="button" class="btn btn-secondary btn-sm" id="rOriginal">Volver al original</button>' : ''}
       </div>
       <div id="rEffect" hidden></div>`, `
       <button class="btn btn-secondary" id="rBack">Cancelar</button>
@@ -98,10 +99,16 @@ const RolesPage = {
     const scope = document.getElementById('rScope'), limits = () => {
       const allowed = scope.value && UsersPage.role('area_head').allowed;
       document.querySelectorAll('#uPerms input').forEach(c => { c.disabled = !!allowed && !allowed.includes(c.value); if (c.disabled) c.checked = false; });
-      document.getElementById('rScopeHint').textContent = locked ? 'No se puede cambiar mientras haya cuentas con este rol.' : allowed ? 'Las áreas se eligen en cada cuenta. Los permisos sobre toda la clínica no están disponibles.' : '';
+      document.getElementById('rScopeHint').textContent = system ? 'En un rol del sistema no se puede cambiar.' : locked ? 'No se puede cambiar mientras haya cuentas con este rol.' : allowed ? 'Las áreas se eligen en cada cuenta. Los permisos sobre toda la clínica no están disponibles.' : '';
     };
     scope.addEventListener('change', limits);
     document.getElementById('uPerms').addEventListener('change', e => UsersPage.follow(e.target));
+    document.getElementById('rOriginal')?.addEventListener('click', () => {
+      document.getElementById('rName').value = r.original.name;
+      document.getElementById('rHint').value = r.original.hint;
+      document.querySelectorAll('#uPerms input').forEach(c => { c.checked = r.original.permissions.includes(c.value); });
+      Toast.show('Valores originales puestos. Falta guardar', 'info');
+    });
     limits();
     this.step(false);
     document.getElementById('rBack').onclick = () => this.confirming ? this.step(false) : Modal.close();
