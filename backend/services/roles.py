@@ -84,7 +84,7 @@ def check_allowed(name: str, permissions, by_area: bool):
         raise HTTPException(status_code=400, detail=f"{name} no puede tener: {names(extra)}. Son permisos sobre toda la clínica.")
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c))
 
 
@@ -94,7 +94,7 @@ def fill(db: Session, row: CustomRole, data) -> list:
     if len(name) < 3:
         raise HTTPException(status_code=400, detail="El nombre del rol debe tener al menos 3 letras")
     taken = [r["name"] for id, r in ROLES.items() if id != row.system_id] + [other for (other,) in db.query(CustomRole.name).filter(CustomRole.id != (row.id or 0))]
-    if _plain(name) in map(_plain, taken):
+    if plain(name) in map(plain, taken):
         raise HTTPException(status_code=400, detail="Ya hay un rol con ese nombre")
     if not data.permissions:
         raise HTTPException(status_code=400, detail="Marca al menos un permiso")

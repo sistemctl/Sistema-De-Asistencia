@@ -593,6 +593,9 @@ const SchedulesPage = {
       pdf.text(dept.selectedOptions[0].text, 10, 18);
       const scale = Math.min(277 / canvas.width, 180 / canvas.height);
       pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 10, 22, canvas.width * scale, canvas.height * scale);
+      pdf.setFontSize(8);
+      pdf.setTextColor(95, 108, 128);
+      pdf.text(`Generado con ValeryTurnos el ${new Date().toLocaleDateString('es-CO')}`, 287, 206, { align: 'right' });
       pdf.save(`calendario_turnos_${UI.isoDate(this.calMonth).slice(0, 7)}.pdf`);
       Toast.show('Calendario exportado', 'success');
     } catch (e) {

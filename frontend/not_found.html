@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Página no encontrada — ValeryTurnos</title>
+  <link id="favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/static/main.css" />
+  <style>
+    .lost { min-height: 100vh; min-height: 100dvh; display: grid; align-content: center; justify-items: center; padding: 24px; text-align: center; }
+    .lost img { max-width: 132px; max-height: 42px; margin-bottom: 24px; }
+    [data-scheme="dark"] .lost img { padding: 6px 9px; border-radius: var(--radius-sm); background: #fff; }
+    .lost h1 { font-size: 1.375rem; font-weight: 600; letter-spacing: -.014em; }
+    .lost p { max-width: 380px; margin: 8px 0 22px; font-size: .875rem; line-height: 1.5; color: var(--text-2); }
+    .lost small { margin-top: 32px; font-size: .75rem; color: var(--text-3); }
+  </style>
+</head>
+<body>
+<main class="lost">
+  <img id="lostLogo" alt="" hidden />
+  <h1>No encontramos esta página</h1>
+  <p>La dirección puede estar mal escrita o ya no existe.</p>
+  <a class="btn btn-primary" href="/">Ir al inicio</a>
+  <small>ValeryTurnos</small>
+</main>
+<script>
+  (async () => {
+    try {
+      const data = await (await fetch('/api/settings/public')).json(), logo = document.getElementById('lostLogo');
+      Theme.applySettings(data);
+      Theme.favicon(data.logo_path, data.primary_color, data.system_name);
+      if (data.logo_path) { logo.onload = () => { logo.hidden = false; }; logo.src = data.logo_path; }
+    } catch (e) { /* sin la marca la página sirve igual */ }
+  })();
+</script>
+</body>
+</html>

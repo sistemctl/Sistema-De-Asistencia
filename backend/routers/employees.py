@@ -28,6 +28,7 @@ from backend.models import (
 from backend.services import devices, employee_data
 from backend.utils import rejected_reading
 from backend.services.audit import log_action
+from backend.services.roles import plain
 from backend.schemas import (
     EmployeeCreate, EmployeeOut, EmployeeUpdate,
     DepartmentCreate, DepartmentOut,
@@ -35,6 +36,11 @@ from backend.schemas import (
 )
 
 router = APIRouter(prefix="/api/employees", tags=["employees"])
+
+
+def _repeated(db: Session, model, name: str, own_id: int = 0) -> bool:
+    """«URGENCIAS» y «Urgencias» son el mismo."""
+    return plain(name) in [plain(other) for (other,) in db.query(model.name).filter(model.id != own_id)]
 
 
 # ── Departamentos ─────────────────────────────────────────────────────────────
@@ -46,7 +52,7 @@ def list_departments(db: Session = Depends(get_db), _=Depends(can_view)):
 
 @router.post("/departments", response_model=DepartmentOut, status_code=201)
 def create_department(data: DepartmentCreate, db: Session = Depends(get_db), current_user=Depends(can_edit)):
-    if db.query(Department).filter(Department.name == data.name).first():
+    if _repeated(db, Department, data.name):
         raise HTTPException(status_code=400, detail="El departamento ya existe")
     dept = Department(**data.model_dump())
     db.add(dept)
@@ -66,7 +72,7 @@ def update_department(dept_id: int, data: DepartmentCreate, db: Session = Depend
     
     # Check duplicate name if name changed
     if data.name != dept.name:
-        if db.query(Department).filter(Department.name == data.name).first():
+        if _repeated(db, Department, data.name, dept_id):
             raise HTTPException(status_code=400, detail="El departamento ya existe")
             
     old_name = dept.name
@@ -100,7 +106,7 @@ def list_positions(db: Session = Depends(get_db), _=Depends(can_view)):
 
 @router.post("/positions", response_model=PositionOut, status_code=201)
 def create_position(data: PositionCreate, db: Session = Depends(get_db), current_user=Depends(can_edit)):
-    if db.query(Position).filter(Position.name == data.name).first():
+    if _repeated(db, Position, data.name):
         raise HTTPException(status_code=400, detail="El cargo ya existe")
     pos = Position(**data.model_dump())
     db.add(pos)
@@ -120,7 +126,7 @@ def update_position(pos_id: int, data: PositionCreate, db: Session = Depends(get
         
     # Check duplicate name if name changed
     if data.name != pos.name:
-        if db.query(Position).filter(Position.name == data.name).first():
+        if _repeated(db, Position, data.name, pos_id):
             raise HTTPException(status_code=400, detail="El cargo ya existe")
             
     old_name = pos.name

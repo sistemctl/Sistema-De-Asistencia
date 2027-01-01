@@ -5,6 +5,7 @@ Sistema de Control de Asistencia — Hikvision DS-K1T323MBWX
 import logging
 from contextlib import asynccontextmanager
 
+from fastapi.exception_handlers import http_exception_handler
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -139,6 +140,15 @@ if FRONTEND_DIR.exists():
         if bundle:
             return Response(bundle.worker, media_type="application/javascript", headers=headers)
         return FileResponse(str(FRONTEND_DIR / "sw.js"), media_type="application/javascript", headers=headers)
+
+
+@app.exception_handler(404)
+async def not_found(request: Request, error):
+    """Quien escribe mal una dirección en el navegador ve una página; las pantallas siguen recibiendo el aviso del API."""
+    page = FRONTEND_DIR / "not_found.html"
+    if request.method == "GET" and not request.url.path.startswith("/api/") and "text/html" in request.headers.get("accept", "") and page.exists():
+        return FileResponse(str(page), status_code=404, headers={"Cache-Control": "no-store"})
+    return await http_exception_handler(request, error)
 
 
 @app.get("/api/health")

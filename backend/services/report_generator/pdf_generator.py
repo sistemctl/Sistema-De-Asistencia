@@ -19,6 +19,7 @@ from reportlab.pdfgen import canvas
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy.orm import Session, joinedload
 
+from backend.config import APP_NAME
 from backend.models import AttendanceRecord, Employee, SystemConfig
 from backend.services.assets import uploads_root
 from backend.services.attendance_processor import day_counts, day_status, late_minutes, punctuality, shifts_of
@@ -114,7 +115,7 @@ class _Canvas(canvas.Canvas):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._pages = []
-        self._made = f"Generado el {get_local_now():%d/%m/%Y %H:%M}"
+        self._made = f"Generado con {APP_NAME} el {get_local_now():%d/%m/%Y %H:%M}"
 
     def showPage(self):
         self._pages.append(dict(self.__dict__))
@@ -123,15 +124,24 @@ class _Canvas(canvas.Canvas):
     def save(self):
         for page in self._pages:
             self.__dict__.update(page)
+            right = self._pagesize[0] - 1.5 * cm
             self.setStrokeColor(LINE)
             self.setLineWidth(0.5)
-            self.line(1.5 * cm, 1.25 * cm, A4[0] - 1.5 * cm, 1.25 * cm)
+            self.line(1.5 * cm, 1.25 * cm, right, 1.25 * cm)
             self.setFillColor(SOFT)
             self.setFont("Helvetica", 7.5)
-            self.drawString(1.5 * cm, 0.85 * cm, " · ".join(t for t in (self.company, self.person) if t)[:85])
-            self.drawRightString(A4[0] - 1.5 * cm, 0.85 * cm, f"{self._made} · Página {self._pageNumber} de {len(self._pages)}")
+            made, who = f"{self._made} · Página {self._pageNumber} de {len(self._pages)}", " · ".join(t for t in (self.company, self.person) if t)
+            room = right - 1.5 * cm - self.stringWidth(made, "Helvetica", 7.5) - 12
+            while self.stringWidth(who, "Helvetica", 7.5) > room:
+                who = who[:-2].rstrip() + "…"
+            self.drawString(1.5 * cm, 0.85 * cm, who)
+            self.drawRightString(right, 0.85 * cm, made)
             super().showPage()
         super().save()
+
+
+def _footer(company: str):
+    return type("_Page", (_Canvas,), {"company": company})
 
 
 class _Header(Flowable):
@@ -415,8 +425,7 @@ def generate_attendance_pdf(summaries: list, granularity: str, progress_callback
             pages += _person_page(grouped[eid], granularity, columns, cfg, when, extra.get(eid, {})) + [PageBreak()]
             progress(n / len(order) * 50)
         doc.setProgressCallBack(lambda kind, value: progress(50 + value / len(order) * 50) if kind == "PAGE" else None)
-    _Page = type("_Page", (_Canvas,), {"company": cfg["company_name"]})
-    doc.build(pages, canvasmaker=_Page)
+    doc.build(pages, canvasmaker=_footer(cfg["company_name"]))
     progress(100)
     return buf.getvalue()
 
@@ -475,7 +484,7 @@ def generate_pdf_report(
     ]))
     elements.append(table)
 
-    doc.build(elements)
+    doc.build(elements, canvasmaker=_footer(_get_system_config()["company_name"]))
     return buf.getvalue()
 
 
@@ -515,7 +524,7 @@ def generate_absences_pdf(absences: list, date_str: str) -> bytes:
         Paragraph("REPORTE DIARIO DE AUSENCIAS", title_style),
         Paragraph(f"Fecha de reporte: <b>{date_str}</b> — Total ausencias: <b>{len(absences)}</b>", sub_style),
         Spacer(1, 0.2*cm),
-        Paragraph(f"Sistema: {cfg.get('system_name')} | Empresa: {cfg.get('company_name')}", sub_style),
+        Paragraph(escape(cfg["company_name"]), sub_style),
         Spacer(1, 0.8*cm),
     ]
     
@@ -546,5 +555,5 @@ def generate_absences_pdf(absences: list, date_str: str) -> bytes:
     ]))
     elements.append(table)
     
-    doc.build(elements)
+    doc.build(elements, canvasmaker=_footer(cfg["company_name"]))
     return buf.getvalue()
